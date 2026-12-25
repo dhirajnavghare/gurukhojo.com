@@ -40,6 +40,10 @@ const nextConfig: NextConfig = {
     unoptimized: true,
   },
   poweredByHeader: false,
+  experimental: {
+    // Hostinger build sandbox blocks loopback TCP for Turbopack child processes
+    turbopackPluginRuntimeStrategy: "workerThreads",
+  },
   async headers() {
     return [
       {
