@@ -8,6 +8,8 @@ import {
   requireAuth,
 } from "@/lib/server/auth";
 import { buildPrivateDocKey, scanBufferWithClamAV } from "@/lib/server/integrations";
+import { detectMagicBytes } from "@/lib/server/matching-utils";
+import { savePrivateObject } from "@/lib/server/storage";
 
 const ALLOWED_DOC_TYPES = new Set([
   "AADHAAR",
@@ -44,6 +46,12 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ documents: rows });
 }
 
+/**
+ * POST /api/v1/tutor/documents
+ * Supports real multipart/form-data uploads (magic-byte check, ClamAV buffer scan,
+ * private disk storage outside public/ on Hostinger) and JSON metadata submissions.
+ * ID documents without automated OCR masking enter MANUAL_REDACTION_REQUIRED (§8.2).
+ */
 export async function POST(req: NextRequest) {
   if (!isSameOriginRequest(req)) {
     return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
@@ -51,23 +59,57 @@ export async function POST(req: NextRequest) {
   const auth = await requireAuth(req, ["TUTOR"]);
   if ("error" in auth) return auth.error;
 
-  const { doc_type, original_name, mime_type, file_size_bytes } = (await req.json().catch(() => ({}))) as {
-    doc_type?: string;
-    original_name?: string;
-    mime_type?: string;
-    file_size_bytes?: number;
-  };
-  if (!doc_type || !ALLOWED_DOC_TYPES.has(doc_type)) {
+  const contentType = req.headers.get("content-type") || "";
+  let docType = "";
+  let originalName = "";
+  let mimeType: string | undefined;
+  let fileSizeBytes: number | undefined;
+  let fileBuffer: Buffer | null = null;
+
+  if (contentType.includes("multipart/form-data")) {
+    const formData = await req.formData().catch(() => null);
+    if (!formData) return apiError("VALIDATION_ERROR", "Invalid multipart form data.", 400);
+    docType = String(formData.get("doc_type") || "");
+    const file = formData.get("file");
+    if (!(file instanceof File)) {
+      return apiError("VALIDATION_ERROR", "file field is required in multipart upload.", 400);
+    }
+    originalName = file.name;
+    fileSizeBytes = file.size;
+    fileBuffer = Buffer.from(await file.arrayBuffer());
+    const detectedMime = detectMagicBytes(fileBuffer);
+    if (!detectedMime) {
+      return apiError(
+        "VALIDATION_ERROR",
+        "Unsupported or corrupted file header. Only valid JPEG, PNG, and PDF files are accepted.",
+        400
+      );
+    }
+    mimeType = detectedMime;
+  } else {
+    const body = (await req.json().catch(() => ({}))) as {
+      doc_type?: string;
+      original_name?: string;
+      mime_type?: string;
+      file_size_bytes?: number;
+    };
+    docType = body.doc_type || "";
+    originalName = body.original_name || "";
+    mimeType = body.mime_type;
+    fileSizeBytes = body.file_size_bytes;
+  }
+
+  if (!docType || !ALLOWED_DOC_TYPES.has(docType)) {
     return apiError("VALIDATION_ERROR", "Invalid doc_type.", 400);
   }
-  if (!original_name || typeof original_name !== "string") {
+  if (!originalName || typeof originalName !== "string") {
     return apiError("VALIDATION_ERROR", "original_name is required.", 400);
   }
-  if (mime_type && !ALLOWED_MIME_TYPES.has(mime_type)) {
+  if (mimeType && !ALLOWED_MIME_TYPES.has(mimeType)) {
     return apiError("VALIDATION_ERROR", "Only JPEG, PNG, and PDF files are allowed.", 400);
   }
-  const maxBytes = ID_DOC_TYPES.has(doc_type) ? 5 * 1024 * 1024 : 10 * 1024 * 1024;
-  if (file_size_bytes !== undefined && (file_size_bytes <= 0 || file_size_bytes > maxBytes)) {
+  const maxBytes = ID_DOC_TYPES.has(docType) ? 5 * 1024 * 1024 : 10 * 1024 * 1024;
+  if (fileSizeBytes !== undefined && (fileSizeBytes <= 0 || fileSizeBytes > maxBytes)) {
     return apiError(
       "VALIDATION_ERROR",
       `File size exceeds allowed limit (${maxBytes / (1024 * 1024)} MB).`,
@@ -80,27 +122,46 @@ export async function POST(req: NextRequest) {
     if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
     return NextResponse.json({
       document_id: uuidv7(),
-      s3_key: buildPrivateDocKey("demo", original_name),
-      status: "VIRUS_SCAN_OK",
+      s3_key: buildPrivateDocKey("demo", originalName),
+      status: ID_DOC_TYPES.has(docType) ? "MANUAL_REDACTION_REQUIRED" : "VIRUS_SCAN_OK",
     });
   }
 
-  const [tp] = await pool.query<RowDataPacket[]>("SELECT id FROM tutor_profiles WHERE user_id = ? LIMIT 1", [auth.user.sub]);
+  const [tp] = await pool.query<RowDataPacket[]>(
+    "SELECT id FROM tutor_profiles WHERE user_id = ? LIMIT 1",
+    [auth.user.sub]
+  );
   if (tp.length === 0) return apiError("TUTOR_NOT_FOUND", "Tutor profile not found.", 404);
   const tutorId = tp[0].id;
 
-  const [[cnt]] = await pool.query<RowDataPacket[]>("SELECT COUNT(*) AS cnt FROM tutor_documents WHERE tutor_id = ?", [tutorId]);
+  const [[cnt]] = await pool.query<RowDataPacket[]>(
+    "SELECT COUNT(*) AS cnt FROM tutor_documents WHERE tutor_id = ?",
+    [tutorId]
+  );
   if (Number(cnt.cnt) >= 10) {
     return apiError("VALIDATION_ERROR", "Max 10 documents per tutor allowed (§2.4).", 422);
   }
 
-  const scan = await scanBufferWithClamAV(Buffer.from("staging-check"));
+  const scan = await scanBufferWithClamAV(fileBuffer ?? Buffer.from("staging-check"));
+  if (!scan.clean) {
+    return apiError("DOCUMENT_VIRUS_DETECTED", "Upload rejected by virus scan.", 422);
+  }
+
   const docId = uuidv7();
-  const s3Key = buildPrivateDocKey(tutorId, original_name);
+  const s3Key = buildPrivateDocKey(tutorId, originalName);
+  if (fileBuffer) {
+    await savePrivateObject(s3Key, fileBuffer);
+  }
+
+  // Blueprint §8.2 OCR Failure Fallback: without an automated OCR masking daemon,
+  // route ID documents safely into MANUAL_REDACTION_REQUIRED for staff review.
+  const initialStatus = ID_DOC_TYPES.has(docType) ? "MANUAL_REDACTION_REQUIRED" : "VIRUS_SCAN_OK";
+
   await pool.query(
-    `INSERT INTO tutor_documents (id, tutor_id, doc_type, s3_key, original_name, file_size_bytes, mime_type, virus_scan_ok, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [docId, tutorId, doc_type, s3Key, original_name, file_size_bytes ?? null, mime_type ?? null, scan.clean ? 1 : 0, scan.clean ? "VIRUS_SCAN_OK" : "REJECTED"]
+    `INSERT INTO tutor_documents
+       (id, tutor_id, doc_type, s3_key, original_name, file_size_bytes, mime_type, virus_scan_ok, ocr_confidence, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+    [docId, tutorId, docType, s3Key, originalName.slice(0, 255), fileSizeBytes ?? null, mimeType ?? null, 1, initialStatus]
   );
-  return NextResponse.json({ document_id: docId, s3_key: s3Key, scan });
+  return NextResponse.json({ document_id: docId, status: initialStatus, scan }, { status: 201 });
 }

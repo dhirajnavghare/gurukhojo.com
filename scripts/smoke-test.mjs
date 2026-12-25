@@ -164,6 +164,15 @@ async function main() {
     "/api/v1/students/profile",
     "/api/v1/notifications",
     "/api/v1/leads/some-lead-id",
+    "/api/v1/admin/tutors",
+    "/api/v1/admin/complaints",
+    "/api/v1/admin/update-requests",
+    "/api/v1/admin/areas",
+    "/api/v1/admin/agencies",
+    "/api/v1/admin/staff",
+    "/api/v1/admin/privacy-requests",
+    "/api/v1/agency/staff",
+    "/api/v1/tutor/documents/doc-1/download",
   ];
   for (const endpoint of protectedGets) {
     await check(`GET ${endpoint} rejects unauthenticated -> 401`, async () => {
@@ -171,6 +180,13 @@ async function main() {
       assert.equal(res.status, 401, `Expected 401 on ${endpoint}, got ${res.status}`);
     });
   }
+
+  await check("GET /api/v1/ready returns valid JSON (200 or 503)", async () => {
+    const res = await fetch(`${BASE}/api/v1/ready`);
+    assert.ok(res.status === 200 || res.status === 503);
+    const json = await res.json();
+    assert.ok(json.status === "ready" || json.status === "degraded");
+  });
 
   await check("POST /api/v1/cron/run rejects missing CRON_SECRET -> 401", async () => {
     const res = await fetch(`${BASE}/api/v1/cron/run`, { method: "POST" });
@@ -187,6 +203,17 @@ async function main() {
     ["PATCH", "/api/v1/leads/some-lead-id/status"],
     ["PUT", "/api/v1/admin/settings"],
     ["POST", "/api/v1/admin/blacklist"],
+    ["POST", "/api/v1/admin/areas"],
+    ["POST", "/api/v1/admin/subjects"],
+    ["POST", "/api/v1/admin/agencies"],
+    ["POST", "/api/v1/admin/staff"],
+    ["POST", "/api/v1/admin/tutors/t-1/suspend"],
+    ["POST", "/api/v1/admin/leads/l-1/reassign"],
+    ["POST", "/api/v1/admin/update-requests/u-1/approve"],
+    ["POST", "/api/v1/admin/complaints/c-1/resolve"],
+    ["POST", "/api/v1/admin/privacy-requests/p-1/resolve"],
+    ["POST", "/api/v1/agency/staff"],
+    ["POST", "/api/v1/tutors"],
     ["POST", "/api/v1/complaints"],
     ["POST", "/api/v1/privacy/grievances"],
   ]) {

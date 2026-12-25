@@ -206,6 +206,46 @@ export async function requireAuth(
   return { user };
 }
 
+/**
+ * Enforce module-level Staff permissions (§13.6).
+ * MAIN_ADMIN always passes; STAFF must possess the requested `module_key` in `staff_permissions`.
+ */
+export async function requireStaffPermission(
+  req: NextRequest,
+  moduleKey:
+    | "DOC_VERIFICATION"
+    | "COMPLAINT_MGMT"
+    | "STUDENT_LEADS"
+    | "TUTOR_LEADS"
+    | "FEEDBACK_MGMT"
+): Promise<{ user: JwtClaims } | { error: NextResponse }> {
+  const auth = await requireAuth(req, ["MAIN_ADMIN", "STAFF"]);
+  if ("error" in auth) return auth;
+  if (auth.user.role === "MAIN_ADMIN") return auth;
+
+  const pool = getMysqlPool();
+  if (!pool) {
+    return isDemoModeAllowed()
+      ? auth
+      : { error: apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503) };
+  }
+
+  const [rows] = await pool.query<RowDataPacket[]>(
+    "SELECT module_key FROM staff_permissions WHERE user_id = ? AND module_key = ? LIMIT 1",
+    [auth.user.sub, moduleKey]
+  );
+  if (rows.length === 0) {
+    return {
+      error: apiError(
+        "FORBIDDEN",
+        `Missing required staff module permission: ${moduleKey}.`,
+        403
+      ),
+    };
+  }
+  return auth;
+}
+
 /** Never pass raw Aadhaar digits into oldValue/newValue (UIDAI §8.2 / §16.1). */
 export async function writeAuditLog(params: {
   actorId: string | null;

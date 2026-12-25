@@ -11,6 +11,11 @@ import {
   isSameOriginRequest,
 } from "@/lib/server/auth";
 import { checkRateLimit } from "@/lib/server/rate-limit";
+import {
+  checkOtpFailureStreak,
+  checkTutorRegistrationIpFraud,
+  isMobileAbuseBlocked,
+} from "@/lib/server/fraud";
 import { sendEmail, sendSms } from "@/lib/server/integrations";
 
 const VALID_PURPOSES = new Set([
@@ -58,6 +63,25 @@ export async function POST(req: NextRequest) {
       otp_id: `demo-otp-${uuidv7()}`,
       source: "demo",
     });
+  }
+
+  // Fraud rules (§18.6): OTP brute-force streak & 3+ tutor registrations/IP/24h
+  if ((await isMobileAbuseBlocked(cleanMobile)) || (await checkOtpFailureStreak(cleanMobile)).blocked) {
+    return apiError(
+      "OTP_RATE_LIMIT_EXCEEDED",
+      "OTP requests temporarily blocked due to repeated failed attempts. Retry after 1 hour.",
+      429
+    );
+  }
+  if (purpose === "REGISTRATION") {
+    const ipFraud = await checkTutorRegistrationIpFraud(ip);
+    if (ipFraud.blocked) {
+      return apiError(
+        "RATE_LIMIT_EXCEEDED",
+        "Too many tutor registrations from this IP within 24 hours.",
+        429
+      );
+    }
   }
 
   // Enforce 5 OTP requests / mobile / hour (Blueprint §2.4, §16.7)

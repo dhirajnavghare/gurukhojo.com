@@ -9,6 +9,7 @@ import {
   writeAuditLog,
 } from "@/lib/server/auth";
 import { cacheInvalidatePrefix } from "@/lib/server/cache";
+import { isTutorAtDensityCap, notifyUserWithRetry } from "@/lib/server/governance";
 
 const VALID_DECISIONS = new Set(["APPROVE", "WAITLIST", "REJECT", "SUSPEND", "REINSTATE"]);
 
@@ -39,22 +40,33 @@ export async function POST(
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const [tp] = await conn.query<RowDataPacket[]>("SELECT user_id FROM tutor_profiles WHERE id = ? LIMIT 1", [id]);
+    const [tp] = await conn.query<RowDataPacket[]>(
+      "SELECT tp.user_id, u.mobile, u.email FROM tutor_profiles tp JOIN users u ON u.id = tp.user_id WHERE tp.id = ? LIMIT 1",
+      [id]
+    );
     if (tp.length === 0) {
       await conn.rollback();
       return apiError("TUTOR_NOT_FOUND", "Tutor not found.", 404);
     }
     const userId = tp[0].user_id;
+    let finalDecision = decision;
 
     if (decision === "APPROVE") {
-      await conn.query("UPDATE tutor_profiles SET is_verified = 1 WHERE id = ?", [id]);
-      await conn.query("UPDATE users SET account_status = 'ACTIVE' WHERE id = ?", [userId]);
+      const capped = await isTutorAtDensityCap(conn, id);
+      if (capped) {
+        await conn.query("UPDATE users SET account_status = 'WAITLIST' WHERE id = ?", [userId]);
+        finalDecision = "WAITLIST";
+      } else {
+        await conn.query("UPDATE tutor_profiles SET is_verified = 1 WHERE id = ?", [id]);
+        await conn.query("UPDATE users SET account_status = 'ACTIVE' WHERE id = ?", [userId]);
+      }
     } else if (decision === "WAITLIST") {
       await conn.query("UPDATE users SET account_status = 'WAITLIST' WHERE id = ?", [userId]);
     } else if (decision === "REJECT") {
       await conn.query("UPDATE users SET account_status = 'REJECTED' WHERE id = ?", [userId]);
     } else if (decision === "SUSPEND") {
       await conn.query("UPDATE users SET account_status = 'SUSPENDED' WHERE id = ?", [userId]);
+      await conn.query("UPDATE sessions SET revoked_at = NOW(3) WHERE user_id = ? AND revoked_at IS NULL", [userId]);
     } else if (decision === "REINSTATE") {
       await conn.query("UPDATE users SET account_status = 'ACTIVE' WHERE id = ?", [userId]);
     }
@@ -63,12 +75,22 @@ export async function POST(
     cacheInvalidatePrefix("search:tutors:");
     await writeAuditLog({
       actorId: auth.user.sub,
-      action: `TUTOR_${decision}`,
+      action: `TUTOR_${finalDecision}`,
       entityType: "tutor_profiles",
       entityId: id,
       newValue: { reason: reason ?? null },
     });
-    return NextResponse.json({ tutor_id: id, decision });
+
+    await notifyUserWithRetry(pool, {
+      userId,
+      mobile: tp[0].mobile,
+      email: tp[0].email,
+      type: "VERIFICATION",
+      title: `Profile Verification: ${finalDecision}`,
+      body: `Your GuruKhojo tutor profile status is now ${finalDecision}${reason ? ` — ${reason}` : ""}.`,
+    });
+
+    return NextResponse.json({ tutor_id: id, decision: finalDecision });
   } catch (err) {
     await conn.rollback();
     console.error("[ADMIN:TUTOR_VERIFY_ERROR]", err instanceof Error ? err.message : err);

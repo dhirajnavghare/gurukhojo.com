@@ -1,0 +1,174 @@
+import { NextRequest, NextResponse } from "next/server";
+import type { RowDataPacket } from "mysql2/promise";
+import { getMysqlPool, uuidv7 } from "@/lib/db";
+import {
+  apiError,
+  getClientIp,
+  isDemoModeAllowed,
+  isSameOriginRequest,
+  requireAuth,
+  writeAuditLog,
+} from "@/lib/server/auth";
+import { cacheInvalidatePrefix } from "@/lib/server/cache";
+import { notifyUserWithRetry } from "@/lib/server/governance";
+
+/**
+ * POST /api/v1/admin/update-requests/[id]/approve — Approve/reject locked-field or subject-addition request (§8.4, §18.5.3).
+ */
+export async function POST(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  if (!isSameOriginRequest(req)) return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
+  const auth = await requireAuth(req, ["MAIN_ADMIN"]);
+  if ("error" in auth) return auth.error;
+
+  const { id } = await context.params;
+  const { decision = "APPROVE", kind = "profile", review_note } = (await req
+    .json()
+    .catch(() => ({}))) as {
+    decision?: "APPROVE" | "REJECT";
+    kind?: "profile" | "subject";
+    review_note?: string;
+  };
+  if (decision !== "APPROVE" && decision !== "REJECT") {
+    return apiError("VALIDATION_ERROR", "decision must be APPROVE or REJECT.", 400);
+  }
+
+  const pool = getMysqlPool();
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ id, kind, status: decision === "APPROVE" ? "APPROVED" : "REJECTED" });
+  }
+
+  const nextStatus = decision === "APPROVE" ? "APPROVED" : "REJECTED";
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    if (kind === "subject") {
+      const [rows] = await conn.query<RowDataPacket[]>(
+        `SELECT sar.*, tp.user_id, u.mobile, u.email
+         FROM subject_addition_requests sar
+         JOIN tutor_profiles tp ON tp.id = sar.tutor_id
+         JOIN users u ON u.id = tp.user_id
+         WHERE sar.id = ? FOR UPDATE`,
+        [id]
+      );
+      if (rows.length === 0) {
+        await conn.rollback();
+        return apiError("NOT_FOUND", "Subject addition request not found.", 404);
+      }
+      const reqRow = rows[0];
+      if (reqRow.status !== "PENDING") {
+        await conn.rollback();
+        return apiError("CONFLICT", "Request already processed.", 409);
+      }
+      if (decision === "APPROVE" && reqRow.level_id) {
+        await conn.query("INSERT INTO subjects (id, level_id, name) VALUES (?, ?, ?)", [
+          uuidv7(),
+          reqRow.level_id,
+          reqRow.requested_name,
+        ]);
+        cacheInvalidatePrefix("search:");
+      }
+      await conn.query(
+        "UPDATE subject_addition_requests SET status = ?, reviewed_by = ? WHERE id = ?",
+        [nextStatus, auth.user.sub, id]
+      );
+      await conn.commit();
+      await writeAuditLog({
+        actorId: auth.user.sub,
+        action: `SUBJECT_REQUEST_${nextStatus}`,
+        entityType: "subject_addition_requests",
+        entityId: id,
+        ipAddress: getClientIp(req),
+      });
+      await notifyUserWithRetry(pool, {
+        userId: reqRow.user_id,
+        mobile: reqRow.mobile,
+        email: reqRow.email,
+        type: "VERIFICATION",
+        title: `Subject Request ${nextStatus}`,
+        body: `Your request to add "${reqRow.requested_name}" was ${nextStatus.toLowerCase()}.`,
+      });
+      return NextResponse.json({ id, kind, status: nextStatus });
+    }
+
+    const [rows] = await conn.query<RowDataPacket[]>(
+      `SELECT pcr.*, tp.user_id, u.mobile, u.email
+       FROM profile_change_requests pcr
+       JOIN tutor_profiles tp ON tp.id = pcr.tutor_id
+       JOIN users u ON u.id = tp.user_id
+       WHERE pcr.id = ? FOR UPDATE`,
+      [id]
+    );
+    if (rows.length === 0) {
+      await conn.rollback();
+      return apiError("NOT_FOUND", "Profile change request not found.", 404);
+    }
+    const reqRow = rows[0];
+    if (reqRow.status !== "PENDING") {
+      await conn.rollback();
+      return apiError("CONFLICT", "Request already processed.", 409);
+    }
+
+    if (decision === "APPROVE") {
+      const parsedVal =
+        typeof reqRow.new_value === "string" ? JSON.parse(reqRow.new_value) : reqRow.new_value;
+      if (reqRow.field_name === "stream" && typeof parsedVal === "string") {
+        await conn.query("UPDATE tutor_profiles SET stream = ? WHERE id = ?", [
+          parsedVal,
+          reqRow.tutor_id,
+        ]);
+      } else if (reqRow.field_name === "subjects" && Array.isArray(parsedVal)) {
+        if (parsedVal.length > 20) {
+          await conn.rollback();
+          return apiError("SUBJECT_LIMIT_REACHED", "Max 20 subjects allowed.", 422);
+        }
+        await conn.query("DELETE FROM tutor_subjects WHERE tutor_id = ?", [reqRow.tutor_id]);
+        for (const pair of parsedVal) {
+          if (pair?.subject_id && pair?.level_id) {
+            await conn.query(
+              "INSERT INTO tutor_subjects (id, tutor_id, subject_id, level_id) VALUES (?, ?, ?, ?)",
+              [uuidv7(), reqRow.tutor_id, pair.subject_id, pair.level_id]
+            );
+          }
+        }
+      }
+      cacheInvalidatePrefix("search:tutors:");
+    }
+
+    await conn.query(
+      "UPDATE profile_change_requests SET status = ?, reviewed_by = ?, reviewed_at = NOW(3), review_note = ? WHERE id = ?",
+      [nextStatus, auth.user.sub, review_note ?? null, id]
+    );
+    await conn.commit();
+
+    await writeAuditLog({
+      actorId: auth.user.sub,
+      action: `UPDATE_REQUEST_${nextStatus}`,
+      entityType: "profile_change_requests",
+      entityId: id,
+      newValue: { field_name: reqRow.field_name, review_note: review_note ?? null },
+      ipAddress: getClientIp(req),
+    });
+
+    await notifyUserWithRetry(pool, {
+      userId: reqRow.user_id,
+      mobile: reqRow.mobile,
+      email: reqRow.email,
+      type: "VERIFICATION",
+      title: `Update Request ${nextStatus}`,
+      body: `Your request to update ${reqRow.field_name} was ${nextStatus.toLowerCase()}${review_note ? `: ${review_note}` : ""}.`,
+    });
+
+    return NextResponse.json({ id, kind, status: nextStatus });
+  } catch (err) {
+    await conn.rollback();
+    console.error("[ADMIN:UPDATE_REQUEST_ERROR]", err instanceof Error ? err.message : err);
+    return apiError("INTERNAL_ERROR", "Unable to process update request.", 500);
+  } finally {
+    conn.release();
+  }
+}

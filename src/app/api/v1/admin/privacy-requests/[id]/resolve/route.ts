@@ -1,0 +1,134 @@
+import { NextRequest, NextResponse } from "next/server";
+import type { RowDataPacket } from "mysql2/promise";
+import { getMysqlPool } from "@/lib/db";
+import {
+  apiError,
+  getClientIp,
+  isDemoModeAllowed,
+  isSameOriginRequest,
+  requireAuth,
+  sha256Hex,
+  writeAuditLog,
+} from "@/lib/server/auth";
+import { cacheInvalidatePrefix } from "@/lib/server/cache";
+import { notifyMainAdmins } from "@/lib/server/governance";
+import { deletePrivateObject } from "@/lib/server/storage";
+
+/**
+ * POST /api/v1/admin/privacy-requests/[id]/resolve
+ * Executes the Legal Data Deletion Workflow (§18.7) for Student/Tutor erasure requests
+ * or marks ACCESS / GRIEVANCE requests resolved.
+ */
+export async function POST(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  if (!isSameOriginRequest(req)) return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
+  const auth = await requireAuth(req, ["MAIN_ADMIN"]);
+  if ("error" in auth) return auth.error;
+  const { id } = await context.params;
+  const { status = "RESOLVED" } = (await req.json().catch(() => ({}))) as {
+    status?: "IN_PROGRESS" | "RESOLVED" | "REJECTED";
+  };
+
+  const pool = getMysqlPool();
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ id, status, erased: false });
+  }
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [reqRows] = await conn.query<RowDataPacket[]>(
+      "SELECT id, user_id, request_type, status FROM privacy_requests WHERE id = ? FOR UPDATE",
+      [id]
+    );
+    if (reqRows.length === 0) {
+      await conn.rollback();
+      return apiError("NOT_FOUND", "Privacy request not found.", 404);
+    }
+    const pr = reqRows[0];
+    let deletedDocs = 0;
+
+    if (status === "RESOLVED" && pr.request_type === "ERASURE" && pr.user_id) {
+      const [uRows] = await conn.query<RowDataPacket[]>(
+        "SELECT id, role, mobile FROM users WHERE id = ? AND deleted_at IS NULL FOR UPDATE",
+        [pr.user_id]
+      );
+      if (uRows.length > 0) {
+        const u = uRows[0];
+        const mobileHash = sha256Hex(u.mobile);
+
+        // Revoke all sessions immediately
+        await conn.query("UPDATE sessions SET revoked_at = NOW(3) WHERE user_id = ? AND revoked_at IS NULL", [u.id]);
+
+        if (u.role === "TUTOR") {
+          const [tpRows] = await conn.query<RowDataPacket[]>(
+            "SELECT id, agency_id FROM tutor_profiles WHERE user_id = ? LIMIT 1",
+            [u.id]
+          );
+          if (tpRows.length > 0) {
+            const tutorId = tpRows[0].id;
+            const [docs] = await conn.query<RowDataPacket[]>(
+              "SELECT id, s3_key FROM tutor_documents WHERE tutor_id = ?",
+              [tutorId]
+            );
+            for (const doc of docs) {
+              await deletePrivateObject(doc.s3_key);
+              deletedDocs += 1;
+            }
+            await conn.query(
+              `UPDATE tutor_profiles
+               SET bio = NULL, photo_s3_key = NULL, years_experience = NULL,
+                   is_verified = 0, agency_id = NULL, deleted_at = NOW(3)
+               WHERE id = ?`,
+              [tutorId]
+            );
+            await notifyMainAdmins(
+              pool,
+              "Tutor Erased — Check Open Leads",
+              `Tutor ${tutorId} was erased per DPDP request ${id}. Reassign any accepted leads manually.`
+            );
+          }
+          cacheInvalidatePrefix("search:tutors:");
+        } else if (u.role === "STUDENT") {
+          await conn.query(
+            `UPDATE student_requirements
+             SET contact_name = 'REDACTED', contact_mobile = 'REDACTED'
+             WHERE user_id = ?`,
+            [u.id]
+          );
+          await conn.query("UPDATE student_profiles SET full_name = NULL, area_id = NULL WHERE user_id = ?", [u.id]);
+        }
+
+        await conn.query(
+          `UPDATE users
+           SET full_name = NULL, email = NULL, account_status = 'DELETED', deleted_at = NOW(3)
+           WHERE id = ?`,
+          [u.id]
+        );
+
+        await writeAuditLog({
+          actorId: auth.user.sub,
+          action: u.role === "TUTOR" ? "TUTOR_PII_DELETED" : "STUDENT_PII_DELETED",
+          entityType: "users",
+          entityId: u.id,
+          newValue: { privacy_request_id: id, mobile_hash_prefix: mobileHash.slice(0, 12), deleted_docs: deletedDocs },
+          ipAddress: getClientIp(req),
+        });
+      }
+    }
+
+    await conn.query("UPDATE privacy_requests SET status = ? WHERE id = ?", [status, id]);
+    await conn.commit();
+
+    return NextResponse.json({ id, status, request_type: pr.request_type, deleted_docs: deletedDocs });
+  } catch (err) {
+    await conn.rollback();
+    console.error("[ADMIN:PRIVACY_RESOLVE_ERROR]", err instanceof Error ? err.message : err);
+    return apiError("INTERNAL_ERROR", "Unable to resolve privacy request.", 500);
+  } finally {
+    conn.release();
+  }
+}

@@ -1,13 +1,24 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
-import { apiError, getAuthUser, isDemoModeAllowed, isSameOriginRequest, safeEqual, sha256Hex } from "@/lib/server/auth";
+import {
+  apiError,
+  getAuthUser,
+  isDemoModeAllowed,
+  isSameOriginRequest,
+  safeEqual,
+  sha256Hex,
+} from "@/lib/server/auth";
+import { checkLeadFraud } from "@/lib/server/fraud";
+import { notifyMainAdmins } from "@/lib/server/governance";
 import { matchLead } from "@/lib/server/lead-engine";
+import { haversineKm } from "@/lib/server/matching-utils";
 
 /**
  * POST /api/v1/leads
  * Validates DPDP consent, blacklist, hourly rate limit (3/hr),
- * 24h duplicate-lead protection, persists transactionally, and triggers matchLead().
+ * 1 km centroid duplicate-lead protection (§11.2), fraud rules (§18.6),
+ * persists transactionally, and triggers async matchLead() via Next.js after().
  */
 export async function POST(req: NextRequest) {
   if (!isSameOriginRequest(req)) {
@@ -81,10 +92,14 @@ export async function POST(req: NextRequest) {
   const conn = await pool.getConnection();
   let leadId = "";
   let requirementId = "";
+  let isDuplicate = false;
+  let fraudFlagged = false;
   try {
-    // 1. Blacklist enforcement
+    // 1. Blacklist enforcement (respects optional temporary expires_at)
     const [bl] = await conn.query<RowDataPacket[]>(
-      "SELECT id FROM student_blacklist WHERE mobile = ? LIMIT 1",
+      `SELECT id FROM student_blacklist
+       WHERE mobile = ? AND (is_permanent = 1 OR expires_at IS NULL OR expires_at > NOW(3))
+       LIMIT 1`,
       [cleanMobile]
     );
     if (bl.length > 0) {
@@ -101,21 +116,37 @@ export async function POST(req: NextRequest) {
       return apiError("LEAD_RATE_LIMIT_EXCEEDED", "Max 3 lead submissions per mobile per hour.", 429);
     }
 
-    // 3. Duplicate lead protection (same mobile + subject + area within 24h, §11.2)
-    const [dup] = await conn.query<RowDataPacket[]>(
-      `SELECT id FROM student_requirements
-       WHERE contact_mobile = ? AND subject_id = ? AND area_id = ?
-         AND created_at >= DATE_SUB(NOW(3), INTERVAL 24 HOUR)
-       LIMIT 1`,
-      [cleanMobile, subject_id, area_id]
+    // Resolve area snapshot coordinates (never exposed to public)
+    const [areaRows] = await conn.query<RowDataPacket[]>(
+      "SELECT pincode, latitude, longitude FROM areas WHERE id = ? LIMIT 1",
+      [area_id]
     );
-    if (dup.length > 0) {
-      return apiError(
-        "LEAD_DUPLICATE_SUBMISSION",
-        "Same mobile, subject, and area submitted within the last 24 hours.",
-        409
-      );
+    if (areaRows.length === 0) {
+      return apiError("VALIDATION_ERROR", "Selected area does not exist.", 400);
     }
+    const reqLat = Number(areaRows[0].latitude);
+    const reqLng = Number(areaRows[0].longitude);
+    const reqPin = String(areaRows[0].pincode);
+
+    // 3. Duplicate lead detection: same mobile + subject within 1 km centroid in 24h (§11.2)
+    const [prior] = await conn.query<RowDataPacket[]>(
+      `SELECT sr.area_id, COALESCE(sr.latitude, a.latitude) AS lat, COALESCE(sr.longitude, a.longitude) AS lng
+       FROM student_requirements sr
+       JOIN areas a ON a.id = sr.area_id
+       WHERE sr.contact_mobile = ? AND sr.subject_id = ?
+         AND sr.created_at >= DATE_SUB(NOW(3), INTERVAL 24 HOUR)`,
+      [cleanMobile, subject_id]
+    );
+    for (const p of prior) {
+      if (p.area_id === area_id || haversineKm(reqLat, reqLng, Number(p.lat), Number(p.lng)) <= 1.0) {
+        isDuplicate = true;
+        break;
+      }
+    }
+
+    // 4. Fraud rule check: 5+ distinct subjects in 24h (§18.6)
+    const fraudRes = await checkLeadFraud(conn, cleanMobile);
+    fraudFlagged = fraudRes.flagged;
 
     await conn.beginTransaction();
     requirementId = uuidv7();
@@ -123,26 +154,38 @@ export async function POST(req: NextRequest) {
 
     await conn.query(
       `INSERT INTO student_requirements (
-         id, user_id, subject_id, level_id, area_id, preferred_mode, preferred_timing,
-         budget_min, budget_max, contact_name, contact_mobile
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         id, user_id, subject_id, level_id, area_id, pincode, latitude, longitude,
+         preferred_mode, preferred_timing, budget_min, budget_max, contact_name, contact_mobile, is_duplicate
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         requirementId,
         authUser?.sub ?? null,
         subject_id,
         level_id,
         area_id,
+        reqPin,
+        reqLat,
+        reqLng,
         teaching_mode,
         preferred_timing ?? null,
         budget_min ?? null,
         budget_max ?? null,
         contact_name,
         cleanMobile,
+        isDuplicate ? 1 : 0,
       ]
     );
+
+    const reviewNotes = [
+      isDuplicate ? "[DUPLICATE_FLAGGED]" : "",
+      fraudFlagged ? "[FRAUD_REVIEW]" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+
     await conn.query(
-      "INSERT INTO leads (id, requirement_id, status, processing_state) VALUES (?, ?, 'UNASSIGNED', 'PENDING')",
-      [leadId, requirementId]
+      "INSERT INTO leads (id, requirement_id, status, processing_state, admin_notes) VALUES (?, ?, 'UNASSIGNED', 'PENDING', ?)",
+      [leadId, requirementId, reviewNotes || null]
     );
     await conn.commit();
   } catch (err) {
@@ -153,16 +196,32 @@ export async function POST(req: NextRequest) {
     conn.release();
   }
 
-  // Trigger 3-stage matching engine (best-effort async handoff)
-  const matchResult = await matchLead(leadId).catch(() => ({ assigned: false }));
+  const flaggedForReview = isDuplicate || fraudFlagged;
+  if (flaggedForReview) {
+    after(async () => {
+      await notifyMainAdmins(
+        pool,
+        isDuplicate ? "Duplicate Lead Flagged" : "Suspicious Lead Flagged",
+        `Lead ${leadId} was held in UNASSIGNED for Main Admin review.`,
+        { lead_id: leadId, is_duplicate: isDuplicate, fraud_flagged: fraudFlagged }
+      );
+    });
+  } else {
+    // Asynchronous post-response matching (Hostinger-compatible, zero external queue needed, §11.1)
+    after(async () => {
+      await matchLead(leadId).catch((err) => {
+        console.error("[LEADS:ASYNC_MATCH_ERROR]", err instanceof Error ? err.message : err);
+      });
+    });
+  }
 
   return NextResponse.json(
     {
       requirement_id: requirementId,
       lead_id: leadId,
-      matched: matchResult.assigned,
-      flagged_for_admin_review: !matchResult.assigned,
-      estimated_wait_minutes: matchResult.assigned ? 15 : 60,
+      is_duplicate: isDuplicate,
+      flagged_for_admin_review: flaggedForReview,
+      estimated_wait_minutes: flaggedForReview ? 60 : 15,
       source: "mysql",
     },
     { status: 201 }

@@ -1,0 +1,137 @@
+import crypto from "node:crypto";
+import { NextRequest, NextResponse } from "next/server";
+import type { RowDataPacket } from "mysql2/promise";
+import { getMysqlPool } from "@/lib/db";
+import {
+  apiError,
+  getClientIp,
+  isDemoModeAllowed,
+  isSameOriginRequest,
+  requireAuth,
+  sha256Hex,
+  writeAuditLog,
+} from "@/lib/server/auth";
+import { notifyUserWithRetry } from "@/lib/server/governance";
+
+/** POST /api/v1/admin/agencies/[id] — Regenerate 48-hour setup link (§13.8 Step 2). */
+export async function POST(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  if (!isSameOriginRequest(req)) return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
+  const auth = await requireAuth(req, ["MAIN_ADMIN"]);
+  if ("error" in auth) return auth.error;
+  const { id } = await context.params;
+  const pool = getMysqlPool();
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ agency_id: id, setup_link_regenerated: true });
+  }
+
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT ap.id, ap.user_id, ap.agency_name, u.mobile, u.email
+     FROM agency_profiles ap JOIN users u ON u.id = ap.user_id
+     WHERE ap.id = ? AND ap.deleted_at IS NULL LIMIT 1`,
+    [id]
+  );
+  if (rows.length === 0) return apiError("NOT_FOUND", "Agency not found.", 404);
+
+  const rawToken = crypto.randomBytes(24).toString("base64url");
+  await pool.query(
+    "UPDATE agency_profiles SET setup_token_hash = ?, setup_expires_at = DATE_ADD(NOW(3), INTERVAL 48 HOUR) WHERE id = ?",
+    [sha256Hex(rawToken), id]
+  );
+
+  const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://gurukhojo.com").replace(/\/$/, "");
+  const setupUrl = `${baseUrl}/agency/onboarding?token=${encodeURIComponent(rawToken)}`;
+  await notifyUserWithRetry(pool, {
+    userId: rows[0].user_id,
+    mobile: rows[0].mobile,
+    email: rows[0].email,
+    type: "SYSTEM",
+    title: "New Agency Onboarding Link",
+    body: `Your previous link was invalidated. Complete setup for "${rows[0].agency_name}" within 48h: ${setupUrl}`,
+  });
+
+  await writeAuditLog({
+    actorId: auth.user.sub,
+    action: "AGENCY_SETUP_LINK_REGENERATED",
+    entityType: "agency_profiles",
+    entityId: id,
+    ipAddress: getClientIp(req),
+  });
+  return NextResponse.json({ agency_id: id, setup_link_regenerated: true });
+}
+
+/**
+ * DELETE /api/v1/admin/agencies/[id] — Agency Deletion Rules (§16.3):
+ *  - Soft-deletes agency & user account
+ *  - Reclassifies all affiliated tutors to Platform Tutors (agency_id = NULL)
+ *  - Moves open agency-routed leads back to Main Admin queue
+ */
+export async function DELETE(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  if (!isSameOriginRequest(req)) return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
+  const auth = await requireAuth(req, ["MAIN_ADMIN"]);
+  if ("error" in auth) return auth.error;
+  const { id } = await context.params;
+
+  const pool = getMysqlPool();
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ agency_id: id, deleted: true, reclassified_tutors: 0 });
+  }
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [rows] = await conn.query<RowDataPacket[]>(
+      "SELECT id, user_id, agency_name FROM agency_profiles WHERE id = ? AND deleted_at IS NULL FOR UPDATE",
+      [id]
+    );
+    if (rows.length === 0) {
+      await conn.rollback();
+      return apiError("NOT_FOUND", "Agency not found.", 404);
+    }
+    const userId = rows[0].user_id;
+
+    const [tutorsRes] = await conn.query<import("mysql2/promise").ResultSetHeader>(
+      "UPDATE tutor_profiles SET agency_id = NULL WHERE agency_id = ?",
+      [id]
+    );
+    const [leadsRes] = await conn.query<import("mysql2/promise").ResultSetHeader>(
+      "UPDATE leads SET assigned_to_agency_id = NULL, agency_routed_at = NULL WHERE assigned_to_agency_id = ? AND status IN ('UNASSIGNED','ASSIGNED')",
+      [id]
+    );
+    await conn.query("UPDATE agency_profiles SET deleted_at = NOW(3) WHERE id = ?", [id]);
+    await conn.query("UPDATE users SET account_status = 'DELETED', deleted_at = NOW(3) WHERE id = ?", [userId]);
+    await conn.query("UPDATE sessions SET revoked_at = NOW(3) WHERE user_id = ? AND revoked_at IS NULL", [userId]);
+    await conn.commit();
+
+    await writeAuditLog({
+      actorId: auth.user.sub,
+      action: "AGENCY_DELETED_TUTORS_RECLASSIFIED",
+      entityType: "agency_profiles",
+      entityId: id,
+      newValue: {
+        reclassified_tutors: tutorsRes.affectedRows,
+        escalated_leads: leadsRes.affectedRows,
+      },
+      ipAddress: getClientIp(req),
+    });
+    return NextResponse.json({
+      agency_id: id,
+      deleted: true,
+      reclassified_tutors: tutorsRes.affectedRows,
+      escalated_leads: leadsRes.affectedRows,
+    });
+  } catch (err) {
+    await conn.rollback();
+    console.error("[ADMIN:AGENCY_DELETE_ERROR]", err instanceof Error ? err.message : err);
+    return apiError("INTERNAL_ERROR", "Unable to delete agency.", 500);
+  } finally {
+    conn.release();
+  }
+}

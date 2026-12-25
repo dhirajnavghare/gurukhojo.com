@@ -1,7 +1,12 @@
-import type { PoolConnection, RowDataPacket } from "mysql2/promise";
+import type { PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
 import { computeCompositeScore } from "@/lib/types";
-import { sendEmail, sendSms } from "./integrations";
+import { getNumericSetting, notifyMainAdmins, notifyUserWithRetry } from "./governance";
+import {
+  applyExplorationSlot,
+  isOverlappingBusySlot,
+  parsePreferredTiming,
+} from "./matching-utils";
 
 interface CandidateRow extends RowDataPacket {
   tutor_id: string;
@@ -33,11 +38,12 @@ interface RequirementRow extends RowDataPacket {
 }
 
 /**
- * 3-Stage Lead Matching Engine (Blueprint §11.3 – §11.5, §17.2 – §17.3)
- *  Stage 1: Hard filters (ACTIVE + AVAILABLE + is_inactive=0 + is_verified=1,
- *           subject+level, pincode, mode, cooldown 3/60m & 20/day, exclude prior)
- *  Stage 2: Composite score ranking (40/30/15/15, 0.5x penalty multiplier)
- *  Stage 3: Top-5 Round-Robin selection (oldest last_round_robin_at first)
+ * 3-Stage Lead Matching Engine (Blueprint v30 §11.3–§11.5, §17.2–§17.4, §18.2–§18.3)
+ *  - Atomic idempotency claim via processing_state='PENDING' + processing_lock UUID
+ *  - Stage 1: Hard filters (v_matchable_tutors, exact subject+level, 5 km great-circle radius,
+ *             teaching mode, cooldowns 3/60m & 20/day, exclude prior, granular tutor_busy_slots)
+ *  - Stage 2: Composite score ranking (40/30/15/15, 0.5x penalty) + new-tutor exploration slot
+ *  - Stage 3: Top-5 Round-Robin selection (oldest last_round_robin_at first)
  */
 export async function matchLead(leadId: string): Promise<{
   assigned: boolean;
@@ -48,25 +54,31 @@ export async function matchLead(leadId: string): Promise<{
   const pool = getMysqlPool();
   if (!pool) return { assigned: false, reason: "MYSQL_NOT_CONFIGURED" };
 
+  const lockId = uuidv7();
   const conn = await pool.getConnection();
   try {
-    await conn.beginTransaction();
-
-    const [leadRows] = await conn.query<RowDataPacket[]>(
-      "SELECT id, requirement_id, status, processing_state FROM leads WHERE id = ? FOR UPDATE",
-      [leadId]
+    // Atomic idempotency claim (§18.3) — avoids duplicate concurrent matching
+    const [claim] = await conn.query<ResultSetHeader>(
+      `UPDATE leads
+       SET processing_state = 'MATCHING', processing_lock = ?
+       WHERE id = ? AND status = 'UNASSIGNED' AND processing_state = 'PENDING'`,
+      [lockId, leadId]
     );
-    if (leadRows.length === 0) {
-      await conn.rollback();
-      return { assigned: false, reason: "LEAD_NOT_FOUND" };
-    }
-    const lead = leadRows[0];
-    if (lead.status !== "UNASSIGNED" || lead.processing_state === "ASSIGNED") {
-      await conn.rollback();
+    if (claim.affectedRows !== 1) {
       return { assigned: false, reason: "ALREADY_PROCESSED" };
     }
 
-    await conn.query("UPDATE leads SET processing_state = 'MATCHING' WHERE id = ?", [leadId]);
+    await conn.beginTransaction();
+
+    const [leadRows] = await conn.query<RowDataPacket[]>(
+      "SELECT id, requirement_id, expiry_at FROM leads WHERE id = ? AND processing_lock = ? FOR UPDATE",
+      [leadId, lockId]
+    );
+    if (leadRows.length === 0) {
+      await conn.rollback();
+      return { assigned: false, reason: "LOCK_LOST" };
+    }
+    const lead = leadRows[0];
 
     const [reqRows] = await conn.query<RequirementRow[]>(
       `SELECT sr.id, sr.subject_id, sr.level_id, sr.area_id, sr.preferred_mode, sr.preferred_timing,
@@ -84,6 +96,7 @@ export async function matchLead(leadId: string): Promise<{
     const req = reqRows[0];
     const refLat = Number(req.latitude);
     const refLng = Number(req.longitude);
+    const radiusKm = await getNumericSetting(conn, "match_radius_km", 5);
 
     const [candidates] = await conn.query<CandidateRow[]>(
       `SELECT
@@ -104,7 +117,7 @@ export async function matchLead(leadId: string): Promise<{
        JOIN areas a ON a.id = tsa.area_id
        WHERE ts.subject_id = ?
          AND ts.level_id = ?
-         AND tsa.pincode = ?
+         AND a.is_active = 1
          AND (? IS NULL OR ? = 'BOTH' OR mt.teaching_mode = 'BOTH' OR mt.teaching_mode = ?)
          AND NOT (mt.lead_count_window >= 3 AND EXISTS (
            SELECT 1 FROM tutor_profiles tp2
@@ -118,26 +131,58 @@ export async function matchLead(leadId: string): Promise<{
            SELECT 1 FROM lead_assignments la
            WHERE la.lead_id = ? AND la.tutor_id = mt.tutor_id
          )
-       GROUP BY mt.tutor_id, mt.user_id, u.mobile, u.email, mt.agency_id, mt.direct_access,
-                mt.response_rate, mt.acceptance_rate, mt.profile_completeness,
-                mt.response_penalty_active, mt.last_round_robin_at, a.latitude, a.longitude`,
+       HAVING distance_km <= ?
+       ORDER BY distance_km ASC
+       LIMIT 50`,
       [
         refLat, refLng, refLat,
-        req.subject_id, req.level_id, req.pincode,
+        req.subject_id, req.level_id,
         req.preferred_mode, req.preferred_mode, req.preferred_mode,
         leadId,
+        radiusKm,
       ]
     );
 
-    if (candidates.length === 0) {
-      await conn.query("UPDATE leads SET processing_state = 'PENDING' WHERE id = ?", [leadId]);
+    // Filter out tutors with overlapping granular tutor_busy_slots (§17.4)
+    let eligible = candidates;
+    const prefWindow = parsePreferredTiming(req.preferred_timing);
+    if (prefWindow && candidates.length > 0) {
+      const tutorIds = Array.from(new Set(candidates.map((c) => c.tutor_id)));
+      const [busyRows] = await conn.query<RowDataPacket[]>(
+        "SELECT tutor_id, day_of_week, slot_start, slot_end FROM tutor_busy_slots WHERE tutor_id IN (?)",
+        [tutorIds]
+      );
+      const slotsByTutor = new Map<string, Array<{ day_of_week: number | null; slot_start: string; slot_end: string }>>();
+      for (const b of busyRows) {
+        const list = slotsByTutor.get(b.tutor_id) ?? [];
+        list.push({
+          day_of_week: b.day_of_week === null ? null : Number(b.day_of_week),
+          slot_start: String(b.slot_start),
+          slot_end: String(b.slot_end),
+        });
+        slotsByTutor.set(b.tutor_id, list);
+      }
+      eligible = candidates.filter((c) => !isOverlappingBusySlot(prefWindow, slotsByTutor.get(c.tutor_id) ?? []));
+    }
+
+    if (eligible.length === 0) {
+      await conn.query(
+        "UPDATE leads SET processing_state = 'PENDING', processing_lock = NULL WHERE id = ?",
+        [leadId]
+      );
       await conn.commit();
+      await notifyMainAdmins(
+        pool,
+        "Unmatched Lead Needs Review",
+        `No eligible tutors within ${radiusKm} km for ${req.subject_name} in ${req.area_name}.`,
+        { lead_id: leadId }
+      );
       return { assigned: false, reason: "NO_ELIGIBLE_TUTORS" };
     }
 
-    // Stage 2: Deduplicate by tutor_id (keep nearest service area), then composite rank & take Top-5
+    // Stage 2: Deduplicate by tutor_id (keep nearest/highest score)
     const byTutor = new Map<string, CandidateRow & { score: number }>();
-    for (const c of candidates) {
+    for (const c of eligible) {
       const score = computeCompositeScore(
         Number(c.response_rate),
         Number(c.acceptance_rate),
@@ -151,17 +196,28 @@ export async function matchLead(leadId: string): Promise<{
       }
     }
 
-    const scored = Array.from(byTutor.values())
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 5); // Stage 3: Top-5 distinct tutors pool
+    const stage1Ranked = Array.from(byTutor.values()).sort((a, b) => b.score - a.score);
+    let top5 = stage1Ranked.slice(0, 5);
 
-    // Round-Robin: pick tutor with oldest last_round_robin_at (NULL first)
-    scored.sort((a, b) => {
+    // New-tutor exploration rule (§11.3, §18.2)
+    if (top5.length === 5 && stage1Ranked.length > 5) {
+      const allIds = stage1Ranked.map((t) => t.tutor_id);
+      const [cntRows] = await conn.query<RowDataPacket[]>(
+        "SELECT tutor_id, COUNT(*) AS cnt FROM lead_assignments WHERE tutor_id IN (?) GROUP BY tutor_id",
+        [allIds]
+      );
+      const counts = new Map<string, number>();
+      for (const r of cntRows) counts.set(r.tutor_id, Number(r.cnt));
+      top5 = applyExplorationSlot(top5, stage1Ranked, counts);
+    }
+
+    // Stage 3: Round-Robin within Top-5 pool (oldest last_round_robin_at first)
+    top5.sort((a, b) => {
       const ta = a.last_round_robin_at ? new Date(a.last_round_robin_at).getTime() : 0;
       const tb = b.last_round_robin_at ? new Date(b.last_round_robin_at).getTime() : 0;
       return ta - tb;
     });
-    const chosen = scored[0];
+    const chosen = top5[0];
 
     const assignmentId = uuidv7();
     await conn.query(
@@ -173,7 +229,11 @@ export async function matchLead(leadId: string): Promise<{
     const routeAgency = chosen.agency_id && !chosen.direct_access ? chosen.agency_id : null;
     await conn.query(
       `UPDATE leads
-       SET status = 'ASSIGNED', processing_state = 'ASSIGNED',
+       SET status = 'ASSIGNED',
+           processing_state = 'ASSIGNED',
+           processing_lock = NULL,
+           assigned_at = COALESCE(assigned_at, NOW(3)),
+           expiry_at = COALESCE(expiry_at, DATE_ADD(NOW(3), INTERVAL 24 HOUR)),
            assigned_to_agency_id = ?,
            agency_routed_at = IF(? IS NOT NULL, NOW(3), agency_routed_at)
        WHERE id = ?`,
@@ -193,24 +253,37 @@ export async function matchLead(leadId: string): Promise<{
     );
 
     await conn.query(
-      `INSERT INTO lead_events (id, lead_id, event_type, payload)
-       VALUES (?, ?, 'ASSIGNED', ?)`,
+      "INSERT INTO lead_events (id, lead_id, event_type, payload) VALUES (?, ?, 'ASSIGNED', ?)",
       [uuidv7(), leadId, JSON.stringify({ tutor_id: chosen.tutor_id, assignment_id: assignmentId, score: chosen.score })]
     );
 
     await conn.commit();
 
-    // Fire-and-forget optional notifications (MSG91 SMS + Hostinger SMTP Email when configured)
-    await sendSms({
+    // Notify chosen tutor (+ agency admin if routed through agency)
+    await notifyUserWithRetry(pool, {
+      userId: chosen.user_id,
       mobile: chosen.mobile,
-      message: `New GuruKhojo lead for ${req.subject_name} in ${req.area_name}. Respond within 30 minutes.`,
+      email: chosen.email,
+      type: "LEAD",
+      title: `New Lead: ${req.subject_name} in ${req.area_name}`,
+      body: `New GuruKhojo lead for ${req.subject_name} in ${req.area_name}. Respond within 30 minutes.`,
+      payload: { lead_id: leadId, assignment_id: assignmentId },
     });
-    if (chosen.email) {
-      await sendEmail({
-        to: chosen.email,
-        subject: `New Lead: ${req.subject_name} in ${req.area_name}`,
-        text: `You have a new GuruKhojo tuition lead for ${req.subject_name} in ${req.area_name}. Please respond within 30 minutes in your tutor dashboard.`,
-      });
+
+    if (routeAgency) {
+      const [agRows] = await pool.query<RowDataPacket[]>(
+        "SELECT user_id FROM agency_profiles WHERE id = ? LIMIT 1",
+        [routeAgency]
+      );
+      if (agRows.length > 0) {
+        await notifyUserWithRetry(pool, {
+          userId: agRows[0].user_id,
+          type: "LEAD",
+          title: "New Agency Lead Routed",
+          body: `Lead for ${req.subject_name} in ${req.area_name} was routed to an affiliated tutor.`,
+          payload: { lead_id: leadId },
+        });
+      }
     }
 
     return { assigned: true, tutorId: chosen.tutor_id, assignmentId };
@@ -225,13 +298,18 @@ export async function matchLead(leadId: string): Promise<{
 
 async function markFailed(conn: PoolConnection, leadId: string) {
   try {
-    await conn.query("UPDATE leads SET processing_state = 'FAILED' WHERE id = ?", [leadId]);
+    await conn.query(
+      "UPDATE leads SET processing_state = 'FAILED', processing_lock = NULL WHERE id = ?",
+      [leadId]
+    );
   } catch {
     // ignore
   }
 }
 
-/** Atomic accept_lead() — single conditional UPDATE guarantees exactly one winner (§11.4). */
+/**
+ * Atomic accept_lead() — checks ownership, ASSIGNED status, and 30-min response window (§11.4.2).
+ */
 export async function acceptLeadAtomic(
   assignmentId: string,
   tutorUserId: string
@@ -271,8 +349,17 @@ export async function acceptLeadAtomic(
       await conn.rollback();
       return { ok: false, code: "LEAD_ALREADY_ACCEPTED", message: "Assignment is no longer open" };
     }
+    const assignedMs = new Date(row.assigned_at).getTime();
+    if (Date.now() - assignedMs > 30 * 60 * 1000) {
+      await conn.rollback();
+      return {
+        ok: false,
+        code: "LEAD_ASSIGNMENT_EXPIRED",
+        message: "The 30-minute response window for this assignment has expired.",
+      };
+    }
 
-    const [upd] = await conn.query<import("mysql2/promise").ResultSetHeader>(
+    const [upd] = await conn.query<ResultSetHeader>(
       `UPDATE lead_assignments
        SET status = 'ACCEPTED', accepted_at = NOW(3), responded_at = NOW(3)
        WHERE id = ? AND status = 'ASSIGNED'`,
@@ -284,7 +371,7 @@ export async function acceptLeadAtomic(
     }
 
     await conn.query(
-      "UPDATE leads SET status = 'ACCEPTED', accepted_by_tutor_id = ? WHERE id = ?",
+      "UPDATE leads SET status = 'ACCEPTED', accepted_by_tutor_id = ?, accepted_at = NOW(3) WHERE id = ?",
       [row.tutor_id, row.lead_id]
     );
     await conn.query(
@@ -352,7 +439,7 @@ export async function rejectLeadAndRotate(
       [reason ?? null, assignmentId]
     );
     await conn.query(
-      "UPDATE leads SET status = 'UNASSIGNED', processing_state = 'PENDING' WHERE id = ?",
+      "UPDATE leads SET status = 'UNASSIGNED', processing_state = 'PENDING', processing_lock = NULL WHERE id = ?",
       [leadId]
     );
     await conn.query(

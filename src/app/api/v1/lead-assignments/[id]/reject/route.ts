@@ -14,7 +14,12 @@ export async function POST(
 
   const result = await rejectLeadAndRotate(id, auth.user.sub, reason);
   if (!result.ok) {
-    return apiError(result.code || "LEAD_NOT_FOUND", "Could not reject assignment.", 400);
+    const status =
+      result.code === "MYSQL_NOT_CONFIGURED" ? 503 :
+      result.code === "FORBIDDEN" ? 403 :
+      result.code === "LEAD_ALREADY_CLOSED" ? 409 :
+      result.code === "LEAD_NOT_FOUND" ? 404 : 400;
+    return apiError(result.code || "LEAD_NOT_FOUND", "Could not reject assignment.", status);
   }
   return NextResponse.json({
     assignment_id: id,

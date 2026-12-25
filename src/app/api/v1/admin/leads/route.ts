@@ -2,25 +2,31 @@ import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
 import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth, writeAuditLog } from "@/lib/server/auth";
+import { buildCursorEnvelope, parsePagination } from "@/lib/server/pagination";
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req, ["MAIN_ADMIN"]);
   if ("error" in auth) return auth.error;
   const status = req.nextUrl.searchParams.get("status");
+  const { limit, cursor } = parsePagination(req.nextUrl.searchParams);
   const pool = getMysqlPool();
   if (!pool) {
     if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
-    return NextResponse.json({ leads: [] });
+    return NextResponse.json({ leads: [], data: [], next_cursor: null, total_count: 0 });
   }
 
-  const params: string[] = [];
+  const params: Array<string | number> = [];
   const where = ["l.deleted_at IS NULL"];
   if (status && status !== "ALL") {
     where.push("l.status = ?");
     params.push(status);
   }
+  if (cursor) {
+    where.push("l.id < ?");
+    params.push(cursor);
+  }
 
-  const [rows] = await pool.query<RowDataPacket[]>(
+  const [rows] = await pool.query<Array<RowDataPacket & { id: string }>>(
     `SELECT l.id, l.status, l.processing_state, l.stale_flagged_at, l.admin_notes, l.created_at,
             s.name AS subject_name, lv.name AS level_name, a.name AS area_name,
             sr.preferred_mode, sr.budget_min, sr.budget_max,
@@ -34,10 +40,12 @@ export async function GET(req: NextRequest) {
      LEFT JOIN users u ON u.id = tp.user_id
      LEFT JOIN agency_profiles ap ON ap.id = l.assigned_to_agency_id
      WHERE ${where.join(" AND ")}
-     ORDER BY l.created_at DESC LIMIT 100`,
-    params
+     ORDER BY l.id DESC LIMIT ?`,
+    [...params, limit + 1]
   );
-  return NextResponse.json({ leads: rows });
+  const [[cnt]] = await pool.query<RowDataPacket[]>("SELECT COUNT(*) AS cnt FROM leads WHERE deleted_at IS NULL");
+  const envelope = buildCursorEnvelope(rows, limit, Number(cnt?.cnt ?? 0));
+  return NextResponse.json({ ...envelope, leads: envelope.data });
 }
 
 export async function POST(req: NextRequest) {
