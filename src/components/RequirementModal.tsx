@@ -2,10 +2,9 @@
 
 import React, { useEffect, useState } from "react";
 import { X, ShieldCheck, CheckCircle2 } from "lucide-react";
-import { MOCK_AREAS } from "@/lib/mock-data";
-import { submitStudentRequirement, requestOtp, verifyOtp } from "@/lib/api";
+import { fetchSearchData, submitStudentRequirement, requestOtp, verifyOtp } from "@/lib/api";
 import { useRole } from "@/lib/role-context";
-import type { TeachingMode } from "@/lib/types";
+import type { AreaPublic, TeachingMode } from "@/lib/types";
 
 export function RequirementModal({
   open,
@@ -20,14 +19,14 @@ export function RequirementModal({
   defaultSubjectId?: string;
   defaultLevelId?: string;
 }) {
-  const { studentSessionMode, setStudentSessionMode, showToast } = useRole();
-  const [step, setStep] = useState<"FORM" | "OTP" | "DONE">(
-    studentSessionMode === "ANONYMOUS" ? "FORM" : "FORM"
-  );
+  const isPreview = process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true";
+  const { setStudentSessionMode, showToast } = useRole();
+  const [step, setStep] = useState<"FORM" | "OTP" | "DONE">("FORM");
+  const [areas, setAreas] = useState<AreaPublic[]>([]);
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
   const [age, setAge] = useState("19");
-  const [areaId, setAreaId] = useState(MOCK_AREAS[0].id);
+  const [areaId, setAreaId] = useState("");
   const [mode, setMode] = useState<TeachingMode>("BOTH");
   const [timing, setTiming] = useState("Mon–Fri · 6:00 PM – 7:30 PM");
   const [budgetMin, setBudgetMin] = useState("4000");
@@ -47,6 +46,14 @@ export function RequirementModal({
       setOtp("");
       setGuardianOtp("");
       setCreatedLeadId(null);
+      fetchSearchData()
+        .then(({ data }) => {
+          setAreas(data.areas);
+          if (data.areas.length > 0) {
+            setAreaId((curr) => curr || data.areas[0].id);
+          }
+        })
+        .catch(() => {});
     }
   }, [open]);
 
@@ -67,7 +74,7 @@ export function RequirementModal({
     }
     if (isMinor && !/^[6-9]\d{9}$/.test(guardianMobile.trim())) {
       setError(
-        "Because declared age is under 18, a parent/guardian mobile number is required for parental OTP consent (§19.3)."
+        "Because declared age is under 18, a separate parent/guardian mobile number is required for verification."
       );
       return;
     }
@@ -79,7 +86,15 @@ export function RequirementModal({
         await requestOtp(guardianMobile.trim(), "PARENTAL_CONSENT");
       }
       setStep("OTP");
-      showToast(isMinor ? "Student & Guardian OTPs sent (demo: 123456)" : "OTP sent (demo code: 123456)");
+      showToast(
+        isPreview
+          ? isMinor
+            ? "Student & Guardian OTPs sent (preview: 123456)"
+            : "OTP sent (preview code: 123456)"
+          : isMinor
+          ? "Verification codes sent to student and guardian mobiles."
+          : "Verification code sent to your mobile."
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to request OTP");
     } finally {
@@ -117,7 +132,7 @@ export function RequirementModal({
       setStudentSessionMode("OTP_TEMP");
       setCreatedLeadId(res.lead_id);
       setStep("DONE");
-      showToast("Requirement submitted — Apalis matching started!");
+      showToast("Requirement submitted — matching local tutors now.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Verification failed");
     } finally {
@@ -212,11 +227,15 @@ export function RequirementModal({
                     value={areaId}
                     onChange={(e) => setAreaId(e.target.value)}
                   >
-                    {MOCK_AREAS.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}, {a.city_name} ({a.pincode})
-                      </option>
-                    ))}
+                    {areas.length === 0 ? (
+                      <option value="">No active areas available</option>
+                    ) : (
+                      areas.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}, {a.city_name} ({a.pincode})
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
               </div>
@@ -224,7 +243,7 @@ export function RequirementModal({
               {isMinor && (
                 <div className="rounded-lg bg-[var(--amber-light)] border border-[var(--amber)]/30 p-3 space-y-1.5">
                   <div className="text-xs font-bold text-[var(--amber)]">
-                    Parental Consent Required (DPDP §19.3)
+                    Parent / Guardian Consent Required
                   </div>
                   <p className="text-[11px] text-[var(--dark3)]">
                     For students under 18, a guardian mobile must verify consent via OTP.
@@ -321,32 +340,35 @@ export function RequirementModal({
               <div className="rounded-lg bg-[var(--blue-light)] p-3 text-xs text-[var(--blue)] flex items-start gap-2">
                 <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
                 <div>
-                  Enter the 6-digit OTP sent to <strong>+91 {mobile}</strong>. Valid for 5 minutes (max 3 attempts). Demo code: <strong>123456</strong>.
+                  Enter the 6-digit code sent to <strong>+91 {mobile}</strong>. Valid for 5 minutes (max 3 attempts).
+                  {isPreview && (
+                    <> Preview code: <strong>123456</strong>.</>
+                  )}
                 </div>
               </div>
               <div>
                 <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
-                  6-Digit OTP Code
+                  6-Digit Verification Code
                 </label>
                 <input
                   className="gk-input text-center text-lg font-mono tracking-[0.4em]"
                   maxLength={6}
                   value={otp}
                   onChange={(e) => setOtp(e.target.value)}
-                  placeholder="123456"
+                  placeholder="000000"
                 />
               </div>
               {isMinor && (
                 <div>
                   <label className="text-xs font-semibold text-[var(--amber)] block mb-1">
-                    Guardian 6-Digit OTP (PARENTAL_CONSENT)
+                    Guardian 6-Digit Verification Code
                   </label>
                   <input
                     className="gk-input text-center text-lg font-mono tracking-[0.4em]"
                     maxLength={6}
                     value={guardianOtp}
                     onChange={(e) => setGuardianOtp(e.target.value)}
-                    placeholder="123456"
+                    placeholder="000000"
                   />
                 </div>
               )}
@@ -374,7 +396,7 @@ export function RequirementModal({
                 Requirement Submitted!
               </h3>
               <p className="text-xs text-[var(--mid)] max-w-sm mx-auto leading-relaxed">
-                Lead <strong>{createdLeadId}</strong> is queued for Stage 1 hard filters and Stage 2 composite ranking. The top matched tutor receives a 30-minute response window.
+                Request <strong>{createdLeadId}</strong> has been received and matched with eligible local tutors. The first matched tutor receives an exclusive 30-minute response window — your phone number stays hidden until they accept.
               </p>
               <div className="pt-2 flex justify-center gap-2">
                 <button type="button" onClick={onClose} className="gk-btn-primary">

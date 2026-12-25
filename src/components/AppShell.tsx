@@ -40,30 +40,26 @@ interface NavItem {
 
 const ROLE_NAV: Record<UserRole, NavItem[]> = {
   PUBLIC: [
-    { label: "Public Marketplace" },
+    { label: "Marketplace" },
     { label: "Home", href: "/", icon: <Home className="w-4 h-4" /> },
     { label: "Find Tutors", href: "/search", icon: <Search className="w-4 h-4" /> },
-    { label: "Verify Mobile (OTP)", href: "/auth", icon: <Smartphone className="w-4 h-4" /> },
-    { label: "Privacy & Trust" },
-    { label: "Privacy Notice", href: "/privacy", icon: <Lock className="w-4 h-4" /> },
-    { label: "Terms of Use", href: "/terms", icon: <ShieldCheck className="w-4 h-4" /> },
-    { label: "Data & Privacy Rights", href: "/data-rights", icon: <ShieldCheck className="w-4 h-4" /> },
-    { label: "Contact & Grievance", href: "/contact", icon: <ShieldAlert className="w-4 h-4" /> },
+    { label: "Become a Tutor", href: "/auth?next=/tutor/wizard", icon: <UserCheck className="w-4 h-4" /> },
+    { label: "Sign In", href: "/auth", icon: <Smartphone className="w-4 h-4" /> },
   ],
   STUDENT: [
     { label: "Student Portal" },
     { label: "Home", href: "/", icon: <Home className="w-4 h-4" /> },
     { label: "Find Tutors", href: "/search", icon: <Search className="w-4 h-4" /> },
     { label: "My Requirements", href: "/student", icon: <Layers className="w-4 h-4" /> },
-    { label: "OTP Session", href: "/auth", icon: <Smartphone className="w-4 h-4" /> },
+    { label: "Sign In / Session", href: "/auth", icon: <Smartphone className="w-4 h-4" /> },
     { label: "Privacy & Rights" },
     { label: "Data & Privacy", href: "/data-rights", icon: <ShieldCheck className="w-4 h-4" /> },
-    { label: "Privacy Notice", href: "/privacy", icon: <Lock className="w-4 h-4" /> },
+    { label: "Privacy Policy", href: "/privacy", icon: <Lock className="w-4 h-4" /> },
   ],
   TUTOR: [
     { label: "Tutor Workspace" },
-    { label: "My Dashboard", href: "/tutor", icon: <LayoutDashboard className="w-4 h-4" />, badge: "1" },
-    { label: "4-Step Wizard", href: "/tutor/wizard", icon: <UserCheck className="w-4 h-4" /> },
+    { label: "My Dashboard", href: "/tutor", icon: <LayoutDashboard className="w-4 h-4" /> },
+    { label: "Profile Wizard", href: "/tutor/wizard", icon: <UserCheck className="w-4 h-4" /> },
     { label: "Edit Profile", href: "/tutor/profile", icon: <UserCog className="w-4 h-4" /> },
     { label: "Busy Schedule", href: "/tutor/schedule", icon: <CalendarClock className="w-4 h-4" /> },
     { label: "Marketplace" },
@@ -73,16 +69,16 @@ const ROLE_NAV: Record<UserRole, NavItem[]> = {
   AGENCY_ADMIN: [
     { label: "Agency Portal" },
     { label: "Overview & Roster", href: "/agency", icon: <Building2 className="w-4 h-4" /> },
-    { label: "Agency Staff", href: "/agency/staff", icon: <Users className="w-4 h-4" />, badge: "8/10" },
+    { label: "Agency Staff", href: "/agency/staff", icon: <Users className="w-4 h-4" /> },
     { label: "Agency Setup", href: "/agency/onboarding", icon: <CheckCircle2 className="w-4 h-4" /> },
     { label: "Marketplace" },
     { label: "Find Tutors", href: "/search", icon: <Search className="w-4 h-4" /> },
-    { label: "Privacy Notice", href: "/privacy", icon: <Lock className="w-4 h-4" /> },
+    { label: "Privacy Policy", href: "/privacy", icon: <Lock className="w-4 h-4" /> },
   ],
   STAFF: [
     { label: "Delegated Operations" },
-    { label: "Redaction Queue", href: "/staff", icon: <FileWarning className="w-4 h-4" />, badge: "2" },
-    { label: "Verification Queue", href: "/admin/verification", icon: <UserCheck className="w-4 h-4" />, badge: "3" },
+    { label: "Redaction Queue", href: "/staff", icon: <FileWarning className="w-4 h-4" /> },
+    { label: "Verification Queue", href: "/admin/verification", icon: <UserCheck className="w-4 h-4" /> },
     { label: "Complaints & Trust", href: "/admin/trust-safety", icon: <ShieldAlert className="w-4 h-4" /> },
     { label: "Public Site" },
     { label: "Find Tutors", href: "/search", icon: <Search className="w-4 h-4" /> },
@@ -90,18 +86,18 @@ const ROLE_NAV: Record<UserRole, NavItem[]> = {
   MAIN_ADMIN: [
     { label: "Overview" },
     { label: "KPI Dashboard", href: "/admin", icon: <LayoutDashboard className="w-4 h-4" /> },
-    { label: "Lead Pipeline", href: "/admin/leads", icon: <Layers className="w-4 h-4" />, badge: "6" },
-    { label: "Verification Queue", href: "/admin/verification", icon: <UserCheck className="w-4 h-4" />, badge: "3" },
-    { label: "Redaction Queue", href: "/staff", icon: <FileWarning className="w-4 h-4" />, badge: "2" },
+    { label: "Lead Pipeline", href: "/admin/leads", icon: <Layers className="w-4 h-4" /> },
+    { label: "Verification Queue", href: "/admin/verification", icon: <UserCheck className="w-4 h-4" /> },
+    { label: "Redaction Queue", href: "/staff", icon: <FileWarning className="w-4 h-4" /> },
     { label: "Governance" },
     { label: "Subjects & Locations", href: "/admin/governance", icon: <Globe className="w-4 h-4" /> },
     { label: "Trust, Safety & Audit", href: "/admin/trust-safety", icon: <ShieldAlert className="w-4 h-4" /> },
     { label: "Feedback", href: "/admin/feedback", icon: <CheckCircle2 className="w-4 h-4" /> },
     { label: "Platform Settings", href: "/admin/settings", icon: <UserCog className="w-4 h-4" /> },
-    { label: "Switch Preview" },
+    { label: "Public Site" },
     { label: "Public Home", href: "/", icon: <Home className="w-4 h-4" /> },
     { label: "Find Tutors", href: "/search", icon: <Search className="w-4 h-4" /> },
-    { label: "OTP Auth Flow", href: "/auth", icon: <Smartphone className="w-4 h-4" /> },
+    { label: "Sign In Flow", href: "/auth", icon: <Smartphone className="w-4 h-4" /> },
   ],
 };
 
@@ -114,11 +110,27 @@ const ALL_ROLES: UserRole[] = [
   "PUBLIC",
 ];
 
+const WORKSPACE_PREFIXES = ["/admin", "/staff", "/agency", "/tutor", "/student"];
+
+function isWorkspaceRoute(pathname: string): boolean {
+  return WORKSPACE_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+  );
+}
+
+const PUBLIC_LINKS = [
+  { label: "Find Tutors", href: "/search" },
+  { label: "Become a Tutor", href: "/auth?next=/tutor/wizard" },
+  { label: "How It Works", href: "/#how-it-works" },
+  { label: "About & FAQ", href: "/#faq" },
+];
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { role, setRole, notifications, markAllRead } = useRole();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [roleOpen, setRoleOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">("light");
@@ -138,6 +150,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         setRoleOpen(false);
         setNotifOpen(false);
         setSidebarOpen(false);
+        setMobileMenuOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -158,8 +171,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const unread = notifications.filter((n) => !n.is_read).length;
   const meta = ROLE_META[role];
   const navItems = ROLE_NAV[role];
-
-  const showRoleSwitcher = process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK !== "false";
+  const showRoleSwitcher = process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true";
+  const inWorkspace = isWorkspaceRoute(pathname);
 
   const handleSelectRole = (nextRole: UserRole) => {
     setRole(nextRole);
@@ -167,6 +180,210 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     router.push(ROLE_META[nextRole].homePath);
   };
 
+  // Public consumer shell (clean top bar + generous full-width canvas + dark 3-col footer)
+  if (!inWorkspace) {
+    return (
+      <div className="min-h-screen flex flex-col bg-[var(--surface)]">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:px-3 focus:py-2 focus:rounded-lg focus:bg-[var(--brand)] focus:text-white focus:text-xs focus:font-semibold"
+        >
+          Skip to main content
+        </a>
+
+        <header className="sticky top-0 h-[64px] bg-[var(--white)]/95 backdrop-blur border-b border-[var(--border)] z-40 no-print">
+          <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+            <Link href="/" className="flex items-center gap-2.5 shrink-0">
+              <Image
+                src="/logo.png"
+                alt="GuruKhojo"
+                width={38}
+                height={28}
+                className="h-8 w-auto object-contain"
+                priority
+              />
+              <div className="flex flex-col leading-tight">
+                <span className="text-[16px] font-bold tracking-tight text-[var(--dark)]">
+                  Guru<span className="text-[var(--brand)]">Khojo</span>
+                </span>
+                <span className="text-[10px] font-medium text-[var(--mid)]">
+                  Nagpur &amp; Amravati
+                </span>
+              </div>
+            </Link>
+
+            {/* Center desktop links */}
+            <nav className="hidden md:flex items-center gap-7" aria-label="Primary navigation">
+              {PUBLIC_LINKS.map((link) => {
+                const active = pathname === link.href;
+                return (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    className={`text-sm font-medium transition-colors ${
+                      active
+                        ? "text-[var(--brand)] font-semibold"
+                        : "text-[var(--dark3)] hover:text-[var(--brand)]"
+                    }`}
+                  >
+                    {link.label}
+                  </Link>
+                );
+              })}
+            </nav>
+
+            {/* Right controls */}
+            <div className="flex items-center gap-2">
+              {showRoleSwitcher && (
+                <div className="relative hidden sm:block">
+                  <button
+                    type="button"
+                    onClick={() => setRoleOpen((v) => !v)}
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] text-xs font-semibold text-[var(--dark3)] cursor-pointer"
+                  >
+                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: meta.color }} />
+                    <span>{meta.label}</span>
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </button>
+                  {roleOpen && (
+                    <div className="absolute right-0 mt-2 w-52 rounded-xl bg-[var(--white)] border border-[var(--border)] shadow-xl overflow-hidden z-50">
+                      <div className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--mid)] bg-[var(--surface)] border-b border-[var(--border)]">
+                        Switch Role Preview
+                      </div>
+                      {ALL_ROLES.map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => handleSelectRole(r)}
+                          className="w-full flex items-center gap-2 px-3 py-2 text-left text-xs hover:bg-[var(--surface2)] cursor-pointer"
+                        >
+                          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: ROLE_META[r].color }} />
+                          <span>{ROLE_META[r].label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-[var(--surface2)] text-[var(--dark3)] cursor-pointer"
+                aria-label={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
+              >
+                {theme === "light" ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+              </button>
+
+              <Link
+                href="/auth"
+                className="px-4 py-1.5 rounded-full border border-[var(--brand)]/40 text-[var(--brand)] text-xs sm:text-sm font-semibold hover:bg-[var(--brand-pale)] transition-colors"
+              >
+                Sign In
+              </Link>
+
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen((v) => !v)}
+                className="md:hidden p-2 rounded-lg hover:bg-[var(--surface2)] text-[var(--dark3)]"
+                aria-label="Toggle menu"
+              >
+                {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+              </button>
+            </div>
+          </div>
+
+          {/* Mobile dropdown nav */}
+          {mobileMenuOpen && (
+            <nav
+              aria-label="Mobile navigation"
+              className="md:hidden bg-[var(--white)] border-b border-[var(--border)] px-4 py-3 space-y-1 shadow-lg"
+            >
+              {PUBLIC_LINKS.map((link) => (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="block px-3 py-2.5 rounded-lg text-sm font-medium text-[var(--dark3)] hover:bg-[var(--brand-pale)] hover:text-[var(--brand)]"
+                >
+                  {link.label}
+                </Link>
+              ))}
+            </nav>
+          )}
+        </header>
+
+        <main id="main-content" className="flex-1 w-full">
+          <div className={pathname === "/" ? "w-full" : "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8"}>
+            {children}
+          </div>
+        </main>
+
+        {/* Clean dark 3-column consumer footer */}
+        <footer className="bg-[#1c1917] text-[#e7e0d8] mt-16 no-print">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
+              <div className="space-y-3">
+                <div className="flex items-center gap-2.5">
+                  <Image
+                    src="/logo.png"
+                    alt="GuruKhojo"
+                    width={32}
+                    height={24}
+                    className="h-7 w-auto object-contain rounded bg-white p-0.5"
+                  />
+                  <span className="text-base font-bold text-white">GuruKhojo</span>
+                </div>
+                <p className="text-xs text-[#a8a29e] leading-relaxed max-w-xs">
+                  Privacy-first local tutor discovery for Nagpur and Amravati. Browse without logging in; contact details are shared only after tutor acceptance.
+                </p>
+              </div>
+
+              <div className="space-y-2.5 text-xs">
+                <div className="font-bold text-white tracking-wide">Students</div>
+                <ul className="space-y-2 text-[#a8a29e]">
+                  <li><Link href="/search" className="hover:text-white transition-colors">Find Tutors</Link></li>
+                  <li><Link href="/#how-it-works" className="hover:text-white transition-colors">How It Works</Link></li>
+                  <li><Link href="/#faq" className="hover:text-white transition-colors">FAQ</Link></li>
+                </ul>
+              </div>
+
+              <div className="space-y-2.5 text-xs">
+                <div className="font-bold text-white tracking-wide">Tutors</div>
+                <ul className="space-y-2 text-[#a8a29e]">
+                  <li><Link href="/auth?next=/tutor/wizard" className="hover:text-white transition-colors">Register as Tutor</Link></li>
+                  <li><Link href="/#how-it-works" className="hover:text-white transition-colors">Verification Review</Link></li>
+                  <li><Link href="/auth" className="hover:text-white transition-colors">Tutor Sign In</Link></li>
+                </ul>
+              </div>
+
+              <div className="space-y-2.5 text-xs">
+                <div className="font-bold text-white tracking-wide">Trust &amp; Legal</div>
+                <ul className="space-y-2 text-[#a8a29e]">
+                  <li><Link href="/privacy" className="hover:text-white transition-colors">Privacy Policy</Link></li>
+                  <li><Link href="/terms" className="hover:text-white transition-colors">Terms of Use</Link></li>
+                  <li><Link href="/disclaimer" className="hover:text-white transition-colors">Disclaimer</Link></li>
+                  <li><Link href="/acceptable-use" className="hover:text-white transition-colors">Acceptable Use</Link></li>
+                  <li><Link href="/intellectual-property" className="hover:text-white transition-colors">IP &amp; Brand Notice</Link></li>
+                  <li><Link href="/data-rights" className="hover:text-white transition-colors">Data Rights</Link></li>
+                  <li><Link href="/contact" className="hover:text-white transition-colors">Contact &amp; Grievance</Link></li>
+                </ul>
+              </div>
+            </div>
+
+            <div className="mt-10 pt-6 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-[#a8a29e]">
+              <span>© 2026 GuruKhojo · Serving Nagpur &amp; Amravati, Maharashtra, India</span>
+              <span>
+                Independent individual-operated platform · &ldquo;Verified Tutor&rdquo; indicates platform onboarding review, not a government background check.
+              </span>
+            </div>
+          </div>
+        </footer>
+      </div>
+    );
+  }
+
+  // Authenticated workspace shell (retains full sidebar dashboard)
   return (
     <div className="min-h-screen flex flex-col">
       <a
@@ -175,7 +392,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         Skip to main content
       </a>
-      {/* Top Navbar */}
+
       <header className="fixed top-0 inset-x-0 h-[60px] bg-[var(--white)] border-b border-[var(--border)] z-40 flex items-center px-2.5 sm:px-4 gap-1.5 sm:gap-3 shadow-xs no-print">
         <button
           type="button"
@@ -200,72 +417,63 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               Guru<span className="text-[var(--brand)]">Khojo</span>
             </span>
             <span className="text-[10px] font-medium text-[var(--mid)] uppercase tracking-wider">
-              Tutor Discovery · India
+              Workspace
             </span>
           </div>
         </Link>
 
         <div className="flex-1" />
 
-        {/* Quick Search Link */}
         <Link
           href="/search"
           className="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full bg-[var(--brand-pale)] text-[var(--brand)] border border-[var(--brand)]/20 hover:bg-[var(--brand-light)] transition-colors"
         >
           <Search className="w-3.5 h-3.5" />
-          Public Tutor Search
+          Find Tutors
         </Link>
 
-        {/* Role Switcher (preview/dev mode only) */}
         {showRoleSwitcher ? (
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => {
-              setRoleOpen((v) => !v);
-              setNotifOpen(false);
-            }}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] hover:border-[var(--brand)] text-xs font-semibold text-[var(--dark3)] transition-colors cursor-pointer"
-          >
-            <span
-              className="w-2 h-2 rounded-full"
-              style={{ backgroundColor: meta.color }}
-            />
-            <span>{meta.label}</span>
-            <ChevronDown className="w-3.5 h-3.5 text-[var(--muted)]" />
-          </button>
-
-          {roleOpen && (
-            <div className="absolute right-0 mt-2 w-56 rounded-xl bg-[var(--white)] border border-[var(--border)] shadow-xl overflow-hidden z-50">
-              <div className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--mid)] bg-[var(--surface)] border-b border-[var(--border)]">
-                Switch Role Preview
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setRoleOpen((v) => !v);
+                setNotifOpen(false);
+              }}
+              className="flex items-center gap-2 px-3 py-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] hover:border-[var(--brand)] text-xs font-semibold text-[var(--dark3)] transition-colors cursor-pointer"
+            >
+              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: meta.color }} />
+              <span>{meta.label}</span>
+              <ChevronDown className="w-3.5 h-3.5 text-[var(--muted)]" />
+            </button>
+            {roleOpen && (
+              <div className="absolute right-0 mt-2 w-56 rounded-xl bg-[var(--white)] border border-[var(--border)] shadow-xl overflow-hidden z-50">
+                <div className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--mid)] bg-[var(--surface)] border-b border-[var(--border)]">
+                  Switch Role Preview
+                </div>
+                {ALL_ROLES.map((r) => {
+                  const rm = ROLE_META[r];
+                  const active = r === role;
+                  return (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => handleSelectRole(r)}
+                      className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-xs font-medium transition-colors cursor-pointer ${
+                        active
+                          ? "bg-[var(--brand-pale)] text-[var(--brand)] font-semibold"
+                          : "text-[var(--dark3)] hover:bg-[var(--surface2)]"
+                      }`}
+                    >
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: rm.color }} />
+                      <span className="flex-1">{rm.label}</span>
+                      {active && <span className="text-[10px]">Active</span>}
+                    </button>
+                  );
+                })}
               </div>
-              {ALL_ROLES.map((r) => {
-                const rm = ROLE_META[r];
-                const active = r === role;
-                return (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => handleSelectRole(r)}
-                    className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-xs font-medium transition-colors cursor-pointer ${
-                      active
-                        ? "bg-[var(--brand-pale)] text-[var(--brand)] font-semibold"
-                        : "text-[var(--dark3)] hover:bg-[var(--surface2)]"
-                    }`}
-                  >
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: rm.color }}
-                    />
-                    <span className="flex-1">{rm.label}</span>
-                    {active && <span className="text-[10px]">Active</span>}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
+            )}
+          </div>
         ) : (
           <Link
             href="/auth"
@@ -275,18 +483,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
         )}
 
-        {/* Theme Toggle */}
         <button
           type="button"
           onClick={toggleTheme}
           className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-[var(--surface2)] text-[var(--dark3)] cursor-pointer"
           aria-label={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
-          title={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
         >
           {theme === "light" ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
         </button>
 
-        {/* Notifications (shown only when signed in or in preview mode) */}
         {(showRoleSwitcher || role !== "PUBLIC") && (
           <div className="relative">
             <button
@@ -308,9 +513,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {notifOpen && (
               <div className="absolute right-0 mt-2 w-80 max-w-[90vw] rounded-xl bg-[var(--white)] border border-[var(--border)] shadow-xl overflow-hidden z-50">
                 <div className="px-4 py-2.5 flex items-center justify-between bg-[var(--surface)] border-b border-[var(--border)]">
-                  <span className="text-xs font-bold text-[var(--dark)]">
-                    Notifications
-                  </span>
+                  <span className="text-xs font-bold text-[var(--dark)]">Notifications</span>
                   <button
                     type="button"
                     onClick={markAllRead}
@@ -321,24 +524,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </div>
                 <div className="divide-y divide-[var(--border)] max-h-72 overflow-y-auto">
                   {notifications.length === 0 ? (
-                    <div className="px-4 py-4 text-xs text-[var(--mid)] text-center">
-                      No notifications yet.
-                    </div>
+                    <div className="px-4 py-4 text-xs text-[var(--mid)] text-center">No notifications yet.</div>
                   ) : (
                     notifications.map((n) => (
                       <div
                         key={n.id}
-                        className={`px-4 py-3 text-xs ${
-                          n.is_read ? "bg-[var(--white)]" : "bg-[var(--brand-pale)]"
-                        }`}
+                        className={`px-4 py-3 text-xs ${n.is_read ? "bg-[var(--white)]" : "bg-[var(--brand-pale)]"}`}
                       >
                         <div className="flex items-center justify-between gap-2 mb-0.5">
-                          <span className="font-semibold text-[var(--dark)]">
-                            {n.title}
-                          </span>
-                          <span className="text-[10px] text-[var(--mid)]">
-                            {n.created_at}
-                          </span>
+                          <span className="font-semibold text-[var(--dark)]">{n.title}</span>
+                          <span className="text-[10px] text-[var(--mid)]">{n.created_at}</span>
                         </div>
                         <p className="text-[var(--dark3)] leading-relaxed">{n.body}</p>
                       </div>
@@ -350,7 +545,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         )}
 
-        {/* Avatar (shown only when signed in or in preview mode) */}
         {(showRoleSwitcher || role !== "PUBLIC") && (
           <div
             className="w-8 h-8 rounded-full text-white text-xs font-bold flex items-center justify-center shrink-0"
@@ -362,7 +556,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
       </header>
 
-      {/* Mobile Overlay */}
       {sidebarOpen && (
         <div
           className="fixed inset-0 bg-black/35 z-30 lg:hidden"
@@ -370,7 +563,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         />
       )}
 
-      {/* Sidebar */}
       <aside
         className={`fixed top-[60px] left-0 bottom-0 w-[248px] bg-[var(--white)] border-r border-[var(--border)] z-30 overflow-y-auto transition-transform duration-200 no-print ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
@@ -403,30 +595,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     : "text-[var(--dark3)] hover:bg-[var(--surface2)]"
                 }`}
               >
-                <span className={active ? "text-[var(--brand)]" : "text-[var(--mid)]"}>
-                  {item.icon}
-                </span>
+                <span className={active ? "text-[var(--brand)]" : "text-[var(--mid)]"}>{item.icon}</span>
                 <span className="flex-1 truncate">{item.label}</span>
-                {item.badge && (
-                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--brand-pale)] text-[var(--brand)] border border-[var(--brand)]/20">
-                    {item.badge}
-                  </span>
-                )}
               </Link>
             );
           })}
         </nav>
 
         <div className="p-3 mt-4 mx-3 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[11px] text-[var(--mid)] space-y-1">
-          <div className="font-semibold text-[var(--dark)]">
-            Independent Platform
-          </div>
+          <div className="font-semibold text-[var(--dark)]">Independent Platform</div>
           <div>Maharashtra, India</div>
           <div>No tracking or ad cookies</div>
         </div>
       </aside>
 
-      {/* Main Content */}
       <main id="main-content" className="pt-[60px] lg:pl-[248px] flex-1 flex flex-col">
         <div
           className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1"
@@ -437,24 +619,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         >
           {children}
         </div>
-
-        {/* Global Legal & Unregistered Brand Footer */}
-        <footer className="border-t border-[var(--border)] bg-white/80 mt-8 px-4 sm:px-6 lg:px-8 py-5 text-[11px] text-[var(--mid)] no-print">
-          <div className="max-w-7xl mx-auto space-y-2.5">
-            <div className="flex flex-wrap gap-x-4 gap-y-1.5 font-medium text-[var(--dark3)]">
-              <Link href="/privacy" className="hover:text-[var(--brand)]">Privacy Policy</Link>
-              <Link href="/terms" className="hover:text-[var(--brand)]">Terms of Use</Link>
-              <Link href="/disclaimer" className="hover:text-[var(--brand)]">Disclaimer</Link>
-              <Link href="/acceptable-use" className="hover:text-[var(--brand)]">Acceptable Use</Link>
-              <Link href="/intellectual-property" className="hover:text-[var(--brand)]">IP &amp; Brand Notice</Link>
-              <Link href="/data-rights" className="hover:text-[var(--brand)]">Data Rights</Link>
-              <Link href="/contact" className="hover:text-[var(--brand)]">Contact &amp; Grievance</Link>
-            </div>
-            <p className="leading-relaxed text-[var(--mid)]">
-              GuruKhojo (gurukhojo.com) is an independent, unregistered individual-operated discovery platform in Maharashtra, India. It is not a Pvt. Ltd. company, LLP, partnership, or registered trademark (®). When running without a live database, sample profiles and figures are for preview only. No online payments are processed on this site.
-            </p>
-          </div>
-        </footer>
       </main>
     </div>
   );

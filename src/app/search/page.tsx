@@ -47,11 +47,30 @@ export default function SearchPage() {
   const [compareOpen, setCompareOpen] = useState(false);
 
   useEffect(() => {
-    fetchSearchData().then(({ data, source: src }) => {
-      setCategories(data.categories);
-      setAreas(data.areas);
-      setSource(src);
-    });
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const qParam = sp.get("q");
+      const subjParam = sp.get("subject_id");
+      const lvlParam = sp.get("level_id");
+      const areaParam = sp.get("area_id");
+      const modeParam = sp.get("mode");
+      if (qParam) setKeyword(qParam);
+      if (subjParam) setSubjectId(subjParam);
+      if (lvlParam) setLevelId(lvlParam);
+      if (areaParam) setAreaId(areaParam);
+      if (modeParam === "ONLINE" || modeParam === "OFFLINE" || modeParam === "BOTH") {
+        setMode(modeParam);
+      }
+    } catch {
+      // ignore
+    }
+    fetchSearchData()
+      .then(({ data, source: src }) => {
+        setCategories(data.categories);
+        setAreas(data.areas);
+        setSource(src);
+      })
+      .catch(() => {});
     try {
       const raw = localStorage.getItem(SHORTLIST_KEY);
       if (raw) setShortlist(JSON.parse(raw));
@@ -101,6 +120,9 @@ export default function SearchPage() {
         setResults(data.tutors);
         setSource(src);
       })
+      .catch(() => {
+        setResults([]);
+      })
       .finally(() => setLoading(false));
   }, [subjectId, levelId, areaId, mode]);
 
@@ -149,16 +171,16 @@ export default function SearchPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-[var(--dark)]">
-            Find Verified Tutors
+            Find Local Tutors
           </h1>
           <p className="text-sm text-[var(--mid)]">
-            Anonymous search — no login, no coin paywall. Compare up to 3 shortlisted tutors side-by-side locally in your browser.
+            Browse platform-reviewed tutors with no login required. Compare up to 3 shortlisted tutors in your browser.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge variant={source === "api" ? "green" : "amber"}>
-            {source === "api" ? "Live MySQL API" : "Preview Data"}
-          </StatusBadge>
+          {source === "demo" && (
+            <StatusBadge variant="amber">Preview Data</StatusBadge>
+          )}
           {shortlist.length > 0 && (
             <button
               type="button"
@@ -188,7 +210,7 @@ export default function SearchPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--dark3)]">
             <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--brand)]" />
-            Search, 4-Tier Subjects &amp; Area Filters
+            Search &amp; Filter Tutors
           </div>
           <div className="flex items-center gap-3">
             <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--dark3)] cursor-pointer">

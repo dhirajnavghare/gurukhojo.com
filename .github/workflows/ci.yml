@@ -41,6 +41,7 @@ jobs:
         env:
           JWT_SECRET: ci-only-secret-at-least-32-characters-long
           SMOKE_JWT_SECRET: ci-only-secret-at-least-32-characters-long
+          NEXT_PUBLIC_USE_MOCK_FALLBACK: "true"
         run: |
           PORT=3099 npx next start -p 3099 >/tmp/gk-ci.log 2>&1 &
           PID=$!
