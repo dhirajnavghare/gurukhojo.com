@@ -1,0 +1,32 @@
+# Code Owners for gurukhojo.com
+# GitHub automatically requests review from these owners when a matching path changes.
+# Docs: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+
+# Default owner for everything in the repository
+*                                       @dhirajnavghare
+
+# Database schema & deploy-time migrations (strict review required)
+/database/                              @dhirajnavghare
+/scripts/migrate.mjs                    @dhirajnavghare
+
+# Authentication, RBAC, lead engine, cache, rate limiting & integrations
+/src/lib/server/                        @dhirajnavghare
+/src/app/api/                           @dhirajnavghare
+
+# CI/CD, security headers, dependencies & deployment runbook
+/.github/                               @dhirajnavghare
+/next.config.ts                         @dhirajnavghare
+/package.json                           @dhirajnavghare
+/package-lock.json                      @dhirajnavghare
+/DEPLOYMENT_HOSTINGER.md                @dhirajnavghare
+
+# Legal, privacy, brand & grievance pages
+/src/app/privacy/                       @dhirajnavghare
+/src/app/terms/                         @dhirajnavghare
+/src/app/disclaimer/                    @dhirajnavghare
+/src/app/acceptable-use/                @dhirajnavghare
+/src/app/intellectual-property/         @dhirajnavghare
+/src/app/contact/                       @dhirajnavghare
+/src/app/data-rights/                   @dhirajnavghare
+/SECURITY.md                            @dhirajnavghare
+/LICENSE                                @dhirajnavghare
