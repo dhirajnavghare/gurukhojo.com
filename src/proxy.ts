@@ -5,9 +5,10 @@ import type { UserRole } from "@/lib/types";
 const ROLE_RULES: Array<{ prefix: string; allowed: UserRole[] }> = [
   { prefix: "/admin/verification", allowed: ["MAIN_ADMIN", "STAFF"] },
   { prefix: "/admin/feedback", allowed: ["MAIN_ADMIN", "STAFF"] },
+  { prefix: "/admin/leads", allowed: ["MAIN_ADMIN", "STAFF"] },
   { prefix: "/admin", allowed: ["MAIN_ADMIN"] },
   { prefix: "/staff", allowed: ["STAFF", "MAIN_ADMIN"] },
-  { prefix: "/agency", allowed: ["AGENCY_ADMIN", "MAIN_ADMIN"] },
+  { prefix: "/agency", allowed: ["AGENCY_ADMIN", "STAFF", "MAIN_ADMIN"] },
   { prefix: "/tutor", allowed: ["TUTOR", "MAIN_ADMIN"] },
   { prefix: "/student", allowed: ["STUDENT", "MAIN_ADMIN"] },
 ];

@@ -7,6 +7,7 @@ import {
   isDemoModeAllowed,
   isSameOriginRequest,
   requireAuth,
+  resolveAgencyScope,
   writeAuditLog,
 } from "@/lib/server/auth";
 
@@ -14,8 +15,8 @@ const AGENCY_MODULES = new Set(["DOC_VERIFICATION", "TUTOR_LEADS", "COMPLAINT_MG
 
 /** GET /api/v1/agency/staff — List staff scoped strictly to this agency (§13.7). */
 export async function GET(req: NextRequest) {
-  const auth = await requireAuth(req, ["AGENCY_ADMIN"]);
-  if ("error" in auth) return auth.error;
+  const scope = await resolveAgencyScope(req);
+  if ("error" in scope) return scope.error;
   const pool = getMysqlPool();
   if (!pool) {
     if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
@@ -23,8 +24,8 @@ export async function GET(req: NextRequest) {
   }
 
   const [ag] = await pool.query<RowDataPacket[]>(
-    "SELECT id, staff_limit FROM agency_profiles WHERE user_id = ? AND deleted_at IS NULL LIMIT 1",
-    [auth.user.sub]
+    "SELECT id, staff_limit FROM agency_profiles WHERE id = ? AND deleted_at IS NULL LIMIT 1",
+    [scope.agencyId]
   );
   if (ag.length === 0) return apiError("NOT_FOUND", "Agency profile not found.", 404);
 

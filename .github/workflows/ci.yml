@@ -38,7 +38,7 @@ jobs:
         run: npm run test:e2e:coverage
 
       - name: Validate SQL migrations (dry run + static schema audit)
-        run: npm run db:migrate:dry && npm run db:verify:static
+        run: npm run db:migrate:dry && npm run db:verify:static && npm run db:seed:dry && npm run db:bootstrap-admin:dry
 
       - name: Build production bundle
         run: npm run build
@@ -105,10 +105,26 @@ jobs:
 
       - name: Apply deploy-time migrations, verify schema & seed on real MySQL 8.0
         run: |
-          # 1. Fresh DB install + idempotency + live information_schema verification
+          # 1. Fresh DB install + idempotency + live information_schema verification + safe reference seed
           node scripts/migrate.mjs --report=migration-report.json
           node scripts/migrate.mjs
           npm run db:seed
+          npm run db:seed
+          node -e "
+            const mysql = require('mysql2/promise');
+            (async () => {
+              const c = await mysql.createConnection({ host: process.env.MYSQL_HOST, port: 3306, user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: process.env.MYSQL_DATABASE, allowPublicKeyRetrieval: true });
+              const [[{ users }]] = await c.query('SELECT COUNT(*) AS users FROM users');
+              const [[{ cities }]] = await c.query('SELECT COUNT(*) AS cities FROM cities');
+              const [[{ areas }]] = await c.query('SELECT COUNT(*) AS areas FROM areas');
+              const [[{ subjects }]] = await c.query('SELECT COUNT(*) AS subjects FROM subjects');
+              if (Number(users) !== 0 || Number(cities) !== 3 || Number(areas) !== 7 || Number(subjects) !== 5) {
+                throw new Error(\`Unexpected seed counts: users=\${users} cities=\${cities} areas=\${areas} subjects=\${subjects}\`);
+              }
+              await c.end();
+              console.log('REFERENCE_SEED_IDEMPOTENT=OK (users=0, cities=3, areas=7, subjects=5)');
+            })();
+          "
           npm run db:migrate:status
           node scripts/schema-verify.mjs --report=schema-report.json
 
@@ -145,6 +161,41 @@ jobs:
               }
               await c.end();
               console.log('UPGRADE_PATH_LEGACY_ROW=PRESERVED');
+            })();
+          "
+          # Verify one-time reference seed stays skipped even after deleting a row, and admin bootstrap runs once
+          npm run db:seed
+          node -e "
+            const mysql = require('mysql2/promise');
+            (async () => {
+              const c = await mysql.createConnection({ host: process.env.MYSQL_HOST, port: 3306, user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: 'gurukhojo_upgrade_ci', allowPublicKeyRetrieval: true });
+              await c.query(\"DELETE FROM cities WHERE name = 'Pune'\");
+              await c.end();
+            })();
+          "
+          npm run db:seed
+          node -e "
+            const mysql = require('mysql2/promise');
+            (async () => {
+              const c = await mysql.createConnection({ host: process.env.MYSQL_HOST, port: 3306, user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: 'gurukhojo_upgrade_ci', allowPublicKeyRetrieval: true });
+              const [[{ pune }]] = await c.query(\"SELECT COUNT(*) AS pune FROM cities WHERE name = 'Pune'\");
+              if (Number(pune) !== 0) throw new Error('Deleted seed row Pune was re-inserted on subsequent deploy!');
+              await c.end();
+              console.log('ONE_TIME_SEED_PRESERVES_DELETIONS=OK');
+            })();
+          "
+          BOOTSTRAP_ADMIN_EMAIL=ci-admin@example.invalid node scripts/bootstrap-admin.mjs
+          BOOTSTRAP_ADMIN_EMAIL=ci-second@example.invalid node scripts/bootstrap-admin.mjs
+          node -e "
+            const mysql = require('mysql2/promise');
+            (async () => {
+              const c = await mysql.createConnection({ host: process.env.MYSQL_HOST, port: 3306, user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: 'gurukhojo_upgrade_ci', allowPublicKeyRetrieval: true });
+              const [admins] = await c.query(\"SELECT email, role, account_status, email_verified FROM users WHERE role = 'MAIN_ADMIN'\");
+              if (admins.length !== 1 || admins[0].email !== 'ci-admin@example.invalid' || admins[0].email_verified !== 1) {
+                throw new Error('Unexpected bootstrapped admins: ' + JSON.stringify(admins));
+              }
+              await c.end();
+              console.log('BOOTSTRAP_ADMIN_IDEMPOTENT=OK');
             })();
           "
 

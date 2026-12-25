@@ -33,6 +33,11 @@ export async function runBackgroundJob(job: JobName) {
   const shouldRun = (name: Exclude<JobName, "all">) => job === "all" || job === name;
 
   if (shouldRun("expire_stale_leads")) {
+    const responseWindowMin = await getNumericSetting(pool, "lead_response_window_minutes", 30);
+    const escalationHours = await getNumericSetting(pool, "lead_escalation_hours", 4);
+    const expiryHours = await getNumericSetting(pool, "lead_expiry_hours", 24);
+    const staleHours = await getNumericSetting(pool, "lead_stale_accepted_hours", 72);
+
     // 1a. Recover crashed MATCHING locks older than 10 minutes (§18.3)
     const [locksReset] = await pool.query<ResultSetHeader>(
       `UPDATE leads
@@ -41,11 +46,12 @@ export async function runBackgroundJob(job: JobName) {
          AND updated_at < DATE_SUB(NOW(3), INTERVAL 10 MINUTE)`
     );
 
-    // 1b. Timed-out 30-min ASSIGNED assignments -> TIMEOUT + penalty + tutor_metrics sync + re-match
+    // 1b. Timed-out ASSIGNED assignments -> TIMEOUT + penalty + tutor_metrics sync + re-match
     const [timedOut] = await pool.query<RowDataPacket[]>(
       `SELECT id, lead_id, tutor_id FROM lead_assignments
-       WHERE status = 'ASSIGNED' AND assigned_at < DATE_SUB(NOW(3), INTERVAL 30 MINUTE)
-       LIMIT 50`
+       WHERE status = 'ASSIGNED' AND assigned_at < DATE_SUB(NOW(3), INTERVAL ? MINUTE)
+       LIMIT 50`,
+      [responseWindowMin]
     );
     for (const row of timedOut) {
       await pool.query("UPDATE lead_assignments SET status = 'TIMEOUT' WHERE id = ?", [row.id]);
@@ -93,7 +99,7 @@ export async function runBackgroundJob(job: JobName) {
 
     // 1d. 90-minute SLA ceiling -> EXPIRED_SLA (§11.4.5)
     const [slaRows] = await pool.query<RowDataPacket[]>(
-      `SELECT l.id, sr.user_id, sr.contact_mobile
+      `SELECT l.id, sr.user_id, sr.contact_mobile, sr.contact_email
        FROM leads l
        JOIN student_requirements sr ON sr.id = l.requirement_id
        WHERE l.status IN ('UNASSIGNED','ASSIGNED')
@@ -115,6 +121,7 @@ export async function runBackgroundJob(job: JobName) {
         await notifyUserWithRetry(pool, {
           userId: s.user_id,
           mobile: s.contact_mobile,
+          email: s.contact_email,
           type: "LEAD",
           title: "Lead Request Expired",
           body: "No tutor accepted within 90 minutes. You can re-submit your tuition requirement anytime.",
@@ -123,51 +130,62 @@ export async function runBackgroundJob(job: JobName) {
       }
     }
 
-    // 1e. 4h escalation flag (§11.5)
+    // 1e. Escalation flag (configurable lead_escalation_hours, default 4h)
     const [esc] = await pool.query<ResultSetHeader>(
       `UPDATE leads
        SET admin_notes = CONCAT(COALESCE(admin_notes, ''), '\n[ESCALATED]')
        WHERE status IN ('UNASSIGNED','ASSIGNED')
-         AND created_at < DATE_SUB(NOW(3), INTERVAL 4 HOUR)
-         AND (admin_notes IS NULL OR admin_notes NOT LIKE '%[ESCALATED]%')`
+         AND created_at < DATE_SUB(NOW(3), INTERVAL ? HOUR)
+         AND (admin_notes IS NULL OR admin_notes NOT LIKE '%[ESCALATED]%')`,
+      [escalationHours]
     );
     if (esc.affectedRows > 0) {
       await notifyMainAdmins(
         pool,
-        "4-Hour Lead Escalation Alert",
-        `${esc.affectedRows} unaccepted lead(s) crossed the 4-hour escalation threshold.`
+        `${escalationHours}-Hour Lead Escalation Alert`,
+        `${esc.affectedRows} unaccepted lead(s) crossed the ${escalationHours}-hour escalation threshold.`
       );
     }
 
-    // 1f. 24h expiry -> CLOSED
+    // 1f. Expiry -> CLOSED (configurable lead_expiry_hours, default 24h)
     const [closed] = await pool.query<ResultSetHeader>(
       `UPDATE leads
        SET status = 'CLOSED', close_reason = 'NO_TUTOR_FOUND', closed_at = NOW(3)
        WHERE status IN ('UNASSIGNED','ASSIGNED')
-         AND created_at < DATE_SUB(NOW(3), INTERVAL 24 HOUR)`
+         AND created_at < DATE_SUB(NOW(3), INTERVAL ? HOUR)`,
+      [expiryHours]
     );
 
-    // 1g. 72h stagnant accepted flag + tutor reminder (§12.1)
+    // 1g. Stagnant accepted flag + tutor reminder + Main Admin alert (configurable, default 72h)
     const [staleRows] = await pool.query<RowDataPacket[]>(
-      `SELECT l.id, tp.user_id, u.mobile
+      `SELECT l.id, tp.user_id, u.mobile, u.email
        FROM leads l
        JOIN tutor_profiles tp ON tp.id = l.accepted_by_tutor_id
        JOIN users u ON u.id = tp.user_id
        WHERE l.status = 'ACCEPTED'
-         AND l.updated_at < DATE_SUB(NOW(3), INTERVAL 72 HOUR)
+         AND l.updated_at < DATE_SUB(NOW(3), INTERVAL ? HOUR)
          AND l.stale_flagged_at IS NULL
-       LIMIT 50`
+       LIMIT 50`,
+      [staleHours]
     );
     for (const r of staleRows) {
       await pool.query("UPDATE leads SET stale_flagged_at = NOW(3) WHERE id = ?", [r.id]);
       await notifyUserWithRetry(pool, {
         userId: r.user_id,
         mobile: r.mobile,
+        email: r.email,
         type: "ALERT",
-        title: "Stale Lead Reminder (72h)",
-        body: "Please update status on your accepted GuruKhojo lead idle for over 72 hours.",
+        title: `Stale Lead Reminder (${staleHours}h)`,
+        body: `Please update status on your accepted GuruKhojo lead idle for over ${staleHours} hours.`,
         payload: { lead_id: r.id },
       });
+    }
+    if (staleRows.length > 0) {
+      await notifyMainAdmins(
+        pool,
+        `${staleHours}-Hour Stagnant Accepted Lead Alert`,
+        `${staleRows.length} accepted lead(s) have remained idle for over ${staleHours} hours.`
+      );
     }
 
     results.expire_stale_leads = {
@@ -225,34 +243,39 @@ export async function runBackgroundJob(job: JobName) {
   }
 
   if (shouldRun("inactivity_checker")) {
+    const inactivityDays = await getNumericSetting(pool, "tutor_inactivity_days", 90);
     const [inactive] = await pool.query<RowDataPacket[]>(
-      `SELECT tp.id, tp.user_id, u.mobile
+      `SELECT tp.id, tp.user_id, u.mobile, u.email
        FROM tutor_profiles tp
        JOIN users u ON u.id = tp.user_id
-       WHERE tp.last_login_at < DATE_SUB(NOW(3), INTERVAL 90 DAY)
-         AND tp.is_inactive = 0 AND tp.deleted_at IS NULL`
+       WHERE tp.last_login_at < DATE_SUB(NOW(3), INTERVAL ? DAY)
+         AND tp.is_inactive = 0 AND tp.deleted_at IS NULL`,
+      [inactivityDays]
     );
     for (const row of inactive) {
       await pool.query("UPDATE tutor_profiles SET is_inactive = 1 WHERE id = ?", [row.id]);
       await notifyUserWithRetry(pool, {
         userId: row.user_id,
         mobile: row.mobile,
+        email: row.email,
         type: "SYSTEM",
         title: "Account Marked Inactive",
-        body: "No login in 90 days. Log in at gurukhojo.com/auth to resume receiving leads.",
+        body: `No login in ${inactivityDays} days. Log in at gurukhojo.com/auth to resume receiving leads.`,
       });
     }
-    results.inactivity_checker = { marked_inactive: inactive.length };
+    results.inactivity_checker = { marked_inactive: inactive.length, threshold_days: inactivityDays };
   }
 
   if (shouldRun("busy_expiry")) {
+    const busyMaxHours = await getNumericSetting(pool, "tutor_busy_max_hours", 24);
     const [r] = await pool.query<ResultSetHeader>(
       `UPDATE tutor_profiles
        SET availability_status = 'AVAILABLE', busy_since = NULL
        WHERE availability_status = 'BUSY'
-         AND busy_since < DATE_SUB(NOW(3), INTERVAL 24 HOUR)`
+         AND busy_since < DATE_SUB(NOW(3), INTERVAL ? HOUR)`,
+      [busyMaxHours]
     );
-    results.busy_expiry = { cleared_busy: r.affectedRows };
+    results.busy_expiry = { cleared_busy: r.affectedRows, max_hours: busyMaxHours };
   }
 
   if (shouldRun("otp_cleanup")) {
@@ -289,7 +312,9 @@ export async function runBackgroundJob(job: JobName) {
 
   if (shouldRun("daily_lead_count_reset")) {
     const [r] = await pool.query<ResultSetHeader>(
-      "UPDATE tutor_profiles SET lead_count_today = 0, lead_day_date = CURDATE()"
+      `UPDATE tutor_profiles
+       SET lead_count_today = 0, lead_day_date = CURDATE()
+       WHERE lead_day_date IS NULL OR lead_day_date < CURDATE()`
     );
     results.daily_lead_count_reset = { reset: r.affectedRows };
   }

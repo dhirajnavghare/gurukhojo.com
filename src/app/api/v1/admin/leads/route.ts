@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
-import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth, writeAuditLog } from "@/lib/server/auth";
+import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth, requireStaffPermission, writeAuditLog } from "@/lib/server/auth";
 import { getRuntimeConfig } from "@/lib/server/config-service";
 import { notifyUserWithRetry } from "@/lib/server/governance";
 import { buildCursorEnvelope, parsePagination } from "@/lib/server/pagination";
 
 export async function GET(req: NextRequest) {
-  const auth = await requireAuth(req, ["MAIN_ADMIN"]);
+  const auth = await requireStaffPermission(req, "STUDENT_LEADS");
   if ("error" in auth) return auth.error;
   const status = req.nextUrl.searchParams.get("status");
   const { limit, cursor } = parsePagination(req.nextUrl.searchParams);

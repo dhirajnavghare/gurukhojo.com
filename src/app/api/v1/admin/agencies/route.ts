@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import type { RowDataPacket } from "mysql2/promise";
+import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
 import {
   apiError,
@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
   }
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT ap.id, ap.user_id, ap.agency_name, ap.contact_person, ap.city_id, c.name AS city_name,
-            ap.gst_number, ap.staff_limit, ap.commission_rate, ap.last_active_at, u.account_status,
+            ap.gst_number, ap.staff_limit, ap.tutor_limit, ap.commission_rate, ap.last_active_at, u.account_status,
             (SELECT COUNT(*) FROM tutor_profiles tp WHERE tp.agency_id = ap.id AND tp.deleted_at IS NULL) AS tutors_count,
             (SELECT COUNT(*) FROM leads l WHERE l.assigned_to_agency_id = ap.id AND l.status IN ('UNASSIGNED','ASSIGNED')) AS open_leads
      FROM agency_profiles ap
@@ -56,6 +56,7 @@ export async function POST(req: NextRequest) {
     email,
     city_id,
     staff_limit = 5,
+    tutor_limit = 20,
     commission_rate,
     gst_number,
   } = (await req.json().catch(() => ({}))) as {
@@ -65,6 +66,7 @@ export async function POST(req: NextRequest) {
     email?: string;
     city_id?: string;
     staff_limit?: number;
+    tutor_limit?: number;
     commission_rate?: number;
     gst_number?: string;
   };
@@ -101,8 +103,8 @@ export async function POST(req: NextRequest) {
     );
     await conn.query(
       `INSERT INTO agency_profiles
-         (id, user_id, agency_name, contact_person, city_id, staff_limit, commission_rate, gst_number, created_by, setup_token_hash, setup_expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(3), INTERVAL 48 HOUR))`,
+         (id, user_id, agency_name, contact_person, city_id, staff_limit, tutor_limit, commission_rate, gst_number, created_by, setup_token_hash, setup_expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(3), INTERVAL 48 HOUR))`,
       [
         agencyId,
         userId,
@@ -110,6 +112,7 @@ export async function POST(req: NextRequest) {
         contact_person.trim(),
         city_id,
         Math.max(1, Number(staff_limit) || 5),
+        Math.max(1, Number(tutor_limit) || 20),
         commission_rate ?? null,
         gst_number ? gst_number.toUpperCase() : null,
         auth.user.sub,
@@ -147,4 +150,46 @@ export async function POST(req: NextRequest) {
   } finally {
     conn.release();
   }
+}
+
+/** PUT /api/v1/admin/agencies — Update agency staff_limit / tutor_limit (Main Admin only). */
+export async function PUT(req: NextRequest) {
+  if (!isSameOriginRequest(req)) return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
+  const auth = await requireAuth(req, ["MAIN_ADMIN"]);
+  if ("error" in auth) return auth.error;
+
+  const { agency_id, staff_limit, tutor_limit } = (await req.json().catch(() => ({}))) as {
+    agency_id?: string;
+    staff_limit?: number;
+    tutor_limit?: number;
+  };
+  if (!agency_id) return apiError("VALIDATION_ERROR", "agency_id is required.", 400);
+  const sLim = staff_limit === undefined ? null : Math.round(Number(staff_limit));
+  const tLim = tutor_limit === undefined ? null : Math.round(Number(tutor_limit));
+  if ((sLim !== null && (!Number.isInteger(sLim) || sLim < 1 || sLim > 500)) || (tLim !== null && (!Number.isInteger(tLim) || tLim < 1 || tLim > 2000))) {
+    return apiError("VALIDATION_ERROR", "staff_limit (1-500) and tutor_limit (1-2000) must be positive integers.", 400);
+  }
+
+  const pool = getMysqlPool();
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ agency_id, updated: true });
+  }
+  const [upd] = await pool.query<ResultSetHeader>(
+    `UPDATE agency_profiles
+     SET staff_limit = COALESCE(?, staff_limit),
+         tutor_limit = COALESCE(?, tutor_limit)
+     WHERE id = ? AND deleted_at IS NULL`,
+    [sLim, tLim, agency_id]
+  );
+  if (upd.affectedRows === 0) return apiError("NOT_FOUND", "Agency not found.", 404);
+  await writeAuditLog({
+    actorId: auth.user.sub,
+    action: "AGENCY_LIMITS_UPDATED",
+    entityType: "agency_profiles",
+    entityId: agency_id,
+    newValue: { staff_limit: sLim, tutor_limit: tLim },
+    ipAddress: getClientIp(req),
+  });
+  return NextResponse.json({ agency_id, staff_limit: sLim, tutor_limit: tLim });
 }

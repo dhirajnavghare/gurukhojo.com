@@ -261,13 +261,14 @@ export async function matchLead(leadId: string): Promise<{
     await conn.commit();
 
     // Notify chosen tutor (+ agency admin if routed through agency)
+    const responseWindowMins = await getNumericSetting(pool, "lead_response_window_minutes", 30);
     await notifyUserWithRetry(pool, {
       userId: chosen.user_id,
       mobile: chosen.mobile,
       email: chosen.email,
       type: "LEAD",
       title: `New Lead: ${req.subject_name} in ${req.area_name}`,
-      body: `New GuruKhojo lead for ${req.subject_name} in ${req.area_name}. Respond within 30 minutes.`,
+      body: `New GuruKhojo lead for ${req.subject_name} in ${req.area_name}. Respond within ${responseWindowMins} minutes.`,
       payload: { lead_id: leadId, assignment_id: assignmentId },
     });
 
