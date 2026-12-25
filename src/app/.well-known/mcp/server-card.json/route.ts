@@ -1,0 +1,67 @@
+import { NextResponse } from "next/server";
+import { DEFAULT_GITHUB_URL, SITE_URL } from "@/lib/agent-markdown";
+
+/**
+ * SEP-1649 MCP Server Card published at /.well-known/mcp/server-card.json
+ * Advertises the real, read-only public GuruKhojo MCP discovery endpoint at /api/mcp.
+ */
+export function GET() {
+  const endpoint = `${SITE_URL}/api/mcp`;
+  const card = {
+    schemaVersion: "1.0",
+    name: "gurukhojo",
+    title: "GuruKhojo Tutor Discovery",
+    version: "1.0.0",
+    description:
+      "Read-only public tutor discovery service for Nagpur and Amravati, India. Exposes verified tutor catalog search and subject/area listings without exposing personal contact details.",
+    websiteUrl: SITE_URL,
+    documentationUrl: `${SITE_URL}/llms.txt`,
+    repositoryUrl: DEFAULT_GITHUB_URL,
+    endpoint,
+    serverInfo: {
+      name: "gurukhojo",
+      title: "GuruKhojo Tutor Discovery",
+      version: "1.0.0",
+    },
+    transport: {
+      type: "streamable-http",
+      endpoint,
+    },
+    remotes: [
+      {
+        type: "streamable-http",
+        url: endpoint,
+      },
+    ],
+    authentication: {
+      required: false,
+      type: "none",
+      note: "Public read-only discovery tools only. Lead submission and account actions require user authentication on the web app.",
+    },
+    capabilities: {
+      tools: { listChanged: false },
+      resources: { subscribe: false, listChanged: false },
+      prompts: { listChanged: false },
+    },
+    tools: [
+      {
+        name: "search_tutors",
+        description:
+          "Search platform-reviewed local tutors by optional subject_id, level_id, area_id, mode (ONLINE/OFFLINE/BOTH), and limit (1-20). Returns zero personal phone/email/GPS fields.",
+      },
+      {
+        name: "get_catalog",
+        description:
+          "List active subject hierarchy (Category -> Board -> Level -> Subject) and serviceable area names (no raw coordinates).",
+      },
+    ],
+  };
+
+  return NextResponse.json(card, {
+    status: 200,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
+    },
+  });
+}

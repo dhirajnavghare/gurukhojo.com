@@ -124,19 +124,19 @@ export async function checkTutorRejectionLock(tutorId: string): Promise<FraudChe
   return { flagged: false, blocked: false };
 }
 
-/** Rule 4: 3+ OTP records hitting 3 failed attempts within 1 hour -> 1h block (§18.6). */
-export async function checkOtpFailureStreak(mobile: string): Promise<FraudCheckResult> {
+/** Rule 4: 3+ OTP records hitting 3 failed attempts within 1 hour -> 1h block (§16.7, §18.6). */
+export async function checkOtpFailureStreak(destination: string): Promise<FraudCheckResult> {
   const pool = getMysqlPool();
   if (!pool) return { flagged: false, blocked: false };
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS cnt FROM otp_verifications
-     WHERE mobile = ? AND attempt_count >= 3 AND created_at >= DATE_SUB(NOW(3), INTERVAL 1 HOUR)`,
-    [mobile]
+     WHERE COALESCE(destination, mobile) = ? AND attempt_count >= 3 AND created_at >= DATE_SUB(NOW(3), INTERVAL 1 HOUR)`,
+    [destination]
   );
   if (Number(rows[0]?.cnt ?? 0) >= 3) {
     await recordAbuseFlag({
       entityType: "mobile",
-      entityValue: mobile,
+      entityValue: destination,
       reason: "OTP_BRUTE_FORCE_STREAK",
       block: true,
     });
@@ -145,8 +145,8 @@ export async function checkOtpFailureStreak(mobile: string): Promise<FraudCheckR
   return { flagged: false, blocked: false };
 }
 
-/** Check if a mobile is currently temporarily blocked in abuse_flags (1h window for OTP streak). */
-export async function isMobileAbuseBlocked(mobile: string): Promise<boolean> {
+/** Check if a mobile/email destination is currently temporarily blocked in abuse_flags (1h window for OTP streak). */
+export async function isMobileAbuseBlocked(destination: string): Promise<boolean> {
   const pool = getMysqlPool();
   if (!pool) return false;
   const [rows] = await pool.query<RowDataPacket[]>(
@@ -154,7 +154,7 @@ export async function isMobileAbuseBlocked(mobile: string): Promise<boolean> {
      WHERE entity_type = 'mobile' AND entity_value = ?
        AND is_blocked = 1 AND blocked_at >= DATE_SUB(NOW(3), INTERVAL 1 HOUR)
      LIMIT 1`,
-    [mobile]
+    [destination]
   );
   return rows.length > 0;
 }

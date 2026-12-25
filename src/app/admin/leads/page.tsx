@@ -256,7 +256,7 @@ export default function AdminLeadsPage() {
                             <RotateCcw className="w-3 h-3" /> Reopen
                           </button>
                         </div>
-                      ) : l.status !== "CONVERTED" ? (
+                      ) : (
                         <div className="flex flex-wrap items-center gap-1.5 min-w-[190px]">
                           <select
                             className="gk-input text-[11px] py-1 px-2 w-32"
@@ -278,14 +278,20 @@ export default function AdminLeadsPage() {
                           <button
                             type="button"
                             disabled={busyId === l.id || tutors.length === 0}
-                            onClick={() => handleReassign(l.id)}
+                            onClick={() => {
+                              if (
+                                l.status === "CONVERTED" &&
+                                !window.confirm("Override and reassign this CONVERTED lead?")
+                              ) {
+                                return;
+                              }
+                              void handleReassign(l.id);
+                            }}
                             className="gk-btn-outline text-[11px] py-1 px-2.5"
                           >
-                            <RefreshCw className="w-3 h-3" /> Reassign
+                            <RefreshCw className="w-3 h-3" /> {l.status === "CONVERTED" ? "Override" : "Reassign"}
                           </button>
                         </div>
-                      ) : (
-                        <span className="text-[var(--mid)]">—</span>
                       )}
                     </td>
                   </tr>

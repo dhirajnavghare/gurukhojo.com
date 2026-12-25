@@ -9,6 +9,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const routes = [
     "",
     "/search",
+    "/about",
     "/privacy",
     "/terms",
     "/disclaimer",

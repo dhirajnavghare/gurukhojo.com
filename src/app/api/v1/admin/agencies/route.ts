@@ -7,6 +7,8 @@ import {
   getClientIp,
   isDemoModeAllowed,
   isSameOriginRequest,
+  maskEmail,
+  maskMobile,
   requireAuth,
   sha256Hex,
   writeAuditLog,
@@ -26,7 +28,7 @@ export async function GET(req: NextRequest) {
   }
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT ap.id, ap.user_id, ap.agency_name, ap.contact_person, ap.city_id, c.name AS city_name,
-            ap.gst_number, ap.staff_limit, ap.tutor_limit, ap.commission_rate, ap.last_active_at, u.account_status,
+            u.email, u.mobile, ap.gst_number, ap.staff_limit, ap.tutor_limit, ap.commission_rate, ap.last_active_at, u.account_status,
             (SELECT COUNT(*) FROM tutor_profiles tp WHERE tp.agency_id = ap.id AND tp.deleted_at IS NULL) AS tutors_count,
             (SELECT COUNT(*) FROM leads l WHERE l.assigned_to_agency_id = ap.id AND l.status IN ('UNASSIGNED','ASSIGNED')) AS open_leads
      FROM agency_profiles ap
@@ -35,7 +37,14 @@ export async function GET(req: NextRequest) {
      WHERE ap.deleted_at IS NULL
      ORDER BY ap.created_at DESC`
   );
-  return NextResponse.json({ agencies: rows });
+  // Mask raw PII in API list response (Blueprint §16.1)
+  return NextResponse.json({
+    agencies: rows.map((r) => ({
+      ...r,
+      email: maskEmail(r.email),
+      mobile: maskMobile(r.mobile),
+    })),
+  });
 }
 
 /**
@@ -71,12 +80,21 @@ export async function POST(req: NextRequest) {
     gst_number?: string;
   };
   const cleanMobile = (mobile || "").replace(/\D/g, "");
-  if (!agency_name?.trim() || !contact_person?.trim() || !/^[6-9]\d{9}$/.test(cleanMobile) || !email?.trim() || !city_id) {
+  const cleanEmail = (email || "").trim().toLowerCase();
+  if (
+    !agency_name?.trim() ||
+    !contact_person?.trim() ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) ||
+    !city_id
+  ) {
     return apiError(
       "VALIDATION_ERROR",
-      "agency_name, contact_person, 10-digit mobile, email, and city_id are required.",
+      "agency_name, contact_person, valid email, and city_id are required.",
       400
     );
+  }
+  if (cleanMobile && !/^[6-9]\d{9}$/.test(cleanMobile)) {
+    return apiError("VALIDATION_ERROR", "mobile must be a valid 10-digit Indian number.", 400);
   }
   if (gst_number && !isValidGstin(gst_number)) {
     return apiError("VALIDATION_ERROR", "Invalid 15-character GSTIN format (§20.3).", 400);
@@ -99,7 +117,7 @@ export async function POST(req: NextRequest) {
     await conn.query(
       `INSERT INTO users (id, mobile, mobile_verified, role, account_status, full_name, email)
        VALUES (?, ?, 0, 'AGENCY_ADMIN', 'PENDING', ?, ?)`,
-      [userId, cleanMobile, contact_person.trim(), email.trim()]
+      [userId, cleanMobile || null, contact_person.trim(), cleanEmail]
     );
     await conn.query(
       `INSERT INTO agency_profiles
@@ -126,8 +144,8 @@ export async function POST(req: NextRequest) {
 
     await notifyUserWithRetry(pool, {
       userId,
-      mobile: cleanMobile,
-      email: email.trim(),
+      mobile: cleanMobile || undefined,
+      email: cleanEmail,
       type: "SYSTEM",
       title: "Complete Your GuruKhojo Agency Setup",
       body: `Your agency "${agency_name.trim()}" is created. Complete onboarding within 48 hours: ${setupUrl}`,

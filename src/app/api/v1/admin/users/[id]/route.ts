@@ -11,8 +11,99 @@ import {
   writeAuditLog,
 } from "@/lib/server/auth";
 import { cacheInvalidatePrefix } from "@/lib/server/cache";
-import { notifyMainAdmins } from "@/lib/server/governance";
+import { notifyMainAdmins, notifyUserWithRetry } from "@/lib/server/governance";
 import { deletePrivateObject } from "@/lib/server/storage";
+
+/**
+ * PATCH /api/v1/admin/users/[id]
+ * Main Admin suspend / reinstate for AGENCY_ADMIN, STAFF, TUTOR, or STUDENT.
+ */
+export async function PATCH(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  if (!isSameOriginRequest(req)) {
+    return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
+  }
+  const auth = await requireAuth(req, ["MAIN_ADMIN"]);
+  if ("error" in auth) return auth.error;
+
+  const { id: targetUserId } = await context.params;
+  if (targetUserId === auth.user.sub) {
+    return apiError("VALIDATION_ERROR", "Main Admin cannot suspend their own active account.", 400);
+  }
+
+  const { action, reason } = (await req.json().catch(() => ({}))) as {
+    action?: "SUSPEND" | "REINSTATE";
+    reason?: string;
+  };
+  if (action !== "SUSPEND" && action !== "REINSTATE") {
+    return apiError("VALIDATION_ERROR", "action must be SUSPEND or REINSTATE.", 400);
+  }
+
+  const pool = getMysqlPool();
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({
+      user_id: targetUserId,
+      account_status: action === "SUSPEND" ? "SUSPENDED" : "ACTIVE",
+    });
+  }
+
+  const [uRows] = await pool.query<RowDataPacket[]>(
+    "SELECT id, role, mobile, email, account_status FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1",
+    [targetUserId]
+  );
+  if (uRows.length === 0) {
+    return apiError("NOT_FOUND", "Account not found.", 404);
+  }
+  const u = uRows[0];
+  if (u.role === "MAIN_ADMIN") {
+    return apiError("FORBIDDEN", "Cannot modify another MAIN_ADMIN account via this endpoint.", 403);
+  }
+
+  const nextStatus = action === "SUSPEND" ? "SUSPENDED" : "ACTIVE";
+  await pool.query("UPDATE users SET account_status = ? WHERE id = ?", [nextStatus, targetUserId]);
+  if (action === "SUSPEND") {
+    await pool.query(
+      "UPDATE sessions SET revoked_at = NOW(3) WHERE user_id = ? AND revoked_at IS NULL",
+      [targetUserId]
+    );
+  }
+  if (u.role === "TUTOR") {
+    cacheInvalidatePrefix("search:tutors:");
+  }
+
+  await writeAuditLog({
+    actorId: auth.user.sub,
+    action: `ADMIN_${action}_${String(u.role)}`,
+    entityType: "users",
+    entityId: targetUserId,
+    oldValue: { account_status: u.account_status },
+    newValue: { account_status: nextStatus, reason: reason?.trim() || null },
+    ipAddress: getClientIp(req),
+  });
+
+  if (u.mobile || u.email) {
+    await notifyUserWithRetry(pool, {
+      userId: targetUserId,
+      mobile: u.mobile || undefined,
+      email: u.email || undefined,
+      type: "ALERT",
+      title: action === "SUSPEND" ? "Account Suspended" : "Account Reinstated",
+      body:
+        action === "SUSPEND"
+          ? `Your GuruKhojo account has been suspended${reason?.trim() ? `: ${reason.trim()}` : ""}.`
+          : "Your GuruKhojo account has been reinstated and is active again.",
+    });
+  }
+
+  return NextResponse.json({
+    user_id: targetUserId,
+    role: String(u.role),
+    account_status: nextStatus,
+  });
+}
 
 /**
  * DELETE /api/v1/admin/users/[id]

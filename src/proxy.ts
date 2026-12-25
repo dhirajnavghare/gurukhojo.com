@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyJwt } from "@/lib/server/auth";
+import { AGENT_LINK_HEADER, buildHomepageMarkdown } from "@/lib/agent-markdown";
 import type { UserRole } from "@/lib/types";
 
 const ROLE_RULES: Array<{ prefix: string; allowed: UserRole[] }> = [
@@ -21,6 +22,26 @@ const ROLE_RULES: Array<{ prefix: string; allowed: UserRole[] }> = [
  */
 export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
+
+  // Agent-ready homepage: RFC 8288 Link header + Accept: text/markdown negotiation
+  if (pathname === "/") {
+    const accept = (req.headers.get("accept") || "").toLowerCase();
+    if (accept.includes("text/markdown")) {
+      return new NextResponse(buildHomepageMarkdown(), {
+        status: 200,
+        headers: {
+          "Content-Type": "text/markdown; charset=utf-8",
+          "Vary": "Accept",
+          "Link": AGENT_LINK_HEADER,
+          "Cache-Control": "public, max-age=300, stale-while-revalidate=600",
+        },
+      });
+    }
+    const res = NextResponse.next();
+    res.headers.set("Link", AGENT_LINK_HEADER);
+    res.headers.append("Vary", "Accept");
+    return res;
+  }
 
   const rule = ROLE_RULES.find(
     (r) => pathname === r.prefix || pathname.startsWith(`${r.prefix}/`)
@@ -70,6 +91,7 @@ export function proxy(req: NextRequest) {
 
 export const config = {
   matcher: [
+    "/",
     "/admin/:path*",
     "/staff/:path*",
     "/agency/:path*",

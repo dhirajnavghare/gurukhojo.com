@@ -4,14 +4,16 @@ import { getMysqlPool, uuidv7 } from "@/lib/db";
 import {
   apiError,
   getAuthUser,
+  getClientIp,
   hmacKeyedHash,
   isDemoModeAllowed,
   isSameOriginRequest,
   requireAuth,
   safeEqual,
+  writeAuditLog,
 } from "@/lib/server/auth";
 import { getRuntimeConfig, requireFeatureEnabled } from "@/lib/server/config-service";
-import { checkLeadFraud } from "@/lib/server/fraud";
+import { checkLeadFraud, recordAbuseFlag } from "@/lib/server/fraud";
 import { notifyMainAdmins } from "@/lib/server/governance";
 import { matchLead } from "@/lib/server/lead-engine";
 import { haversineKm } from "@/lib/server/matching-utils";
@@ -62,6 +64,16 @@ export async function POST(req: NextRequest) {
   if (!isSameOriginRequest(req)) {
     return apiError("FORBIDDEN", "Cross-origin submission rejected.", 403);
   }
+  const pool = getMysqlPool();
+  // §17.5: Validate JWT FIRST — missing or expired JWT returns HTTP 401 before any other logic runs.
+  const authUser = await getAuthUser(req);
+  if (!authUser && (pool || !isDemoModeAllowed())) {
+    return apiError(
+      "UNAUTHORIZED",
+      "Verify your contact details before submitting a requirement.",
+      401
+    );
+  }
   const featureBlock = await requireFeatureEnabled("lead_generation");
   if (featureBlock && !isDemoModeAllowed()) return featureBlock;
 
@@ -72,6 +84,7 @@ export async function POST(req: NextRequest) {
     area_id,
     teaching_mode = "BOTH",
     preferred_timing,
+    class_frequency,
     budget_min,
     budget_max,
     contact_name,
@@ -100,7 +113,6 @@ export async function POST(req: NextRequest) {
   }
   const sessionIdentifier = hasValidMobile ? cleanMobile : cleanEmail;
 
-  const pool = getMysqlPool();
   if (!pool) {
     if (!isDemoModeAllowed()) {
       return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
@@ -114,15 +126,6 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  // Live lead submission requires a verified OTP session JWT matching the contact identifier
-  const authUser = await getAuthUser(req);
-  if (!authUser && !isDemoModeAllowed()) {
-    return apiError(
-      "UNAUTHORIZED",
-      "Verify your contact details before submitting a requirement.",
-      401
-    );
-  }
   if (
     authUser &&
     authUser.role !== "MAIN_ADMIN" &&
@@ -170,6 +173,11 @@ export async function POST(req: NextRequest) {
           [cleanEmail]
         );
     if (Number(rate[0]?.cnt ?? 0) >= hourlyLimit) {
+      await recordAbuseFlag({
+        entityType: "mobile",
+        entityValue: hasValidMobile ? cleanMobile : cleanEmail,
+        reason: "LEAD_HOURLY_RATE_LIMIT",
+      });
       return apiError("LEAD_RATE_LIMIT_EXCEEDED", `Max ${hourlyLimit} lead submissions per hour.`, 429);
     }
 
@@ -223,8 +231,8 @@ export async function POST(req: NextRequest) {
     await conn.query(
       `INSERT INTO student_requirements (
          id, user_id, subject_id, level_id, area_id, pincode, latitude, longitude,
-         preferred_mode, preferred_timing, budget_min, budget_max, contact_name, contact_mobile, contact_email, is_duplicate
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         preferred_mode, preferred_timing, class_frequency, budget_min, budget_max, contact_name, contact_mobile, contact_email, is_duplicate
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         requirementId,
         authUser?.sub ?? null,
@@ -236,6 +244,9 @@ export async function POST(req: NextRequest) {
         reqLng,
         teaching_mode,
         preferred_timing ?? null,
+        typeof class_frequency === "string" && class_frequency.trim()
+          ? class_frequency.trim().slice(0, 100)
+          : null,
         budget_min ?? null,
         budget_max ?? null,
         contact_name,
@@ -264,6 +275,21 @@ export async function POST(req: NextRequest) {
   } finally {
     conn.release();
   }
+
+  await writeAuditLog({
+    actorId: authUser?.sub ?? null,
+    action: "LEAD_CREATED",
+    entityType: "leads",
+    entityId: leadId,
+    newValue: {
+      subject_id,
+      level_id,
+      area_id,
+      is_duplicate: isDuplicate,
+      fraud_flagged: fraudFlagged,
+    },
+    ipAddress: getClientIp(req),
+  });
 
   const flaggedForReview = isDuplicate || fraudFlagged;
   if (flaggedForReview) {

@@ -101,7 +101,14 @@ export async function POST(
       return apiError("TUTOR_NOT_FOUND", "Target tutor not found.", 404);
     }
 
-    await conn.query("UPDATE lead_assignments SET status = 'TIMEOUT' WHERE lead_id = ? AND status = 'ASSIGNED'", [leadId]);
+    await conn.query(
+      "UPDATE lead_assignments SET status = 'TIMEOUT' WHERE lead_id = ? AND status = 'ASSIGNED'",
+      [leadId]
+    );
+    await conn.query(
+      "UPDATE lead_assignments SET status = 'REJECTED', rejection_reason = COALESCE(rejection_reason, '[ADMIN_REASSIGNED]') WHERE lead_id = ? AND status = 'ACCEPTED'",
+      [leadId]
+    );
     const asgnId = uuidv7();
     await conn.query(
       "INSERT INTO lead_assignments (id, lead_id, tutor_id, status, assigned_at) VALUES (?, ?, ?, 'ASSIGNED', NOW(3))",

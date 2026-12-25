@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
 import { cacheGet, cacheSet } from "@/lib/server/cache";
+import { recordApiLatency } from "@/lib/server/metrics";
 import { checkRateLimit } from "@/lib/server/rate-limit";
 import { apiError, getAuthUser, getClientIp, isMockFallbackAllowed } from "@/lib/server/auth";
 import { getRuntimeConfig } from "@/lib/server/config-service";
@@ -37,6 +38,7 @@ interface CoordRow extends RowDataPacket {
  * Uses Haversine great-circle distance instead of Postgres earthdistance.
  */
 export async function GET(req: NextRequest) {
+  const startedAt = performance.now();
   const ip = getClientIp(req) || "unknown";
   const rl = checkRateLimit(`search:${ip}`, 120, 60_000);
   if (!rl.allowed) {
@@ -60,6 +62,7 @@ export async function GET(req: NextRequest) {
   const cacheKey = `search:tutors:${subjectId}:${levelId}:${areaId}:${mode}:${limit}`;
   const cached = cacheGet<{ tutors: TutorCard[]; next_cursor: null; total_count: number; source: string }>(cacheKey);
   if (cached) {
+    recordApiLatency(performance.now() - startedAt);
     return NextResponse.json(cached, {
       headers: {
         "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120",
@@ -238,6 +241,7 @@ export async function GET(req: NextRequest) {
       source: "mysql",
     };
     cacheSet(cacheKey, payload, 60 * 1000);
+    recordApiLatency(performance.now() - startedAt);
 
     return NextResponse.json(payload, {
       headers: {

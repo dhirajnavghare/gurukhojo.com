@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
+import { cacheInvalidatePrefix } from "@/lib/server/cache";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
 import {
   apiError,
@@ -162,11 +163,16 @@ export async function PUT(req: NextRequest) {
     `UPDATE tutor_profiles
      SET availability_status = COALESCE(?, availability_status),
          direct_access = COALESCE(?, direct_access),
-         busy_since = IF(? = 'BUSY', NOW(3), busy_since)
+         busy_since = CASE
+           WHEN ? = 'BUSY' THEN NOW(3)
+           WHEN ? = 'AVAILABLE' THEN NULL
+           ELSE busy_since
+         END
      WHERE id = ? AND agency_id = ? AND deleted_at IS NULL`,
     [
       availability_status ?? null,
       direct_access === undefined ? null : direct_access ? 1 : 0,
+      availability_status ?? null,
       availability_status ?? null,
       tutor_id,
       scope.agencyId,
@@ -174,6 +180,9 @@ export async function PUT(req: NextRequest) {
   );
   if (upd.affectedRows === 0) {
     return apiError("NOT_FOUND", "Tutor not found in your agency.", 404);
+  }
+  if (availability_status !== undefined) {
+    cacheInvalidatePrefix("search:tutors:");
   }
   return NextResponse.json({ message: "Agency tutor updated." });
 }

@@ -2,10 +2,12 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Plus, ShieldAlert } from "lucide-react";
+import { Plus, Save, ShieldAlert } from "lucide-react";
+import { fetchSearchData } from "@/lib/api";
 import { leadStatusVariant, StatusBadge } from "@/components/StatusBadge";
 import { RequirementModal } from "@/components/RequirementModal";
 import { useRole } from "@/lib/role-context";
+import type { AreaPublic } from "@/lib/types";
 
 const STAGES = [
   "UNASSIGNED",
@@ -36,6 +38,9 @@ export default function StudentPortalPage() {
   const { showToast } = useRole();
   const [reqOpen, setReqOpen] = useState(false);
   const [profileName, setProfileName] = useState<string | null>(null);
+  const [profileAreaId, setProfileAreaId] = useState<string>("");
+  const [areas, setAreas] = useState<AreaPublic[]>([]);
+  const [savingProfile, setSavingProfile] = useState(false);
   const [leads, setLeads] = useState<StudentLeadRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -48,13 +53,16 @@ export default function StudentPortalPage() {
     setLoading(true);
     setError(null);
     try {
-      const [profRes, leadsRes] = await Promise.all([
+      const [profRes, leadsRes, searchRes] = await Promise.all([
         fetch("/api/v1/students/profile", { credentials: "same-origin" }),
         fetch("/api/v1/leads", { credentials: "same-origin" }),
+        fetchSearchData().catch(() => ({ data: { areas: [] as AreaPublic[], categories: [] } })),
       ]);
+      setAreas(searchRes.data.areas);
       if (profRes.ok) {
-        const prof = (await profRes.json()) as { full_name?: string | null } | null;
+        const prof = (await profRes.json()) as { full_name?: string | null; area_id?: string | null } | null;
         setProfileName(prof?.full_name ?? null);
+        setProfileAreaId(prof?.area_id ?? "");
       }
       if (!leadsRes.ok) {
         const errData = (await leadsRes.json().catch(() => ({}))) as { message?: string };
@@ -75,6 +83,32 @@ export default function StudentPortalPage() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingProfile(true);
+    try {
+      const res = await fetch("/api/v1/students/profile", {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          full_name: profileName?.trim() || null,
+          area_id: profileAreaId || null,
+        }),
+      });
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { message?: string };
+        showToast(errData.message || "Could not save profile.");
+        return;
+      }
+      showToast("Saved profile — future requirements pre-fill automatically.");
+    } catch {
+      showToast("Network error saving profile.");
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   const handleSubmitComplaint = async () => {
     if (!complaintTarget || !complaintText.trim()) return;
@@ -126,17 +160,35 @@ export default function StudentPortalPage() {
         </div>
       </div>
 
-      <div className="gk-card p-4 flex flex-wrap items-center justify-between gap-3 bg-[var(--surface)]">
-        <div className="text-xs space-y-0.5">
-          <div className="font-bold text-[var(--dark)]">
-            {profileName ? `Student Profile: ${profileName}` : "Student Account"}
-          </div>
-          <div className="text-[var(--mid)]">
-            24-hour verified session · Max 3 requirements per hour
-          </div>
+      <form onSubmit={handleSaveProfile} className="gk-card p-4 bg-[var(--surface)] grid sm:grid-cols-4 gap-3 items-end">
+        <div>
+          <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Saved Name</label>
+          <input
+            className="gk-input text-xs bg-white"
+            value={profileName ?? ""}
+            onChange={(e) => setProfileName(e.target.value)}
+            placeholder="Your full name"
+          />
         </div>
-        <StatusBadge variant="green">Active</StatusBadge>
-      </div>
+        <div className="sm:col-span-2">
+          <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Saved Locality (pre-fills new requirements)</label>
+          <select
+            className="gk-input text-xs bg-white"
+            value={profileAreaId}
+            onChange={(e) => setProfileAreaId(e.target.value)}
+          >
+            <option value="">No default area saved</option>
+            {areas.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}, {a.city_name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <button type="submit" disabled={savingProfile} className="gk-btn-outline text-xs py-2 bg-white">
+          <Save className="w-3.5 h-3.5" /> {savingProfile ? "Saving…" : "Save Profile"}
+        </button>
+      </form>
 
       {error && (
         <div role="alert" className="rounded-xl bg-[var(--red-light)] border border-[var(--red)]/25 px-4 py-3 text-xs text-[var(--red)] font-medium">

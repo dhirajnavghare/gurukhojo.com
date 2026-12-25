@@ -18,7 +18,8 @@ export async function GET(req: NextRequest) {
             s.name AS subject_name, lv.name AS level_name, a.name AS area_name,
             sr.preferred_timing, sr.budget_min, sr.budget_max, la.assigned_at,
             IF(la.status = 'ACCEPTED', sr.contact_name, NULL) AS contact_name,
-            IF(la.status = 'ACCEPTED', sr.contact_mobile, NULL) AS contact_mobile
+            IF(la.status = 'ACCEPTED', sr.contact_mobile, NULL) AS contact_mobile,
+            IF(la.status = 'ACCEPTED', sr.contact_email, NULL) AS contact_email
      FROM lead_assignments la
      JOIN leads l ON l.id = la.lead_id
      JOIN student_requirements sr ON sr.id = l.requirement_id

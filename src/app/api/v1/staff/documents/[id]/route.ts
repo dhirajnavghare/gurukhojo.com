@@ -3,6 +3,7 @@ import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
 import {
   apiError,
+  isAgencyScopedStaff,
   isDemoModeAllowed,
   isSameOriginRequest,
   requireStaffPermission,
@@ -38,6 +39,14 @@ export async function POST(
   }
 
   const isAdmin = auth.user.role === "MAIN_ADMIN";
+  // §16.1 Admin-only document visibility: agency-scoped staff cannot view or act on tutor ID/edu documents
+  if (!isAdmin && (await isAgencyScopedStaff(pool, auth.user.sub))) {
+    return apiError(
+      "FORBIDDEN",
+      "Tutor ID and verification documents are restricted to platform administrators and platform staff.",
+      403
+    );
+  }
   const lockCondition =
     "(redaction_locked_by IS NULL OR redaction_locked_by = ? OR ? = 1 OR COALESCE(redaction_locked_at, updated_at) < DATE_SUB(NOW(3), INTERVAL 10 MINUTE))";
 

@@ -13,6 +13,7 @@ import {
   writeAuditLog,
 } from "@/lib/server/auth";
 import { getRuntimeConfig } from "@/lib/server/config-service";
+import { checkOtpFailureStreak } from "@/lib/server/fraud";
 import { checkRateLimit } from "@/lib/server/rate-limit";
 import type { AuthChannel } from "@/lib/config-schema";
 import type { UserRole } from "@/lib/types";
@@ -91,10 +92,16 @@ export async function POST(req: NextRequest) {
     return apiError("CONSENT_REQUIRED", "DPDP Act 2023 consent is required.", 400);
   }
 
+  // §19.3: On student LEAD_SUBMIT, treat undeclared or non-numeric age as under-18 (fail closed).
   const isMinor =
     caps.requireGuardianForMinors &&
-    typeof body.declared_age === "number" &&
-    body.declared_age < 18;
+    (purpose === "LEAD_SUBMIT"
+      ? typeof body.declared_age !== "number" ||
+        !Number.isFinite(body.declared_age) ||
+        body.declared_age < 18
+      : typeof body.declared_age === "number" &&
+        Number.isFinite(body.declared_age) &&
+        body.declared_age < 18);
   const gMobile = (body.guardian_mobile || "").replace(/\D/g, "");
   const gEmail = (body.guardian_email || "").trim().toLowerCase();
   const gChannel: AuthChannel =
@@ -168,8 +175,21 @@ export async function POST(req: NextRequest) {
       return apiError("OTP_MAX_ATTEMPTS_REACHED", "Maximum verification attempts reached.", 400);
     }
     if (!safeEqual(hashOtpKeyed(otpCode, rec.salt), rec.otp_hash)) {
-      await conn.query("UPDATE otp_verifications SET attempt_count = attempt_count + 1 WHERE id = ?", [rec.id]);
+      const nextAttempts = Number(rec.attempt_count) + 1;
+      const exhausted = nextAttempts >= caps.otpMaxAttempts;
+      await conn.query(
+        "UPDATE otp_verifications SET attempt_count = ?, expires_at = IF(? = 1, NOW(3), expires_at) WHERE id = ?",
+        [nextAttempts, exhausted ? 1 : 0, rec.id]
+      );
       await conn.commit();
+      if (exhausted) {
+        await checkOtpFailureStreak(destination);
+        return apiError(
+          "OTP_MAX_ATTEMPTS_REACHED",
+          "Maximum verification attempts reached. This code is invalidated; please request a new code.",
+          400
+        );
+      }
       return apiError("OTP_INVALID", "The verification code is incorrect.", 400);
     }
 
@@ -198,8 +218,21 @@ export async function POST(req: NextRequest) {
         return apiError("OTP_MAX_ATTEMPTS_REACHED", "Max attempts reached on guardian OTP.", 400);
       }
       if (!safeEqual(hashOtpKeyed(gOtp, gRec.salt), gRec.otp_hash)) {
-        await conn.query("UPDATE otp_verifications SET attempt_count = attempt_count + 1 WHERE id = ?", [gRec.id]);
+        const nextGAttempts = Number(gRec.attempt_count) + 1;
+        const gExhausted = nextGAttempts >= caps.otpMaxAttempts;
+        await conn.query(
+          "UPDATE otp_verifications SET attempt_count = ?, expires_at = IF(? = 1, NOW(3), expires_at) WHERE id = ?",
+          [nextGAttempts, gExhausted ? 1 : 0, gRec.id]
+        );
         await conn.commit();
+        if (gExhausted) {
+          await checkOtpFailureStreak(gDest);
+          return apiError(
+            "OTP_MAX_ATTEMPTS_REACHED",
+            "Max attempts reached on guardian OTP. Please request a new code.",
+            400
+          );
+        }
         return apiError("OTP_INVALID", "Guardian verification code is incorrect.", 400);
       }
       await conn.query("DELETE FROM otp_verifications WHERE id = ?", [gRec.id]);
