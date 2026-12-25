@@ -226,7 +226,7 @@ export default function TutorEditProfilePage() {
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
                       active
                         ? "bg-[var(--brand-light)] text-[var(--brand)] border-[var(--brand)]"
-                        : "bg-white text-[var(--dark3)] border-[var(--border)]"
+                        : "bg-[var(--white)] text-[var(--dark3)] border-[var(--border)]"
                     }`}
                   >
                     {area.name} ({area.city_name})

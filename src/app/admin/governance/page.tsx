@@ -433,7 +433,7 @@ export default function AdminGovernancePage() {
             className={`px-3.5 py-2 rounded-lg text-xs font-semibold border cursor-pointer ${
               tab === t.key
                 ? "bg-[var(--brand)] text-white border-[var(--brand)]"
-                : "bg-white text-[var(--dark3)] border-[var(--border)]"
+                : "bg-[var(--white)] text-[var(--dark3)] border-[var(--border)]"
             }`}
           >
             {t.label}
@@ -535,7 +535,7 @@ export default function AdminGovernancePage() {
                   <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">State</label>
                   <input className="gk-input text-xs" value={newCityState} onChange={(e) => setNewCityState(e.target.value)} placeholder="Maharashtra" />
                 </div>
-                <label className="inline-flex items-center gap-1.5 text-xs text-[var(--dark3)] py-2">
+                <label className="inline-flex items-center gap-1.5 text-xs text-[var(--dark3)] h-10">
                   <input type="checkbox" checked={newCityActive} onChange={(e) => setNewCityActive(e.target.checked)} />
                   Launch active immediately
                 </label>
@@ -577,7 +577,7 @@ export default function AdminGovernancePage() {
                               <button
                                 type="button"
                                 onClick={() => toggleCity(c)}
-                                className="gk-btn-outline text-[11px] py-1 px-2.5"
+                                className="gk-btn-outline gk-btn-sm"
                               >
                                 {active ? "Disable" : "Activate"}
                               </button>
@@ -657,7 +657,7 @@ export default function AdminGovernancePage() {
                               <button
                                 type="button"
                                 onClick={() => toggleArea(a)}
-                                className="gk-btn-outline text-[11px] py-1 px-2.5"
+                                className="gk-btn-outline gk-btn-sm"
                               >
                                 {active ? "Disable" : "Activate"}
                               </button>
@@ -733,14 +733,14 @@ export default function AdminGovernancePage() {
                             <button
                               type="button"
                               onClick={() => raiseCap(cap)}
-                              className="gk-btn-outline text-[11px] py-1 px-2.5"
+                              className="gk-btn-outline gk-btn-sm"
                             >
                               Raise Cap +2
                             </button>
                             <button
                               type="button"
                               onClick={() => removeCap(cap)}
-                              className="gk-btn-outline text-[11px] py-1 px-2.5 border-[var(--red)]/30 text-[var(--red)]"
+                              className="gk-btn-outline gk-btn-sm border-[var(--red)]/30 text-[var(--red)]"
                             >
                               Remove
                             </button>
@@ -777,14 +777,14 @@ export default function AdminGovernancePage() {
                       <button
                         type="button"
                         onClick={() => decideUpdate(u.id, "profile", "APPROVE", u.tutor_name)}
-                        className="gk-btn-primary text-xs py-1.5"
+                        className="gk-btn-primary gk-btn-sm"
                       >
                         <Check className="w-3.5 h-3.5" /> Approve
                       </button>
                       <button
                         type="button"
                         onClick={() => decideUpdate(u.id, "profile", "REJECT", u.tutor_name)}
-                        className="gk-btn-outline text-xs py-1.5"
+                        className="gk-btn-outline gk-btn-sm"
                       >
                         <X className="w-3.5 h-3.5" /> Reject
                       </button>
@@ -817,14 +817,14 @@ export default function AdminGovernancePage() {
                       <button
                         type="button"
                         onClick={() => decideUpdate(sr.id, "subject", "APPROVE", sr.requested_name)}
-                        className="gk-btn-primary text-xs py-1.5"
+                        className="gk-btn-primary gk-btn-sm"
                       >
                         Approve Subject
                       </button>
                       <button
                         type="button"
                         onClick={() => decideUpdate(sr.id, "subject", "REJECT", sr.requested_name)}
-                        className="gk-btn-outline text-xs py-1.5"
+                        className="gk-btn-outline gk-btn-sm"
                       >
                         Reject
                       </button>

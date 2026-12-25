@@ -443,7 +443,7 @@ export default function TutorDashboardPage() {
                                 type="button"
                                 disabled={actionLoadingId === item.lead_id}
                                 onClick={() => void handleUpdateLeadStatus(item.lead_id, "DEMO_SCHEDULED")}
-                                className="gk-btn-outline text-[11px] py-1 px-2"
+                                className="gk-btn-outline gk-btn-sm"
                               >
                                 Demo
                               </button>
@@ -453,7 +453,7 @@ export default function TutorDashboardPage() {
                                 type="button"
                                 disabled={actionLoadingId === item.lead_id}
                                 onClick={() => void handleUpdateLeadStatus(item.lead_id, "CONVERTED")}
-                                className="gk-btn-primary text-[11px] py-1 px-2"
+                                className="gk-btn-primary gk-btn-sm"
                               >
                                 Convert
                               </button>
@@ -463,7 +463,7 @@ export default function TutorDashboardPage() {
                                 type="button"
                                 disabled={actionLoadingId === item.lead_id}
                                 onClick={() => void handleUpdateLeadStatus(item.lead_id, "CLOSED")}
-                                className="gk-btn-outline text-[11px] py-1 px-2 border-[var(--red)]/30 text-[var(--red)]"
+                                className="gk-btn-outline gk-btn-sm border-[var(--red)]/30 text-[var(--red)]"
                               >
                                 Close
                               </button>
@@ -472,7 +472,7 @@ export default function TutorDashboardPage() {
                               <button
                                 type="button"
                                 onClick={() => setFlagLeadId(item.lead_id)}
-                                className="gk-btn-outline text-[11px] py-1 px-2 border-[var(--amber)]/40 text-[var(--amber)]"
+                                className="gk-btn-outline gk-btn-sm border-[var(--amber)]/40 text-[var(--amber)]"
                               >
                                 Flag Abuse
                               </button>
@@ -482,7 +482,7 @@ export default function TutorDashboardPage() {
                           <button
                             type="button"
                             onClick={() => setFlagLeadId(item.lead_id)}
-                            className="gk-btn-outline text-[11px] py-1 px-2 border-[var(--amber)]/40 text-[var(--amber)]"
+                            className="gk-btn-outline gk-btn-sm border-[var(--amber)]/40 text-[var(--amber)]"
                           >
                             Flag Abuse
                           </button>
@@ -538,7 +538,7 @@ export default function TutorDashboardPage() {
                     type="button"
                     disabled={actionLoadingId === c.id || !(complaintDrafts[c.id] || "").trim()}
                     onClick={() => void handleRespondComplaint(c.id)}
-                    className="gk-btn-primary text-[11px] py-1 px-3 disabled:opacity-50"
+                    className="gk-btn-primary text-xs px-4 shrink-0 disabled:opacity-50"
                   >
                     Respond
                   </button>

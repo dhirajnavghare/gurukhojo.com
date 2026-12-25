@@ -239,9 +239,9 @@ export function HomeClient() {
                 Search home and online tutors across CBSE, ICSE, and Maharashtra State Board.
               </p>
 
-              <div className="mt-5 grid sm:grid-cols-3 gap-3">
-                <div>
-                  <label htmlFor="hero-subject" className="block text-xs font-semibold text-[var(--dark3)] mb-1">
+              <div className="mt-5 grid sm:grid-cols-3 gap-3 items-end">
+                <div className="min-w-0">
+                  <label htmlFor="hero-subject" className="block text-xs font-semibold text-[var(--dark3)] mb-1.5">
                     Subject
                   </label>
                   <input
@@ -252,8 +252,8 @@ export function HomeClient() {
                     onChange={(e) => setSubjectQuery(e.target.value)}
                   />
                 </div>
-                <div>
-                  <label htmlFor="hero-level" className="block text-xs font-semibold text-[var(--dark3)] mb-1">
+                <div className="min-w-0">
+                  <label htmlFor="hero-level" className="block text-xs font-semibold text-[var(--dark3)] mb-1.5">
                     Class &amp; Board
                   </label>
                   <select
@@ -270,8 +270,8 @@ export function HomeClient() {
                     ))}
                   </select>
                 </div>
-                <div>
-                  <label htmlFor="hero-area" className="block text-xs font-semibold text-[var(--dark3)] mb-1">
+                <div className="min-w-0">
+                  <label htmlFor="hero-area" className="block text-xs font-semibold text-[var(--dark3)] mb-1.5">
                     City / Locality
                   </label>
                   <select
