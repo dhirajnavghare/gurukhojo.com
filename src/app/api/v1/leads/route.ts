@@ -4,10 +4,10 @@ import { getMysqlPool, uuidv7 } from "@/lib/db";
 import {
   apiError,
   getAuthUser,
+  hmacKeyedHash,
   isDemoModeAllowed,
   isSameOriginRequest,
   safeEqual,
-  sha256Hex,
 } from "@/lib/server/auth";
 import { checkLeadFraud } from "@/lib/server/fraud";
 import { notifyMainAdmins } from "@/lib/server/governance";
@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
   if (
     authUser &&
     authUser.role !== "MAIN_ADMIN" &&
-    !safeEqual(sha256Hex(cleanMobile), authUser.mobile_hash)
+    !safeEqual(hmacKeyedHash(cleanMobile), authUser.mobile_hash)
   ) {
     return apiError(
       "FORBIDDEN",

@@ -3,8 +3,14 @@ import Link from "next/link";
 import { Lock, ShieldCheck, Database, Cookie, AlertTriangle, Mail } from "lucide-react";
 
 export const metadata = {
-  title: "Privacy Policy — GuruKhojo",
+  title: "Privacy Policy",
   description: "How GuruKhojo collects, uses, stores, retains, and deletes personal data.",
+  alternates: { canonical: "/privacy" },
+  openGraph: {
+    url: "/privacy",
+    title: "Privacy Policy | GuruKhojo",
+    description: "How GuruKhojo collects, uses, stores, retains, and deletes personal data.",
+  },
 };
 
 export default function PrivacyNoticePage() {
@@ -13,7 +19,7 @@ export default function PrivacyNoticePage() {
       <div>
         <h1 className="text-2xl font-bold text-[var(--dark)]">Privacy Policy</h1>
         <p className="text-xs text-[var(--mid)] mt-1">
-          Last updated: 25 December 2026 · Drafted to reflect actual application behavior. This notice is not a legal certification; consult a qualified Indian lawyer before commercial launch.
+          Last updated: 25 December 2026 · Plain-language privacy notice reflecting actual platform practices.
         </p>
       </div>
 
@@ -31,17 +37,17 @@ export default function PrivacyNoticePage() {
             2. Hosting &amp; Storage
           </div>
           <p className="text-xs text-[var(--dark3)] leading-relaxed">
-            When deployed with a live database, structured data is stored in MySQL on Hostinger web hosting. Confirm your chosen Hostinger datacenter region in hPanel before launch. Any external object storage (such as S3), SMS gateway (such as MSG91), or virus scanner (such as ClamAV) is used only if explicitly configured by the operator.
+            Account profiles, requirements, and platform records are stored in a managed database hosted on Hostinger web hosting. External email, SMS, file storage, or malware-scanning providers are engaged only when enabled for platform operations.
           </p>
         </div>
 
         <div className="gk-card p-5 space-y-2">
           <div className="flex items-center gap-2 text-sm font-bold text-[var(--dark)]">
             <Lock className="w-4 h-4 text-[var(--green)]" />
-            3. Sensitive IDs &amp; Redaction
+            3. Sensitive IDs &amp; Security
           </div>
           <p className="text-xs text-[var(--dark3)] leading-relaxed">
-            Tutors are instructed not to share unredacted government ID numbers in text fields, bios, or messages. The application attempts to mask 12-digit patterns in complaint and privacy submissions and hashes OTPs with SHA-256 + salt. Do not upload sensitive identity documents until encrypted private storage and malware scanning are configured in production.
+            Please do not share unredacted government ID numbers in bios, messages, or complaints. We mask 12-digit ID patterns in complaint and privacy submissions and protect verification codes and guardian contact numbers using keyed cryptographic hashing (HMAC-SHA-256) with a server-side secret. Uploaded verification files are stored privately and served only to authorized reviewers.
           </p>
         </div>
 
@@ -51,17 +57,17 @@ export default function PrivacyNoticePage() {
             4. Data Minimisation &amp; Sharing
           </div>
           <p className="text-xs text-[var(--dark3)] leading-relaxed">
-            Public tutor search requires no account or login and does not expose exact GPS coordinates (`lat`/`lng`). When a student submits a tuition requirement, contact details (name and mobile) are intended to be shared only with the tutor who accepts the lead, or with authorized platform administration for resolving unmatched or escalated requests.
+            Public tutor search requires no account or login and displays area names only — never exact geographic coordinates. When a student submits a tuition requirement, contact details (name and mobile) are shared only with the tutor who accepts the request, or with platform administration to handle unmatched or escalated requests.
           </p>
         </div>
 
         <div className="gk-card p-5 space-y-2">
           <div className="flex items-center gap-2 text-sm font-bold text-[var(--dark)]">
             <Cookie className="w-4 h-4 text-[var(--amber)]" />
-            5. Cookies &amp; Local Storage
+            5. Cookies &amp; Tracking
           </div>
           <p className="text-xs text-[var(--dark3)] leading-relaxed">
-            This application uses only essential session storage/cookies (specifically the <code>gk_jwt</code> HTTP-only cookie and optional local token storage for authenticated API calls). It does <strong>not</strong> load third-party advertising trackers, remarketing pixels, or behavioral analytics scripts.
+            This website uses only essential HTTP-only session cookies for signed-in users and local preferences (such as theme and saved shortlist). It does <strong>not</strong> load third-party advertising trackers, remarketing pixels, or behavioral analytics scripts.
           </p>
         </div>
       </div>
@@ -81,7 +87,7 @@ export default function PrivacyNoticePage() {
           7. Children&apos;s Data &amp; Parental Consent
         </h2>
         <p>
-          If a student declares an age under 18, parent/guardian mobile verification and consent are requested before submitting a requirement. Guardian mobile numbers in consent logs are stored only as SHA-256 hashes. Note: if you launch publicly to minors, review applicable DPDP Act 2023 rules and commencement notifications with an Indian privacy lawyer.
+          If a student declares an age under 18, parent or guardian mobile verification and consent are required before submitting a requirement. Guardian mobile numbers in consent records are stored only as keyed cryptographic hashes (HMAC-SHA-256) so raw guardian numbers are never stored in consent history.
         </p>
 
         <h2 className="text-sm font-bold text-[var(--dark)] pt-2">
@@ -108,11 +114,11 @@ export default function PrivacyNoticePage() {
           10. Contact &amp; Grievance Officer
         </h2>
         <p>
-          Before opening the website to real users, replace the placeholders below in the{" "}
+          For privacy questions, corrections, or grievances, reach out through our{" "}
           <Link href="/contact" className="text-[var(--brand)] font-semibold underline">
-            Contact &amp; Grievance Page
-          </Link>{" "}
-          with your actual name, city, and monitored email address.
+            Contact &amp; Grievance page
+          </Link>
+          .
         </p>
       </div>
     </div>

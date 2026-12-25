@@ -1,25 +1,65 @@
 "use client";
 
-import React, { useState } from "react";
-import { ShieldCheck, FileDown, Trash2, MessageSquareWarning } from "lucide-react";
-import { MOCK_CONSENTS } from "@/lib/mock-data";
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import { ShieldCheck, FileDown, Trash2, MessageSquareWarning, LogIn } from "lucide-react";
 import { useRole } from "@/lib/role-context";
 import { StatusBadge } from "@/components/StatusBadge";
+import type { ConsentRecord } from "@/lib/types";
 
 export default function DataRightsPage() {
   const { showToast } = useRole();
   const [grievanceText, setGrievanceText] = useState("");
   const [submitted, setSubmitted] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [consents, setConsents] = useState<ConsentRecord[] | null>(null);
+  const [isSignedIn, setIsSignedIn] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/v1/privacy/consents", { credentials: "same-origin" })
+      .then(async (res) => {
+        if (!active) return;
+        if (res.status === 401) {
+          setIsSignedIn(false);
+          setConsents(null);
+          return;
+        }
+        if (res.ok) {
+          const data = (await res.json()) as { consents?: ConsentRecord[] };
+          setIsSignedIn(true);
+          setConsents(data.consents ?? []);
+        }
+      })
+      .catch(() => {
+        if (active) setIsSignedIn(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const submitRequest = async (type: string, label: string, details?: string) => {
-    await fetch(`/api/v1/privacy/${type}`, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ details }),
-    }).catch(() => {});
-    setSubmitted((prev) => [`${label} — ${new Date().toLocaleTimeString()}`, ...prev]);
-    showToast(`${label} submitted (POST /api/v1/privacy/${type})`);
+    setError(null);
+    try {
+      const res = await fetch(`/api/v1/privacy/${type}`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ details }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { message?: string };
+        setError(data.message || `Could not submit ${label.toLowerCase()}. Please try again.`);
+        return false;
+      }
+      setSubmitted((prev) => [`${label} — ${new Date().toLocaleTimeString()}`, ...prev]);
+      showToast(`${label} submitted successfully.`);
+      return true;
+    } catch {
+      setError("Network error while submitting your request. Please try again.");
+      return false;
+    }
   };
 
   return (
@@ -29,9 +69,18 @@ export default function DataRightsPage() {
           Data &amp; Privacy Rights
         </h1>
         <p className="text-sm text-[var(--mid)]">
-          Exercise your DPDP Act 2023 rights via <code>/api/v1/privacy/*</code> endpoints.
+          Request a copy of your account data, request account deletion, or file a privacy grievance.
         </p>
       </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="rounded-xl bg-[var(--red-light)] border border-[var(--red)]/30 px-4 py-3 text-xs text-[var(--red)] font-medium"
+        >
+          {error}
+        </div>
+      )}
 
       <div className="grid sm:grid-cols-2 gap-4">
         <div className="gk-card p-5 space-y-3">
@@ -40,15 +89,21 @@ export default function DataRightsPage() {
             Request Personal Data Copy
           </div>
           <p className="text-xs text-[var(--mid)]">
-            Download a summary of profile data, lead records, and consent timestamps stored for your mobile number.
+            Request a summary of your profile details, submitted requirements, and recorded consent history. Requires a verified sign-in.
           </p>
-          <button
-            type="button"
-            onClick={() => submitRequest("access-requests", "Access Request")}
-            className="gk-btn-outline text-xs"
-          >
-            Submit Access Request
-          </button>
+          {isSignedIn ? (
+            <button
+              type="button"
+              onClick={() => submitRequest("access-requests", "Access Request")}
+              className="gk-btn-outline text-xs"
+            >
+              Submit Access Request
+            </button>
+          ) : (
+            <Link href="/auth?next=/data-rights" className="gk-btn-outline text-xs inline-flex items-center gap-1.5">
+              <LogIn className="w-3.5 h-3.5" /> Sign In to Request Copy
+            </Link>
+          )}
         </div>
 
         <div className="gk-card p-5 space-y-3">
@@ -57,15 +112,21 @@ export default function DataRightsPage() {
             Request Account Erasure
           </div>
           <p className="text-xs text-[var(--mid)]">
-            Triggers legal anonymisation workflow (§18.7). Audit logs and append-only consent hashes remain strictly preserved for compliance.
+            Request deletion and anonymisation of your personal details. Certain minimal records are retained strictly where required by law or to prevent abuse.
           </p>
-          <button
-            type="button"
-            onClick={() => submitRequest("erasure-requests", "Erasure Request")}
-            className="gk-btn-outline text-xs border-[var(--red)]/30 text-[var(--red)]"
-          >
-            Submit Erasure Request
-          </button>
+          {isSignedIn ? (
+            <button
+              type="button"
+              onClick={() => submitRequest("erasure-requests", "Erasure Request")}
+              className="gk-btn-outline text-xs border-[var(--red)]/30 text-[var(--red)]"
+            >
+              Submit Erasure Request
+            </button>
+          ) : (
+            <Link href="/auth?next=/data-rights" className="gk-btn-outline text-xs inline-flex items-center gap-1.5">
+              <LogIn className="w-3.5 h-3.5" /> Sign In to Request Deletion
+            </Link>
+          )}
         </div>
       </div>
 
@@ -83,9 +144,9 @@ export default function DataRightsPage() {
         <button
           type="button"
           disabled={!grievanceText.trim()}
-          onClick={() => {
-            submitRequest("grievances", "Privacy Grievance");
-            setGrievanceText("");
+          onClick={async () => {
+            const ok = await submitRequest("grievances", "Privacy Grievance", grievanceText.trim());
+            if (ok) setGrievanceText("");
           }}
           className="gk-btn-primary text-xs"
         >
@@ -96,34 +157,42 @@ export default function DataRightsPage() {
       <div className="gk-card p-5 space-y-3">
         <div className="flex items-center gap-2 font-bold text-sm text-[var(--dark)]">
           <ShieldCheck className="w-4 h-4 text-[var(--green)]" />
-          Append-Only Consent Record (<code>consent_logs</code>)
+          Your Consent History
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left">
-            <thead className="bg-[var(--surface)] text-[var(--mid)] border-b border-[var(--border)]">
-              <tr>
-                <th className="py-2 px-3">Version</th>
-                <th className="py-2 px-3">Purpose</th>
-                <th className="py-2 px-3">Accepted At</th>
-                <th className="py-2 px-3">Parental</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border)]">
-              {MOCK_CONSENTS.map((c) => (
-                <tr key={c.id}>
-                  <td className="py-2.5 px-3 font-mono">{c.consent_version}</td>
-                  <td className="py-2.5 px-3 font-medium">{c.purpose}</td>
-                  <td className="py-2.5 px-3 text-[var(--mid)]">{c.accepted_at}</td>
-                  <td className="py-2.5 px-3">
-                    <StatusBadge variant={c.parental_consent ? "amber" : "gray"}>
-                      {c.parental_consent ? "Yes" : "No"}
-                    </StatusBadge>
-                  </td>
+        {!isSignedIn ? (
+          <p className="text-xs text-[var(--mid)]">
+            Sign in with your verified mobile number to view your personal consent records. No visitor data is displayed without authentication.
+          </p>
+        ) : !consents || consents.length === 0 ? (
+          <p className="text-xs text-[var(--mid)]">No consent records found for your account yet.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-[var(--surface)] text-[var(--mid)] border-b border-[var(--border)]">
+                <tr>
+                  <th className="py-2 px-3">Notice Version</th>
+                  <th className="py-2 px-3">Purpose</th>
+                  <th className="py-2 px-3">Accepted At</th>
+                  <th className="py-2 px-3">Parental Consent</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-[var(--border)]">
+                {consents.map((c) => (
+                  <tr key={c.id}>
+                    <td className="py-2.5 px-3 font-mono">{c.consent_version}</td>
+                    <td className="py-2.5 px-3 font-medium">{c.purpose}</td>
+                    <td className="py-2.5 px-3 text-[var(--mid)]">{c.accepted_at}</td>
+                    <td className="py-2.5 px-3">
+                      <StatusBadge variant={c.parental_consent ? "amber" : "gray"}>
+                        {c.parental_consent ? "Yes" : "No"}
+                      </StatusBadge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {submitted.length > 0 && (

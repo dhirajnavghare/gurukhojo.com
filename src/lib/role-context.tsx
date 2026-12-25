@@ -70,8 +70,9 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
   const [role, setRole] = useState<UserRole>("PUBLIC");
   const [studentSessionMode, setStudentSessionMode] =
     useState<StudentSessionMode>("ANONYMOUS");
-  const [notifications, setNotifications] =
-    useState<NotificationItem[]>(MOCK_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState<NotificationItem[]>(
+    process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "false" ? [] : MOCK_NOTIFICATIONS
+  );
   const [toast, setToast] = useState<string | null>(null);
 
   const markAllRead = () => {

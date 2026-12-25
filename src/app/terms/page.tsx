@@ -2,8 +2,14 @@ import React from "react";
 import Link from "next/link";
 
 export const metadata = {
-  title: "Terms of Use — GuruKhojo",
+  title: "Terms of Use",
   description: "Terms and conditions governing use of the GuruKhojo platform.",
+  alternates: { canonical: "/terms" },
+  openGraph: {
+    url: "/terms",
+    title: "Terms of Use | GuruKhojo",
+    description: "Terms and conditions governing use of the GuruKhojo platform.",
+  },
 };
 
 export default function TermsPage() {

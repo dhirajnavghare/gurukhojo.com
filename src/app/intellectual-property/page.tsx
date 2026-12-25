@@ -2,8 +2,14 @@ import React from "react";
 import Link from "next/link";
 
 export const metadata = {
-  title: "Intellectual Property Notice — GuruKhojo",
+  title: "Intellectual Property Notice",
   description: "Unregistered brand disclosure, original content rules, and third-party attributions.",
+  alternates: { canonical: "/intellectual-property" },
+  openGraph: {
+    url: "/intellectual-property",
+    title: "Intellectual Property Notice | GuruKhojo",
+    description: "Unregistered brand disclosure, original content rules, and third-party attributions.",
+  },
 };
 
 export default function IntellectualPropertyPage() {

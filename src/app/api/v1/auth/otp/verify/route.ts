@@ -4,11 +4,11 @@ import { getMysqlPool, uuidv7 } from "@/lib/db";
 import {
   apiError,
   getClientIp,
-  hashOtp,
+  hashOtpKeyed,
+  hmacKeyedHash,
   isDemoModeAllowed,
   isSameOriginRequest,
   safeEqual,
-  sha256Hex,
   signJwt,
   writeAuditLog,
 } from "@/lib/server/auth";
@@ -116,7 +116,7 @@ export async function POST(req: NextRequest) {
       return apiError("OTP_MAX_ATTEMPTS_REACHED", "Three failed verification attempts on this OTP.", 400);
     }
 
-    if (!safeEqual(hashOtp(otpCode, rec.salt), rec.otp_hash)) {
+    if (!safeEqual(hashOtpKeyed(otpCode, rec.salt), rec.otp_hash)) {
       await conn.query("UPDATE otp_verifications SET attempt_count = attempt_count + 1 WHERE id = ?", [rec.id]);
       await conn.commit();
       return apiError("OTP_INVALID", "The OTP code is incorrect.", 400);
@@ -146,14 +146,14 @@ export async function POST(req: NextRequest) {
         await conn.rollback();
         return apiError("OTP_MAX_ATTEMPTS_REACHED", "Max attempts reached on guardian OTP.", 400);
       }
-      if (!safeEqual(hashOtp(cleanGuardianOtp, gRec.salt), gRec.otp_hash)) {
+      if (!safeEqual(hashOtpKeyed(cleanGuardianOtp, gRec.salt), gRec.otp_hash)) {
         await conn.query("UPDATE otp_verifications SET attempt_count = attempt_count + 1 WHERE id = ?", [gRec.id]);
         await conn.commit();
         return apiError("OTP_INVALID", "Guardian OTP code is incorrect.", 400);
       }
       await conn.query("DELETE FROM otp_verifications WHERE id = ?", [gRec.id]);
       parentalConsent = true;
-      parentalMobileHash = sha256Hex(cleanGuardianMobile);
+      parentalMobileHash = hmacKeyedHash(cleanGuardianMobile);
     }
 
     // Hard-delete used OTP (§2.2)

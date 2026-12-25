@@ -1,8 +1,14 @@
 import React from "react";
 
 export const metadata = {
-  title: "Acceptable Use & Content Policy — GuruKhojo",
+  title: "Acceptable Use & Content Policy",
   description: "Rules for user-generated content, profiles, complaints, and platform safety.",
+  alternates: { canonical: "/acceptable-use" },
+  openGraph: {
+    url: "/acceptable-use",
+    title: "Acceptable Use & Content Policy | GuruKhojo",
+    description: "Rules for user-generated content, profiles, complaints, and platform safety.",
+  },
 };
 
 export default function AcceptableUsePage() {

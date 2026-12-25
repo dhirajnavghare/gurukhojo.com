@@ -55,7 +55,11 @@ export default function AuthPage() {
       setCountdown(300);
       setAttemptsLeft(3);
       setStep(2);
-      showToast("OTP requested (configure MSG91 or Hostinger SMTP in prod; demo code: 123456)");
+      showToast(
+        process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "false"
+          ? "Verification code sent. Please check your phone or email."
+          : "OTP requested (preview mode code: 123456)."
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to send OTP");
     } finally {
