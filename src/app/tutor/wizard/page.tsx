@@ -80,6 +80,7 @@ export default function TutorWizardPage() {
   // Step 4
   const [docs, setDocs] = useState<TutorDocRow[]>([]);
   const [govDocType, setGovDocType] = useState<"VOTER_ID" | "PASSPORT" | "AADHAAR">("VOTER_ID");
+  const [qualSubjectId, setQualSubjectId] = useState("");
   const [serverCompleteness, setServerCompleteness] = useState<number | null>(null);
   const [submittedStatus, setSubmittedStatus] = useState<string | null>(null);
 
@@ -204,6 +205,9 @@ export default function TutorWizardPage() {
     try {
       const form = new FormData();
       form.append("doc_type", docType);
+      if (docType === "SUBJECT_QUALIFICATION" && qualSubjectId) {
+        form.append("subject_id", qualSubjectId);
+      }
       form.append("file", file);
       const res = await fetch("/api/v1/tutor/documents", {
         method: "POST",
@@ -645,12 +649,15 @@ export default function TutorWizardPage() {
                   <div className="text-[11px] text-[var(--mid)]">
                     {uploading === "DEGREE_CERTIFICATE"
                       ? "Uploading…"
+                      : isVerified
+                      ? "Locked post-approval (use Update Request)"
                       : docCounts.edu >= 1
                       ? `✓ ${docCounts.edu} uploaded`
                       : "Degree / Marksheet (JPEG/PNG/PDF)"}
                   </div>
                   <input
                     type="file"
+                    disabled={isVerified}
                     accept="image/jpeg,image/png,application/pdf"
                     className="hidden"
                     onChange={(e) => {
@@ -675,6 +682,31 @@ export default function TutorWizardPage() {
                       ? "Uploading…"
                       : `${docCounts.subj} / ${selectedSubjectKeys.length || 1} uploaded (1 per selected subject)`}
                   </div>
+                  {selectedSubjectKeys.length > 0 && (
+                    <select
+                      aria-label="Subject for qualification proof"
+                      className="gk-input text-[11px] py-1 mt-1 bg-white"
+                      value={qualSubjectId}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => setQualSubjectId(e.target.value)}
+                    >
+                      <option value="">Link to specific subject (recommended)</option>
+                      {Array.from(
+                        new Map(
+                          selectedSubjectKeys
+                            .map((k) => k.split("|")[0])
+                            .map((sid) => [
+                              sid,
+                              subjectOptions.find((o) => o.subject_id === sid)?.label.split(" · ")[0] || sid,
+                            ])
+                        ).entries()
+                      ).map(([sid, label]) => (
+                        <option key={sid} value={sid}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   <input
                     type="file"
                     accept="image/jpeg,image/png,application/pdf"

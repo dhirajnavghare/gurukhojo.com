@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
-import { apiError, isDemoModeAllowed, requireAuth } from "@/lib/server/auth";
+import { apiError, isDemoModeAllowed, requireStaffPermission } from "@/lib/server/auth";
 import { buildCursorEnvelope, parsePagination } from "@/lib/server/pagination";
 
 /** GET /api/v1/admin/tutors — Cursor-paginated tutor directory (§18.5.3). */
 export async function GET(req: NextRequest) {
-  const auth = await requireAuth(req, ["MAIN_ADMIN"]);
+  const auth = await requireStaffPermission(req, "TUTOR_LEADS");
   if ("error" in auth) return auth.error;
 
   const { limit, cursor } = parsePagination(req.nextUrl.searchParams);

@@ -217,15 +217,23 @@ export function calculateCompletenessScore(params: {
   govIdCount: number;
   eduDocCount: number;
   subjectQualDocCount: number;
+  /** Optional count of distinct taught subjects that have an explicitly linked qualification doc. */
+  mappedSubjectQualCount?: number;
+  /** When true, require explicit per-subject mapping (subject_id) for all taught subjects. */
+  enforcePerSubjectDocs?: boolean;
 }): number {
   const step1 = params.bio && params.yearsExperience !== null && params.yearsExperience !== undefined && params.photoS3Key ? 25 : 0;
   const step2 = params.stream && params.subjectCount > 0 ? 30 : 0;
   const step3 = params.teachingMode && params.classType && params.serviceAreaCount > 0 ? 20 : 0;
+  const subjectDocsComplete =
+    params.enforcePerSubjectDocs && params.mappedSubjectQualCount !== undefined
+      ? params.mappedSubjectQualCount >= params.subjectCount
+      : params.subjectQualDocCount >= params.subjectCount;
   const step4 =
     params.govIdCount >= 1 &&
     params.eduDocCount >= 1 &&
     params.subjectCount > 0 &&
-    params.subjectQualDocCount >= params.subjectCount
+    subjectDocsComplete
       ? 25
       : 0;
   return step1 + step2 + step3 + step4;

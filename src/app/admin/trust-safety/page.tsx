@@ -26,12 +26,14 @@ interface BlacklistRow {
 
 interface AgencyRow {
   id: string;
+  user_id?: string;
   agency_name: string;
   contact_person: string | null;
   city_name: string | null;
   gst_number: string | null;
   tutors_count: number;
   staff_limit: number;
+  tutor_limit?: number;
   account_status: AccountStatus;
 }
 
@@ -201,6 +203,54 @@ export default function AdminTrustSafetyPage() {
       showToast(`Removed ${entry.mobile} from blacklist.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Network error.");
+    }
+  };
+
+  const deleteAccount = async (userId: string, label: string) => {
+    if (!window.confirm(`Permanently delete ${label}? This irreversibly erases personal data and revokes all sessions.`)) {
+      return;
+    }
+    setError(null);
+    try {
+      const res = await fetch(`/api/v1/admin/users/${encodeURIComponent(userId)}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+        headers: { "X-Confirm-Permanent-Delete": "YES" },
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(body?.message || "Failed to delete account.");
+        return;
+      }
+      showToast(`Permanently deleted ${label}.`);
+      await loadAll();
+    } catch {
+      setError("Network error deleting account.");
+    }
+  };
+
+  const updateAgencyLimits = async (agencyId: string, staffLimit: number, tutorLimit: number) => {
+    setError(null);
+    try {
+      const res = await fetch("/api/v1/admin/agencies", {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          agency_id: agencyId,
+          staff_limit: staffLimit,
+          tutor_limit: tutorLimit,
+        }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(body?.message || "Failed to update agency limits.");
+        return;
+      }
+      showToast("Updated agency limits.");
+      await loadAll();
+    } catch {
+      setError("Network error updating agency limits.");
     }
   };
 
@@ -383,36 +433,90 @@ export default function AdminTrustSafetyPage() {
                 <div className="p-6 text-center text-xs text-[var(--mid)]">No agencies registered.</div>
               ) : (
                 <table className="w-full text-xs text-left">
-                  <thead className="bg-[var(--surface)] text-[var(--mid)] border-b border-[var(--border)]">
-                    <tr>
-                      <th className="py-2.5 px-4">Agency</th>
-                      <th className="py-2.5 px-4">City / GSTIN</th>
-                      <th className="py-2.5 px-4">Tutors</th>
-                      <th className="py-2.5 px-4">Staff Limit</th>
-                      <th className="py-2.5 px-4">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border)]">
-                    {agencies.map((a) => (
-                      <tr key={a.id}>
-                        <td className="py-3 px-4">
-                          <div className="font-semibold">{a.agency_name}</div>
-                          <div className="text-[var(--mid)]">{a.contact_person || "—"}</div>
-                        </td>
-                        <td className="py-3 px-4">
-                          <div>{a.city_name || "—"}</div>
-                          <div className="font-mono text-[11px] text-[var(--mid)]">{a.gst_number || "—"}</div>
-                        </td>
-                        <td className="py-3 px-4">{a.tutors_count}</td>
-                        <td className="py-3 px-4">{a.staff_limit}</td>
-                        <td className="py-3 px-4">
-                          <StatusBadge variant={accountStatusVariant(a.account_status)}>
-                            {a.account_status}
-                          </StatusBadge>
-                        </td>
+                    <thead className="bg-[var(--surface)] text-[var(--mid)] border-b border-[var(--border)]">
+                      <tr>
+                        <th className="py-2.5 px-4">Agency</th>
+                        <th className="py-2.5 px-4">City / GSTIN</th>
+                        <th className="py-2.5 px-4">Tutors / Cap</th>
+                        <th className="py-2.5 px-4">Staff Limit</th>
+                        <th className="py-2.5 px-4">Status</th>
+                        <th className="py-2.5 px-4">Actions</th>
                       </tr>
-                    ))}
-                  </tbody>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)]">
+                      {agencies.map((a) => (
+                        <tr key={a.id}>
+                          <td className="py-3 px-4">
+                            <div className="font-semibold">{a.agency_name}</div>
+                            <div className="text-[var(--mid)]">{a.contact_person || "—"}</div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <div>{a.city_name || "—"}</div>
+                            <div className="font-mono text-[11px] text-[var(--mid)]">{a.gst_number || "—"}</div>
+                          </td>
+                          <td className="py-3 px-4">
+                            {a.tutors_count} /{" "}
+                            <input
+                              type="number"
+                              min={1}
+                              max={2000}
+                              aria-label={`Tutor limit for ${a.agency_name}`}
+                              className="gk-input w-16 py-0.5 px-1.5 text-xs inline-block"
+                              value={a.tutor_limit ?? 20}
+                              onChange={(e) =>
+                                setAgencies((prev) =>
+                                  prev.map((row) =>
+                                    row.id === a.id ? { ...row, tutor_limit: Number(e.target.value) } : row
+                                  )
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="py-3 px-4">
+                            <input
+                              type="number"
+                              min={1}
+                              max={500}
+                              aria-label={`Staff limit for ${a.agency_name}`}
+                              className="gk-input w-16 py-0.5 px-1.5 text-xs inline-block"
+                              value={a.staff_limit}
+                              onChange={(e) =>
+                                setAgencies((prev) =>
+                                  prev.map((row) =>
+                                    row.id === a.id ? { ...row, staff_limit: Number(e.target.value) } : row
+                                  )
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="py-3 px-4">
+                            <StatusBadge variant={accountStatusVariant(a.account_status)}>
+                              {a.account_status}
+                            </StatusBadge>
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="flex gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => updateAgencyLimits(a.id, a.staff_limit, a.tutor_limit ?? 20)}
+                                className="gk-btn-outline text-[11px] py-1 px-2"
+                              >
+                                Save Limits
+                              </button>
+                              {a.user_id && (
+                                <button
+                                  type="button"
+                                  onClick={() => deleteAccount(a.user_id!, `agency "${a.agency_name}"`)}
+                                  className="gk-btn-outline text-[11px] py-1 px-2 border-[var(--red)]/30 text-[var(--red)]"
+                                >
+                                  Delete
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
                 </table>
               )}
             </div>
@@ -424,33 +528,43 @@ export default function AdminTrustSafetyPage() {
                 <div className="p-6 text-center text-xs text-[var(--mid)]">No staff accounts found.</div>
               ) : (
                 <table className="w-full text-xs text-left">
-                  <thead className="bg-[var(--surface)] text-[var(--mid)] border-b border-[var(--border)]">
-                    <tr>
-                      <th className="py-2.5 px-4">Staff</th>
-                      <th className="py-2.5 px-4">Modules</th>
-                      <th className="py-2.5 px-4">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border)]">
-                    {staff.map((s) => (
-                      <tr key={s.id}>
-                        <td className="py-3 px-4">
-                          <div className="font-semibold">{s.full_name}</div>
-                          <div className="font-mono text-[11px] text-[var(--mid)]">{s.mobile}</div>
-                        </td>
-                        <td className="py-3 px-4">
-                          {Array.isArray(s.modules) && s.modules.length > 0
-                            ? s.modules.join(", ")
-                            : "—"}
-                        </td>
-                        <td className="py-3 px-4">
-                          <StatusBadge variant={s.account_status === "ACTIVE" ? "green" : "amber"}>
-                            {s.account_status}
-                          </StatusBadge>
-                        </td>
+                    <thead className="bg-[var(--surface)] text-[var(--mid)] border-b border-[var(--border)]">
+                      <tr>
+                        <th className="py-2.5 px-4">Staff</th>
+                        <th className="py-2.5 px-4">Modules</th>
+                        <th className="py-2.5 px-4">Status</th>
+                        <th className="py-2.5 px-4">Actions</th>
                       </tr>
-                    ))}
-                  </tbody>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)]">
+                      {staff.map((s) => (
+                        <tr key={s.id}>
+                          <td className="py-3 px-4">
+                            <div className="font-semibold">{s.full_name}</div>
+                            <div className="font-mono text-[11px] text-[var(--mid)]">{s.mobile}</div>
+                          </td>
+                          <td className="py-3 px-4">
+                            {Array.isArray(s.modules) && s.modules.length > 0
+                              ? s.modules.join(", ")
+                              : "—"}
+                          </td>
+                          <td className="py-3 px-4">
+                            <StatusBadge variant={s.account_status === "ACTIVE" ? "green" : "amber"}>
+                              {s.account_status}
+                            </StatusBadge>
+                          </td>
+                          <td className="py-3 px-4">
+                            <button
+                              type="button"
+                              onClick={() => deleteAccount(s.id, `staff "${s.full_name}"`)}
+                              className="gk-btn-outline text-[11px] py-1 px-2 border-[var(--red)]/30 text-[var(--red)]"
+                            >
+                              Delete
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
                 </table>
               )}
             </div>

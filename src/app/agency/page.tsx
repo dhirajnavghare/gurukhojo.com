@@ -29,6 +29,12 @@ interface AgencyLeadRow {
   level_name: string;
   area_name: string;
   assigned_tutor_name: string | null;
+  assignment_history?: Array<{
+    tutor_name: string;
+    status: string;
+    assigned_at: string;
+    responded_at: string | null;
+  }>;
 }
 
 export default function AgencyPage() {
@@ -37,6 +43,13 @@ export default function AgencyPage() {
   const [leads, setLeads] = useState<AgencyLeadRow[]>([]);
   const [staffUsed, setStaffUsed] = useState(0);
   const [staffLimit, setStaffLimit] = useState(0);
+  const [tutorUsed, setTutorUsed] = useState(0);
+  const [tutorLimit, setTutorLimit] = useState(20);
+  const [newTutorName, setNewTutorName] = useState("");
+  const [newTutorMobile, setNewTutorMobile] = useState("");
+  const [newTutorEmail, setNewTutorEmail] = useState("");
+  const [newTutorDirect, setNewTutorDirect] = useState(false);
+  const [creatingTutor, setCreatingTutor] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,6 +65,8 @@ export default function AgencyPage() {
       if (tRes.ok) {
         const td = await tRes.json();
         setTutors(Array.isArray(td.tutors) ? td.tutors : []);
+        setTutorUsed(Number(td.tutor_used ?? (Array.isArray(td.tutors) ? td.tutors.length : 0)));
+        setTutorLimit(Number(td.tutor_limit ?? 20));
       } else {
         const body = await tRes.json().catch(() => null);
         setError(body?.message || "Unable to load agency roster.");
@@ -122,6 +137,44 @@ export default function AgencyPage() {
     }
   };
 
+  const handleCreateTutor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!newTutorName.trim() || (!newTutorMobile.trim() && !newTutorEmail.trim())) {
+      setError("Enter tutor name and either a 10-digit mobile number or email address.");
+      return;
+    }
+    setCreatingTutor(true);
+    try {
+      const res = await fetch("/api/v1/agency/tutors", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          full_name: newTutorName.trim(),
+          mobile: newTutorMobile.trim() || undefined,
+          email: newTutorEmail.trim() || undefined,
+          direct_access: newTutorDirect,
+        }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(body?.message || "Could not create affiliated tutor.");
+        return;
+      }
+      setNewTutorName("");
+      setNewTutorMobile("");
+      setNewTutorEmail("");
+      setNewTutorDirect(false);
+      showToast("Affiliated tutor created (PENDING onboarding review).");
+      await loadData();
+    } catch {
+      setError("Network error creating affiliated tutor.");
+    } finally {
+      setCreatingTutor(false);
+    }
+  };
+
   const openLeadCount = leads.filter((l) => l.status === "UNASSIGNED" || l.status === "ASSIGNED").length;
 
   return (
@@ -153,11 +206,60 @@ export default function AgencyPage() {
       )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <KpiCard label="Affiliated Tutors" value={tutors.length} tone="brand" />
+        <KpiCard label="Affiliated Tutors" value={`${tutorUsed} / ${tutorLimit}`} sub="Agency tutor cap" tone="brand" />
         <KpiCard label="Open Agency Leads" value={openLeadCount} sub="Agency-scoped pool" tone="amber" />
         <KpiCard label="Staff Limit" value={`${staffUsed} / ${staffLimit || "—"}`} sub="Set by Main Admin" tone="default" />
         <KpiCard label="Verified Tutors" value={tutors.filter((t) => Boolean(t.is_verified)).length} tone="green" />
       </div>
+
+      <form onSubmit={handleCreateTutor} noValidate className="gk-card p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-[var(--dark)]">Add Affiliated Tutor</h2>
+          <span className="text-xs text-[var(--mid)]">
+            {tutorUsed} / {tutorLimit} slots used · Single-city constraint applies
+          </span>
+        </div>
+        <div className="grid sm:grid-cols-3 gap-3">
+          <input
+            className="gk-input text-xs"
+            placeholder="Tutor full name"
+            value={newTutorName}
+            onChange={(e) => setNewTutorName(e.target.value)}
+          />
+          <input
+            className="gk-input text-xs font-mono"
+            placeholder="10-digit mobile (optional)"
+            maxLength={10}
+            value={newTutorMobile}
+            onChange={(e) => setNewTutorMobile(e.target.value.replace(/\D/g, ""))}
+          />
+          <input
+            type="email"
+            className="gk-input text-xs"
+            placeholder="Email address (optional)"
+            value={newTutorEmail}
+            onChange={(e) => setNewTutorEmail(e.target.value)}
+          />
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <label className="flex items-center gap-2 text-xs text-[var(--dark3)] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={newTutorDirect}
+              onChange={(e) => setNewTutorDirect(e.target.checked)}
+              className="accent-[var(--brand)]"
+            />
+            <span>Enable Direct Access (bypass agency lead queue)</span>
+          </label>
+          <button
+            type="submit"
+            disabled={creatingTutor || tutorUsed >= tutorLimit}
+            className="gk-btn-primary text-xs py-2 disabled:opacity-50"
+          >
+            {creatingTutor ? "Creating…" : "Create Tutor Account"}
+          </button>
+        </div>
+      </form>
 
       {loading ? (
         <div className="gk-card p-8 text-center text-xs text-[var(--mid)]">
@@ -247,20 +349,29 @@ export default function AgencyPage() {
                       <th className="py-2 px-3">Lead ID</th>
                       <th className="py-2 px-3">Requirement</th>
                       <th className="py-2 px-3">Area</th>
-                      <th className="py-2 px-3">Tutor</th>
-                      <th className="py-2 px-3">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border)]">
-                    {leads.map((l) => (
-                      <tr key={l.id}>
-                        <td className="py-2.5 px-3 font-mono">{l.id}</td>
-                        <td className="py-2.5 px-3 font-medium">
-                          {l.subject_name} · {l.level_name}
-                        </td>
-                        <td className="py-2.5 px-3">{l.area_name}</td>
-                        <td className="py-2.5 px-3">{l.assigned_tutor_name || "—"}</td>
-                        <td className="py-2.5 px-3">
+                        <th className="py-2 px-3">Tutor</th>
+                        <th className="py-2 px-3">Accept / Reject History</th>
+                        <th className="py-2 px-3">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)]">
+                      {leads.map((l) => (
+                        <tr key={l.id}>
+                          <td className="py-2.5 px-3 font-mono">{l.id}</td>
+                          <td className="py-2.5 px-3 font-medium">
+                            {l.subject_name} · {l.level_name}
+                          </td>
+                          <td className="py-2.5 px-3">{l.area_name}</td>
+                          <td className="py-2.5 px-3">{l.assigned_tutor_name || "—"}</td>
+                          <td className="py-2.5 px-3 text-[11px] text-[var(--mid)]">
+                            {Array.isArray(l.assignment_history) && l.assignment_history.length > 0
+                              ? l.assignment_history
+                                  .slice(0, 3)
+                                  .map((h) => `${h.tutor_name}: ${h.status}`)
+                                  .join(" · ")
+                              : "—"}
+                          </td>
+                          <td className="py-2.5 px-3">
                           <StatusBadge variant={leadStatusVariant(l.status)}>
                             {l.status}
                           </StatusBadge>

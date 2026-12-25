@@ -237,6 +237,8 @@ async function main() {
     ["POST", "/api/v1/admin/complaints/c-1/resolve"],
     ["POST", "/api/v1/admin/privacy-requests/p-1/resolve"],
     ["POST", "/api/v1/agency/staff"],
+    ["POST", "/api/v1/agency/tutors"],
+    ["DELETE", "/api/v1/admin/users/u-1"],
     ["POST", "/api/v1/tutors"],
     ["POST", "/api/v1/complaints"],
     ["POST", "/api/v1/privacy/grievances"],
