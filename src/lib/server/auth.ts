@@ -146,13 +146,13 @@ export function apiError(
 export function isDemoModeAllowed(): boolean {
   return (
     process.env.NODE_ENV !== "production" &&
-    process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK !== "false"
+    process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true"
   );
 }
 
-/** Public preview fallback controlled explicitly by NEXT_PUBLIC_USE_MOCK_FALLBACK. */
+/** Public preview fallback is strictly opt-in via NEXT_PUBLIC_USE_MOCK_FALLBACK=true. */
 export function isMockFallbackAllowed(): boolean {
-  return process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK !== "false";
+  return process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true";
 }
 
 /** Reject cross-site state-changing browser requests when Origin header is present. */

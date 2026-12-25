@@ -40,6 +40,9 @@ async function main() {
     "/data-rights",
     "/robots.txt",
     "/sitemap.xml",
+    "/favicon.ico",
+    "/manifest.json",
+    "/manifest.webmanifest",
   ];
 
   for (const p of pages) {

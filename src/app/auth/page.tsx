@@ -56,9 +56,9 @@ export default function AuthPage() {
       setAttemptsLeft(3);
       setStep(2);
       showToast(
-        process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "false"
-          ? "Verification code sent. Please check your phone or email."
-          : "OTP requested (preview mode code: 123456)."
+        process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true"
+          ? "OTP requested (preview mode code: 123456)."
+          : "Verification code sent. Please check your phone or email."
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to send OTP");
@@ -268,7 +268,10 @@ export default function AuthPage() {
               <div>
                 OTP sent to <strong>+91 {mobile}</strong>. Expires in{" "}
                 <strong className="font-mono">{mm}:{ss}</strong>. Attempts remaining:{" "}
-                <strong>{attemptsLeft}</strong>. Demo code: <strong>123456</strong>.
+                <strong>{attemptsLeft}</strong>.
+                {process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true" && (
+                  <> Preview code: <strong>123456</strong>.</>
+                )}
               </div>
             </div>
             <div>
@@ -280,7 +283,7 @@ export default function AuthPage() {
                 maxLength={6}
                 value={otp}
                 onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
-                placeholder="123456"
+                placeholder="000000"
               />
             </div>
             <div className="flex gap-2">
@@ -303,7 +306,7 @@ export default function AuthPage() {
             <div className="rounded-lg bg-[var(--amber-light)] border border-[var(--amber)]/30 p-3 text-xs text-[var(--dark3)] flex items-start gap-2">
               <Lock className="w-4 h-4 text-[var(--amber)] shrink-0 mt-0.5" />
               <div>
-                <strong>Parental Consent OTP (PARENTAL_CONSENT):</strong> Stored only as SHA-256 hash in append-only <code>consent_logs</code>.
+                <strong>Parent / Guardian Verification:</strong> For students under 18, a separate guardian mobile must verify consent. Guardian mobile numbers are stored only as keyed cryptographic hashes.
               </div>
             </div>
             <div>
@@ -320,14 +323,15 @@ export default function AuthPage() {
             </div>
             <div>
               <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
-                Guardian 6-Digit OTP (demo: 123456)
+                Guardian 6-Digit OTP
+                {process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true" ? " (preview: 123456)" : ""}
               </label>
               <input
                 className="gk-input text-center font-mono tracking-[0.4em]"
                 maxLength={6}
                 value={guardianOtp}
                 onChange={(e) => setGuardianOtp(e.target.value.replace(/\D/g, ""))}
-                placeholder="123456"
+                placeholder="000000"
               />
             </div>
             <div className="flex gap-2">

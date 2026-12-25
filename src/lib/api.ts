@@ -14,7 +14,7 @@ import {
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api/v1";
 const ALLOW_FALLBACK =
-  process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK !== "false";
+  process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true";
 
 export class ApiClientError extends Error {
   status: number;
@@ -90,10 +90,10 @@ export async function searchTutors(params: {
   if (params.mode) qs.set("mode", params.mode);
 
   try {
-    if (!params.subject_id || !params.level_id) {
-      throw new Error("Require subject_id and level_id for live API");
-    }
-    const data = await apiFetch<SearchResults>(`/search/tutors?${qs.toString()}`);
+    const query = qs.toString();
+    const data = await apiFetch<SearchResults>(
+      query ? `/search/tutors?${query}` : "/search/tutors"
+    );
     return { data, source: "api" };
   } catch (err) {
     if (!ALLOW_FALLBACK) throw err;
