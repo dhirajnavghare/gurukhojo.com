@@ -244,7 +244,7 @@ export default function AdminSettingsPage() {
             className={`px-3.5 py-2 rounded-lg text-xs font-semibold border cursor-pointer ${
               tab === t.key
                 ? "bg-[var(--brand)] text-white border-[var(--brand)]"
-                : "bg-white text-[var(--dark3)] border-[var(--border)]"
+                : "bg-[var(--white)] text-[var(--dark3)] border-[var(--border)]"
             }`}
           >
             {t.label}
@@ -319,7 +319,7 @@ export default function AdminSettingsPage() {
                       <button
                         type="button"
                         onClick={() => testProvider(p.key)}
-                        className="gk-btn-outline text-[11px] py-1 px-2.5"
+                        className="gk-btn-outline gk-btn-sm"
                       >
                         Test Connection
                       </button>
@@ -363,7 +363,7 @@ export default function AdminSettingsPage() {
                 <button
                   type="button"
                   onClick={() => saveSetting("auth_require_guardian_for_minors", !(raw.auth_require_guardian_for_minors !== false))}
-                  className="gk-btn-outline text-xs py-1.5"
+                  className="gk-btn-outline gk-btn-sm"
                 >
                   {raw.auth_require_guardian_for_minors !== false ? "Enabled (Click to Disable)" : "Disabled (Click to Enable)"}
                 </button>
@@ -379,7 +379,7 @@ export default function AdminSettingsPage() {
                 <button
                   type="button"
                   onClick={() => saveSetting("auth_password_enabled", !(raw.auth_password_enabled === true))}
-                  className="gk-btn-outline text-xs py-1.5"
+                  className="gk-btn-outline gk-btn-sm"
                 >
                   {raw.auth_password_enabled === true ? "Enabled (Click to Disable)" : "Disabled (Click to Enable)"}
                 </button>
@@ -430,7 +430,7 @@ export default function AdminSettingsPage() {
                     type="button"
                     disabled={savingKey === `feature_${key}`}
                     onClick={() => saveSetting(`feature_${key}`, !state.configured)}
-                    className="gk-btn-outline text-xs py-1.5"
+                    className="gk-btn-outline gk-btn-sm"
                   >
                     {state.configured ? "Disable" : "Enable"}
                   </button>
@@ -490,7 +490,7 @@ export default function AdminSettingsPage() {
                         type="button"
                         disabled={savingKey === toggleKey}
                         onClick={() => saveSetting(toggleKey, !p.enabledByAdmin)}
-                        className="gk-btn-outline text-xs py-1.5"
+                        className="gk-btn-outline gk-btn-sm"
                       >
                         {p.enabledByAdmin ? "Disable Provider" : "Enable Provider"}
                       </button>
@@ -538,7 +538,7 @@ export default function AdminSettingsPage() {
                               type="button"
                               disabled={savingKey === log.id}
                               onClick={() => rollbackSetting(log.id)}
-                              className="gk-btn-outline text-[11px] py-1 px-2"
+                              className="gk-btn-outline gk-btn-sm"
                             >
                               <RotateCcw className="w-3 h-3" /> Rollback
                             </button>

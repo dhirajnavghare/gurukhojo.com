@@ -394,7 +394,7 @@ export default function AuthPage() {
                   ? "bg-[var(--brand)] text-white border-[var(--brand)]"
                   : step > n
                   ? "bg-[var(--green-light)] text-[var(--green)] border-[var(--green)]/30"
-                  : "bg-white border-[var(--border)]"
+                  : "bg-[var(--white)] border-[var(--border)]"
               }`}
             >
               {step > n ? <CheckCircle2 className="w-3.5 h-3.5" /> : n}

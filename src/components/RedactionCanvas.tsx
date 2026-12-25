@@ -160,7 +160,7 @@ export function RedactionCanvas({
           <button
             type="button"
             onClick={() => setBoxes([])}
-            className="gk-btn-outline text-xs py-1.5 px-3"
+            className="gk-btn-outline gk-btn-sm"
           >
             <Eraser className="w-3.5 h-3.5" />
             Clear
@@ -169,7 +169,7 @@ export function RedactionCanvas({
             type="button"
             disabled={boxes.length === 0}
             onClick={() => onSubmit(boxes.length)}
-            className="gk-btn-primary text-xs py-1.5 px-3"
+            className="gk-btn-primary gk-btn-sm"
           >
             <ShieldCheck className="w-3.5 h-3.5" />
             Apply Mask &amp; Promote to S3

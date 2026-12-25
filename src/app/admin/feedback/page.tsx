@@ -137,7 +137,7 @@ export default function AdminFeedbackPage() {
                 <button
                   type="button"
                   onClick={() => resolve(item.id)}
-                  className="gk-btn-outline text-xs py-1"
+                  className="gk-btn-outline gk-btn-sm"
                 >
                   Mark Resolved
                 </button>

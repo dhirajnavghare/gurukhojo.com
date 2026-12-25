@@ -170,7 +170,7 @@ export default function AdminVerificationPage() {
                           href={`/api/v1/tutor/documents/${encodeURIComponent(doc.id)}/download`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-white px-2.5 py-1.5 text-[11px] font-medium text-[var(--dark)] hover:border-[var(--brand)] hover:text-[var(--brand)]"
+                          className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--white)] px-2.5 py-1.5 text-xs font-medium text-[var(--dark)] hover:border-[var(--brand)] hover:text-[var(--brand)]"
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>{doc.doc_type.replace(/_/g, " ")}: {doc.original_name}</span>

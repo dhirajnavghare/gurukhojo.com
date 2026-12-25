@@ -330,14 +330,14 @@ export default function AgencyPage() {
                             <button
                               type="button"
                               onClick={() => toggleBusy(t)}
-                              className="gk-btn-outline text-[11px] py-1 px-2"
+                              className="gk-btn-outline gk-btn-sm"
                             >
                               Toggle Busy
                             </button>
                             <button
                               type="button"
                               onClick={() => toggleDirectAccess(t)}
-                              className="gk-btn-outline text-[11px] py-1 px-2"
+                              className="gk-btn-outline gk-btn-sm"
                             >
                               Toggle Direct
                             </button>

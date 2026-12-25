@@ -416,7 +416,7 @@ export default function TutorWizardPage() {
                   ? "bg-[var(--brand-light)] border-[var(--brand)] text-[var(--brand)]"
                   : done
                   ? "bg-[var(--green-light)]/60 border-[var(--green)]/30 text-[var(--green)]"
-                  : "bg-white border-[var(--border)] text-[var(--dark3)]"
+                  : "bg-[var(--white)] border-[var(--border)] text-[var(--dark3)]"
               }`}
             >
               <div className="flex items-center justify-between text-xs font-bold">
@@ -551,7 +551,7 @@ export default function TutorWizardPage() {
                           className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
                             active
                               ? "bg-[var(--brand)] text-white border-[var(--brand)]"
-                              : "bg-white text-[var(--dark3)] border-[var(--border)]"
+                              : "bg-[var(--white)] text-[var(--dark3)] border-[var(--border)]"
                           }`}
                         >
                           {opt.label}
@@ -567,13 +567,13 @@ export default function TutorWizardPage() {
                 </div>
                 <div className="grid sm:grid-cols-3 gap-2">
                   <input
-                    className="gk-input text-xs bg-white"
+                    className="gk-input text-xs"
                     placeholder="e.g. Vedic Mathematics"
                     value={reqSubjName}
                     onChange={(e) => setReqSubjName(e.target.value)}
                   />
                   <input
-                    className="gk-input text-xs bg-white"
+                    className="gk-input text-xs"
                     placeholder="Board / level note (optional)"
                     value={reqSubjReason}
                     onChange={(e) => setReqSubjReason(e.target.value)}
@@ -582,7 +582,7 @@ export default function TutorWizardPage() {
                     type="button"
                     disabled={reqSubjBusy || !reqSubjName.trim()}
                     onClick={() => void handleRequestSubject()}
-                    className="gk-btn-outline text-xs py-1.5 bg-white disabled:opacity-50"
+                    className="gk-btn-outline text-xs disabled:opacity-50"
                   >
                     {reqSubjBusy ? "Submitting…" : "Request New Subject"}
                   </button>
@@ -645,7 +645,7 @@ export default function TutorWizardPage() {
                           className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
                             active
                               ? "bg-[var(--brand-light)] text-[var(--brand)] border-[var(--brand)]"
-                              : "bg-white text-[var(--dark3)] border-[var(--border)]"
+                              : "bg-[var(--white)] text-[var(--dark3)] border-[var(--border)]"
                           }`}
                         >
                           {area.name} ({area.city_name})
@@ -682,7 +682,7 @@ export default function TutorWizardPage() {
                   </div>
                   <select
                     aria-label="Government ID type"
-                    className="gk-input text-[11px] py-1"
+                    className="gk-input text-xs h-9"
                     value={govDocType}
                     onChange={(e) => setGovDocType(e.target.value as "VOTER_ID" | "PASSPORT" | "AADHAAR")}
                   >
@@ -690,7 +690,7 @@ export default function TutorWizardPage() {
                     <option value="PASSPORT">Passport</option>
                     <option value="AADHAAR">Masked Aadhaar (hide first 8 digits)</option>
                   </select>
-                  <label className="gk-btn-outline text-[11px] py-1.5 w-full text-center block cursor-pointer">
+                  <label className="gk-btn-outline gk-btn-sm w-full cursor-pointer">
                     {uploading === govDocType
                       ? "Uploading…"
                       : docCounts.govId >= 1
@@ -760,7 +760,7 @@ export default function TutorWizardPage() {
                   {selectedSubjectKeys.length > 0 && (
                     <select
                       aria-label="Subject for qualification proof"
-                      className="gk-input text-[11px] py-1 mt-1 bg-white"
+                      className="gk-input text-xs h-9 mt-1"
                       value={qualSubjectId}
                       onClick={(e) => e.stopPropagation()}
                       onChange={(e) => setQualSubjectId(e.target.value)}
