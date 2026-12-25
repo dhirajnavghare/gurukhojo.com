@@ -1,0 +1,25 @@
+name: Enforce Main Source Branch
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
+
+permissions: {}
+
+jobs:
+  allow-only-qa-to-main:
+    name: allow-only-qa-to-main
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify PR originates from qa branch
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
+        run: |
+          if [ "$HEAD_REPO" != "$BASE_REPO" ] || [ "$HEAD_REF" != "qa" ]; then
+            echo "::error::Pull requests to 'main' must come from '${BASE_REPO}:qa' (got '${HEAD_REPO}:${HEAD_REF}'). Merge into 'qa' first."
+            exit 1
+          fi
+          echo "OK: PR originates from ${BASE_REPO}:qa"
