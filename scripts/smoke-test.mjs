@@ -275,43 +275,111 @@ async function main() {
     assert.ok((res.headers.get("location") || "").includes("error=forbidden"), `Expected error=forbidden redirect, got ${res.headers.get("location")}`);
   });
 
-  // 8. Input validation & DPDP consent checks
-  await check("POST /api/v1/auth/otp/request rejects invalid mobile -> 400", async () => {
-    const res = await fetch(`${BASE}/api/v1/auth/otp/request`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mobile: "12345", purpose: "LEAD_SUBMIT" }),
-    });
-    assert.equal(res.status, 400);
-  });
+  // 8. Input validation & DPDP consent checks (adaptive to active auth channels)
+  const capsRes = await fetch(`${BASE}/api/v1/capabilities`);
+  const caps = capsRes.ok
+    ? await capsRes.json()
+    : {
+        auth_mode: "SMS_ONLY",
+        email_auth_enabled: false,
+        sms_auth_enabled: true,
+        otp_length: 6,
+        features: { lead_generation: true },
+      };
+  const useEmailForValidation = Boolean(caps.email_auth_enabled && !caps.sms_auth_enabled);
+  const sampleOtp = "1".repeat(Math.min(8, Math.max(4, Number(caps.otp_length) || 6)));
+  const expectDisabled = process.env.EXPECT_AUTH_DISABLED === "true";
 
-  await check("POST /api/v1/auth/otp/verify enforces PARENTAL_CONSENT for minors -> 400", async () => {
-    const res = await fetch(`${BASE}/api/v1/auth/otp/verify`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        mobile: "9876543210",
-        otp_code: "123456",
-        purpose: "LEAD_SUBMIT",
-        consent_accepted: true,
-        declared_age: 15,
-      }),
+  if (expectDisabled && caps.auth_mode === "DISABLED") {
+    await check("POST /api/v1/auth/otp/request fails closed when disabled -> 503", async () => {
+      const res = await fetch(`${BASE}/api/v1/auth/otp/request`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mobile: "9876543210", purpose: "LEAD_SUBMIT" }),
+      });
+      assert.equal(res.status, 503);
     });
-    assert.equal(res.status, 400);
-    const json = await res.json();
-    assert.equal(json.error_code, "PARENTAL_CONSENT_REQUIRED");
-  });
+    await check("POST /api/v1/auth/otp/verify fails closed when disabled -> 503", async () => {
+      const res = await fetch(`${BASE}/api/v1/auth/otp/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mobile: "9876543210",
+          otp_code: sampleOtp,
+          purpose: "LEAD_SUBMIT",
+          consent_accepted: true,
+          declared_age: 15,
+        }),
+      });
+      assert.equal(res.status, 503);
+    });
+    await check("POST /api/v1/leads fails closed when lead_generation disabled -> 503", async () => {
+      const res = await fetch(`${BASE}/api/v1/leads`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ consent_accepted: false }),
+      });
+      assert.equal(res.status, 503);
+    });
+  } else {
+    await check(
+      useEmailForValidation
+        ? "POST /api/v1/auth/otp/request rejects invalid email -> 400"
+        : "POST /api/v1/auth/otp/request rejects invalid mobile -> 400",
+      async () => {
+        const res = await fetch(`${BASE}/api/v1/auth/otp/request`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(
+            useEmailForValidation
+              ? { email: "not-an-email", channel: "EMAIL", purpose: "LEAD_SUBMIT" }
+              : { mobile: "12345", channel: "SMS", purpose: "LEAD_SUBMIT" }
+          ),
+        });
+        assert.equal(res.status, 400);
+      }
+    );
 
-  await check("POST /api/v1/leads rejects missing consent -> 400", async () => {
-    const res = await fetch(`${BASE}/api/v1/leads`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ consent_accepted: false }),
+    await check("POST /api/v1/auth/otp/verify enforces PARENTAL_CONSENT for minors -> 400", async () => {
+      const res = await fetch(`${BASE}/api/v1/auth/otp/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          useEmailForValidation
+            ? {
+                email: "minor@example.com",
+                channel: "EMAIL",
+                otp_code: sampleOtp,
+                purpose: "LEAD_SUBMIT",
+                consent_accepted: true,
+                declared_age: 15,
+              }
+            : {
+                mobile: "9876543210",
+                channel: "SMS",
+                otp_code: sampleOtp,
+                purpose: "LEAD_SUBMIT",
+                consent_accepted: true,
+                declared_age: 15,
+              }
+        ),
+      });
+      assert.equal(res.status, 400);
+      const json = await res.json();
+      assert.equal(json.error_code, "PARENTAL_CONSENT_REQUIRED");
     });
-    assert.equal(res.status, 400);
-    const json = await res.json();
-    assert.equal(json.error_code, "CONSENT_REQUIRED");
-  });
+
+    await check("POST /api/v1/leads rejects missing consent -> 400", async () => {
+      const res = await fetch(`${BASE}/api/v1/leads`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ consent_accepted: false }),
+      });
+      assert.equal(res.status, 400);
+      const json = await res.json();
+      assert.equal(json.error_code, "CONSENT_REQUIRED");
+    });
+  }
 
   await check("POST /api/v1/privacy/unknown-type -> 404", async () => {
     const res = await fetch(`${BASE}/api/v1/privacy/unknown-type`, { method: "POST" });
