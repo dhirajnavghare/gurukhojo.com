@@ -1,12 +1,13 @@
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
 import { computeCompositeScore } from "@/lib/types";
-import { sendSms } from "./integrations";
+import { sendEmail, sendSms } from "./integrations";
 
 interface CandidateRow extends RowDataPacket {
   tutor_id: string;
   user_id: string;
   mobile: string;
+  email: string | null;
   agency_id: string | null;
   direct_access: number;
   response_rate: string;
@@ -86,7 +87,7 @@ export async function matchLead(leadId: string): Promise<{
 
     const [candidates] = await conn.query<CandidateRow[]>(
       `SELECT
-         mt.tutor_id, mt.user_id, u.mobile, mt.agency_id, mt.direct_access,
+         mt.tutor_id, mt.user_id, u.mobile, u.email, mt.agency_id, mt.direct_access,
          mt.response_rate, mt.acceptance_rate, mt.profile_completeness,
          mt.response_penalty_active, mt.last_round_robin_at,
          (6371 * ACOS(
@@ -117,7 +118,7 @@ export async function matchLead(leadId: string): Promise<{
            SELECT 1 FROM lead_assignments la
            WHERE la.lead_id = ? AND la.tutor_id = mt.tutor_id
          )
-       GROUP BY mt.tutor_id, mt.user_id, u.mobile, mt.agency_id, mt.direct_access,
+       GROUP BY mt.tutor_id, mt.user_id, u.mobile, u.email, mt.agency_id, mt.direct_access,
                 mt.response_rate, mt.acceptance_rate, mt.profile_completeness,
                 mt.response_penalty_active, mt.last_round_robin_at, a.latitude, a.longitude`,
       [
@@ -199,11 +200,18 @@ export async function matchLead(leadId: string): Promise<{
 
     await conn.commit();
 
-    // Fire-and-forget notification
+    // Fire-and-forget optional notifications (MSG91 SMS + Hostinger SMTP Email when configured)
     await sendSms({
       mobile: chosen.mobile,
       message: `New GuruKhojo lead for ${req.subject_name} in ${req.area_name}. Respond within 30 minutes.`,
     });
+    if (chosen.email) {
+      await sendEmail({
+        to: chosen.email,
+        subject: `New Lead: ${req.subject_name} in ${req.area_name}`,
+        text: `You have a new GuruKhojo tuition lead for ${req.subject_name} in ${req.area_name}. Please respond within 30 minutes in your tutor dashboard.`,
+      });
+    }
 
     return { assigned: true, tutorId: chosen.tutor_id, assignmentId };
   } catch (err) {

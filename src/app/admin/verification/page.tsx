@@ -45,7 +45,7 @@ export default function AdminVerificationPage() {
           Tutor Verification Queue
         </h1>
         <p className="text-sm text-[var(--mid)]">
-          Review 4-step completed profiles, ClamAV/OCR status, and local density cap before approving.
+          Review 4-step completed profiles, document scan status (ClamAV/OCR when configured), and local density cap before approving.
         </p>
       </div>
 

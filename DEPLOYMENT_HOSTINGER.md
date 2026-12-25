@@ -47,10 +47,11 @@ Next.js automatically listens on Hostinger's assigned `$PORT`.
 | `NEXT_PUBLIC_CONTACT_EMAIL` | Yes | Monitored support/grievance email shown on `/contact` |
 | `NEXT_PUBLIC_OPERATOR_NAME` | Yes | Real individual operator name shown on `/contact` |
 | `NEXT_PUBLIC_OPERATOR_CITY` | Yes | City/State shown on `/contact` (e.g. `Nagpur, Maharashtra, India`) |
-| `MSG91_AUTH_KEY` | Optional | Enables real OTP/SMS delivery (5s hard timeout) |
-| `MSG91_TEMPLATE_ID_OTP` | Optional | Approved DLT template ID for India SMS |
-| `AWS_REGION` / `S3_BUCKET_*` | Optional | Required before accepting real document uploads |
-| `CLAMAV_HOST` / `CLAMAV_PORT` | Optional | External ClamAV scanner if running |
+| `SMTP_HOST` / `SMTP_PORT` | Optional | Hostinger Email SMTP: `smtp.hostinger.com` / `465` (SSL) or `587` (TLS) |
+| `SMTP_USER` / `SMTP_PASSWORD` / `SMTP_FROM` | Optional | Hostinger Email mailbox credentials (5s timeout; logs safely when omitted) |
+| `MSG91_AUTH_KEY` / `MSG91_TEMPLATE_ID_OTP` | Optional | Real OTP/SMS delivery (5s hard timeout; logs safely when omitted) |
+| `AWS_REGION` / `S3_BUCKET_STAGING` / `S3_BUCKET_PERMANENT` | Optional | Reserved for future private S3 document uploads |
+| `CLAMAV_HOST` / `CLAMAV_PORT` | Optional | External ClamAV scanner (skipped cleanly when omitted) |
 
 ## 6. Database Setup & Scheduled Cron Jobs
 1. Create a MySQL database and user in **hPanel → Databases → Management**.

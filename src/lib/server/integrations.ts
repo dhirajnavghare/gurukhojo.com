@@ -1,4 +1,5 @@
 import net from "node:net";
+import nodemailer from "nodemailer";
 import { GSTIN_REGEX } from "@/lib/types";
 
 export function isValidGstin(value: string): boolean {
@@ -113,4 +114,58 @@ export function buildPrivateDocKey(tutorId: string, originalName: string): strin
 /** Redact any accidental 12-digit Aadhaar patterns before storing/logging. */
 export function redactAadhaarDigits(input: string): string {
   return input.replace(/\b(\d{4})[\s-]?(\d{4})[\s-]?(\d{4})\b/g, "XXXX-XXXX-$3");
+}
+
+/** Check whether optional Hostinger / generic SMTP email env vars are configured. */
+export function isSmtpConfigured(): boolean {
+  return Boolean(
+    process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASSWORD
+  );
+}
+
+/**
+ * Send transactional email via Hostinger SMTP (e.g. smtp.hostinger.com:465 SSL)
+ * when SMTP_HOST, SMTP_USER, and SMTP_PASSWORD are set.
+ * Fully optional — logs a masked notice without throwing when unconfigured.
+ */
+export async function sendEmail(params: {
+  to: string;
+  subject: string;
+  text: string;
+  html?: string;
+}): Promise<{ delivered: boolean; provider: "smtp" | "log" }> {
+  if (!isSmtpConfigured()) {
+    const [local, domain] = params.to.split("@");
+    const masked = local && domain ? `${local.slice(0, 2)}***@${domain}` : "***";
+    console.info(`[EMAIL:LOG] To ${masked} | Subject: ${params.subject}`);
+    return { delivered: true, provider: "log" };
+  }
+
+  try {
+    const port = Number(process.env.SMTP_PORT || 465);
+    const transporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port,
+      secure: port === 465,
+      auth: {
+        user: process.env.SMTP_USER,
+        pass: process.env.SMTP_PASSWORD,
+      },
+      connectionTimeout: 5000,
+      greetingTimeout: 5000,
+      socketTimeout: 5000,
+    });
+
+    await transporter.sendMail({
+      from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      to: params.to,
+      subject: params.subject,
+      text: params.text,
+      ...(params.html ? { html: params.html } : {}),
+    });
+    return { delivered: true, provider: "smtp" };
+  } catch (err) {
+    console.error("[EMAIL:SMTP_ERROR]", err instanceof Error ? err.message : err);
+    return { delivered: false, provider: "smtp" };
+  }
 }
