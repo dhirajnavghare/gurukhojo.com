@@ -172,8 +172,17 @@ export function parseExpectedSchema(migrations) {
   };
 
   const parseNullability = (def) => {
-    if (/\bNOT\s+NULL\b/i.test(def)) return false;
-    if (/\bNULL\b/i.test(def)) return true;
+    // Strip parenthesized expressions (e.g. GENERATED ALWAYS AS (IF(... IS NOT NULL, ...)))
+    // so `IS NOT NULL` inside an expression never masquerades as a column constraint.
+    let stripped = def;
+    let prev;
+    do {
+      prev = stripped;
+      stripped = stripped.replace(/\([^()]*\)/g, " ");
+    } while (stripped !== prev);
+    if (/\bNOT\s+NULL\b/i.test(stripped)) return false;
+    if (/\bNULL\b/i.test(stripped)) return true;
+    if (/\bGENERATED\s+ALWAYS\s+AS\b/i.test(stripped)) return true;
     return null;
   };
 
