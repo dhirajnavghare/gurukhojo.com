@@ -9,6 +9,7 @@ import {
   requireAuth,
   writeAuditLog,
 } from "@/lib/server/auth";
+import { getRuntimeConfig } from "@/lib/server/config-service";
 import { notifyUserWithRetry } from "@/lib/server/governance";
 import { canReopenLead } from "@/lib/server/matching-utils";
 
@@ -130,13 +131,15 @@ export async function POST(
       ipAddress: getClientIp(req),
     });
 
+    const runtime = await getRuntimeConfig();
+    const windowMins = runtime.config.business.lead_response_window_minutes || 30;
     await notifyUserWithRetry(pool, {
       userId: tRows[0].user_id,
       mobile: tRows[0].mobile,
       email: tRows[0].email,
       type: "LEAD",
       title: "Lead Reassigned to You",
-      body: "An Admin assigned a tuition lead to you. Please respond within 30 minutes.",
+      body: `An Admin assigned a tuition lead to you. Please respond within ${windowMins} minutes.`,
       payload: { lead_id: leadId, assignment_id: asgnId },
     });
 

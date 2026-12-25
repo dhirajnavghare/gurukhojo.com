@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
 import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth, writeAuditLog } from "@/lib/server/auth";
+import { getRuntimeConfig } from "@/lib/server/config-service";
+import { notifyUserWithRetry } from "@/lib/server/governance";
 import { buildCursorEnvelope, parsePagination } from "@/lib/server/pagination";
 
 export async function GET(req: NextRequest) {
@@ -43,7 +45,16 @@ export async function GET(req: NextRequest) {
      ORDER BY l.id DESC LIMIT ?`,
     [...params, limit + 1]
   );
-  const [[cnt]] = await pool.query<RowDataPacket[]>("SELECT COUNT(*) AS cnt FROM leads WHERE deleted_at IS NULL");
+  const countWhere = ["deleted_at IS NULL"];
+  const countParams: string[] = [];
+  if (status && status !== "ALL") {
+    countWhere.push("status = ?");
+    countParams.push(status);
+  }
+  const [[cnt]] = await pool.query<RowDataPacket[]>(
+    `SELECT COUNT(*) AS cnt FROM leads WHERE ${countWhere.join(" AND ")}`,
+    countParams
+  );
   const envelope = buildCursorEnvelope(rows, limit, Number(cnt?.cnt ?? 0));
   return NextResponse.json({ ...envelope, leads: envelope.data });
 }
@@ -69,6 +80,22 @@ export async function POST(req: NextRequest) {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
+    const [leadRows] = await conn.query<RowDataPacket[]>(
+      "SELECT id FROM leads WHERE id = ? AND deleted_at IS NULL LIMIT 1 FOR UPDATE",
+      [lead_id]
+    );
+    if (leadRows.length === 0) {
+      await conn.rollback();
+      return apiError("LEAD_NOT_FOUND", "Lead not found.", 404);
+    }
+    const [tutorRows] = await conn.query<RowDataPacket[]>(
+      "SELECT tp.id, tp.user_id, u.mobile, u.email FROM tutor_profiles tp JOIN users u ON u.id = tp.user_id WHERE tp.id = ? AND tp.deleted_at IS NULL LIMIT 1",
+      [tutor_id]
+    );
+    if (tutorRows.length === 0) {
+      await conn.rollback();
+      return apiError("TUTOR_NOT_FOUND", "Target tutor not found.", 404);
+    }
     await conn.query("UPDATE lead_assignments SET status = 'TIMEOUT' WHERE lead_id = ? AND status = 'ASSIGNED'", [lead_id]);
     const asgnId = uuidv7();
     await conn.query(
@@ -87,6 +114,17 @@ export async function POST(req: NextRequest) {
       entityType: "leads",
       entityId: lead_id,
       newValue: { tutor_id, reason: reason ?? null },
+    });
+    const runtime = await getRuntimeConfig();
+    const windowMins = runtime.config.business.lead_response_window_minutes || 30;
+    await notifyUserWithRetry(pool, {
+      userId: tutorRows[0].user_id,
+      mobile: tutorRows[0].mobile,
+      email: tutorRows[0].email,
+      type: "LEAD",
+      title: "Lead Reassigned to You",
+      body: `An Admin assigned a tuition lead to you. Please respond within ${windowMins} minutes.`,
+      payload: { lead_id, assignment_id: asgnId },
     });
     return NextResponse.json({ lead_id, assignment_id: asgnId, tutor_id });
   } catch (err) {

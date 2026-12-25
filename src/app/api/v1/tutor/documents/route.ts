@@ -73,12 +73,24 @@ export async function POST(req: NextRequest) {
     const formData = await req.formData().catch(() => null);
     if (!formData) return apiError("VALIDATION_ERROR", "Invalid multipart form data.", 400);
     docType = String(formData.get("doc_type") || "");
+    if (!docType || !ALLOWED_DOC_TYPES.has(docType)) {
+      return apiError("VALIDATION_ERROR", "Invalid doc_type.", 400);
+    }
     const file = formData.get("file");
     if (!(file instanceof File)) {
       return apiError("VALIDATION_ERROR", "file field is required in multipart upload.", 400);
     }
     originalName = file.name;
     fileSizeBytes = file.size;
+    // Enforce size cap BEFORE buffering file bytes into memory (prevents OOM DoS on shared hosting).
+    const preMaxBytes = ID_DOC_TYPES.has(docType) ? 5 * 1024 * 1024 : 10 * 1024 * 1024;
+    if (fileSizeBytes <= 0 || fileSizeBytes > preMaxBytes) {
+      return apiError(
+        "VALIDATION_ERROR",
+        `File size exceeds allowed limit (${preMaxBytes / (1024 * 1024)} MB).`,
+        400
+      );
+    }
     fileBuffer = Buffer.from(await file.arrayBuffer());
     const detectedMime = detectMagicBytes(fileBuffer);
     if (!detectedMime) {

@@ -47,7 +47,13 @@ export function proxy(req: NextRequest) {
     loginUrl.pathname = "/auth";
     loginUrl.searchParams.set("next", pathname);
     const res = NextResponse.redirect(loginUrl);
-    res.cookies.set("gk_jwt", "", { httpOnly: true, path: "/", maxAge: 0 });
+    res.cookies.set("gk_jwt", "", {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 0,
+    });
     return res;
   }
 

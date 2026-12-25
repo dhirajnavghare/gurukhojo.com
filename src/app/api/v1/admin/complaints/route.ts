@@ -49,8 +49,19 @@ export async function GET(req: NextRequest) {
     [...params, limit + 1]
   );
 
+  const countWhere = ["deleted_at IS NULL"];
+  const countParams: string[] = [];
+  if (status) {
+    countWhere.push("status = ?");
+    countParams.push(status);
+  }
+  if (tutorId) {
+    countWhere.push("against_tutor_id = ?");
+    countParams.push(tutorId);
+  }
   const [[cnt]] = await pool.query<RowDataPacket[]>(
-    "SELECT COUNT(*) AS cnt FROM complaints WHERE deleted_at IS NULL"
+    `SELECT COUNT(*) AS cnt FROM complaints WHERE ${countWhere.join(" AND ")}`,
+    countParams
   );
   return NextResponse.json(buildCursorEnvelope(rows, limit, Number(cnt?.cnt ?? 0)));
 }

@@ -36,7 +36,7 @@ export async function POST(
   if ((reqType === "ACCESS" || reqType === "ERASURE") && !user) {
     return apiError(
       "UNAUTHORIZED",
-      "Please sign in via mobile OTP before submitting an account access or erasure request.",
+      "Please sign in before submitting an account access or erasure request.",
       401
     );
   }

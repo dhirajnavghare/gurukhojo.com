@@ -56,12 +56,12 @@ export async function POST(
 
     if (status === "COMPLETED" && pr.request_type === "ERASURE" && pr.user_id) {
       const [uRows] = await conn.query<RowDataPacket[]>(
-        "SELECT id, role, mobile FROM users WHERE id = ? AND deleted_at IS NULL FOR UPDATE",
+        "SELECT id, role, mobile, email FROM users WHERE id = ? AND deleted_at IS NULL FOR UPDATE",
         [pr.user_id]
       );
       if (uRows.length > 0) {
         const u = uRows[0];
-        const mobileHash = sha256Hex(u.mobile);
+        const mobileHash = sha256Hex(String(u.mobile || u.email || u.id));
 
         // Revoke all sessions immediately
         await conn.query("UPDATE sessions SET revoked_at = NOW(3) WHERE user_id = ? AND revoked_at IS NULL", [u.id]);
@@ -98,7 +98,9 @@ export async function POST(
         } else if (u.role === "STUDENT") {
           await conn.query(
             `UPDATE student_requirements
-             SET contact_name = 'REDACTED', contact_mobile = 'REDACTED'
+             SET contact_name = 'REDACTED',
+                 contact_mobile = IF(contact_mobile IS NULL, NULL, 'REDACTED'),
+                 contact_email = IF(contact_email IS NULL, NULL, 'REDACTED')
              WHERE user_id = ?`,
             [u.id]
           );
