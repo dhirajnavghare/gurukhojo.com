@@ -104,10 +104,10 @@ export async function PUT(req: NextRequest) {
     }
     if (
       body.class_type !== undefined &&
-      !["ONE_ON_ONE", "GROUP", "BOTH"].includes(String(body.class_type))
+      !["SINGLE", "GROUP"].includes(String(body.class_type))
     ) {
       await conn.rollback();
-      return apiError("VALIDATION_ERROR", "class_type must be ONE_ON_ONE, GROUP, or BOTH.", 400);
+      return apiError("VALIDATION_ERROR", "class_type must be SINGLE or GROUP.", 400);
     }
     if (body.teaching_mode !== undefined || body.class_type !== undefined) {
       await conn.query(
