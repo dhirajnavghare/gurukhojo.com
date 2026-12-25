@@ -35,7 +35,13 @@ jobs:
           MYSQL_USER: ${{ secrets.MYSQL_USER }}
           MYSQL_PASSWORD: ${{ secrets.MYSQL_PASSWORD }}
           MYSQL_DATABASE: ${{ secrets.MYSQL_DATABASE }}
-        run: npm run db:migrate
+          MYSQL_SSL: ${{ secrets.MYSQL_SSL || 'true' }}
+        run: |
+          if [ -z "$MYSQL_HOST" ] || [ -z "$MYSQL_USER" ] || [ -z "$MYSQL_DATABASE" ]; then
+            echo "::warning::Skipping live deploy-time migrations: MYSQL_HOST / MYSQL_USER / MYSQL_DATABASE secrets are not configured in GitHub Settings → Secrets and variables → Actions."
+            exit 0
+          fi
+          npm run db:migrate
 
       - name: Build Next.js production bundle
         run: npm run build
