@@ -1,0 +1,187 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Lock,
+  MapPin,
+  Send,
+} from "lucide-react";
+import { fetchTutorProfile } from "@/lib/api";
+import type { TutorCard } from "@/lib/types";
+import { StatusBadge } from "@/components/StatusBadge";
+import { RequirementModal } from "@/components/RequirementModal";
+
+export default function TutorProfilePage() {
+  const params = useParams<{ id: string }>();
+  const [tutor, setTutor] = useState<TutorCard | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [reqOpen, setReqOpen] = useState(false);
+
+  useEffect(() => {
+    if (!params?.id) return;
+    fetchTutorProfile(params.id)
+      .then(({ tutor: data }) => setTutor(data))
+      .finally(() => setLoading(false));
+  }, [params?.id]);
+
+  if (loading) {
+    return (
+      <div className="gk-card p-10 text-center text-sm text-[var(--mid)]">
+        Loading tutor profile…
+      </div>
+    );
+  }
+
+  if (!tutor) {
+    return (
+      <div className="gk-card p-10 text-center space-y-3">
+        <h1 className="text-lg font-bold text-[var(--dark)]">
+          Tutor Profile Not Found
+        </h1>
+        <p className="text-xs text-[var(--mid)]">
+          Only verified and active tutors are visible on public profile URLs.
+        </p>
+        <Link href="/search" className="gk-btn-primary text-xs">
+          Back to Search
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5 max-w-4xl">
+      <Link
+        href="/search"
+        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--mid)] hover:text-[var(--brand)]"
+      >
+        <ArrowLeft className="w-3.5 h-3.5" /> Back to Tutor Search
+      </Link>
+
+      <div className="gk-card p-6 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-start gap-4">
+            <div className="w-16 h-16 rounded-2xl bg-[var(--brand)] text-white text-xl font-bold flex items-center justify-center shrink-0">
+              {tutor.full_name
+                .split(" ")
+                .map((n) => n[0])
+                .join("")}
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-2xl font-bold text-[var(--dark)]">
+                  {tutor.full_name}
+                </h1>
+                <StatusBadge variant="green">
+                  <CheckCircle2 className="w-3 h-3" /> Verified Tutor
+                </StatusBadge>
+                {tutor.availability_status === "BUSY" && (
+                  <StatusBadge variant="amber">Currently Busy</StatusBadge>
+                )}
+              </div>
+              <p className="text-xs text-[var(--mid)] mt-1">
+                {tutor.stream} · {tutor.years_experience} years experience · Mode:{" "}
+                {tutor.teaching_mode} · Class Type: {tutor.class_type}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setReqOpen(true)}
+            className="gk-btn-primary text-xs"
+          >
+            <Send className="w-3.5 h-3.5" />
+            Request This Tutor
+          </button>
+        </div>
+
+        <p className="text-sm text-[var(--dark3)] leading-relaxed">{tutor.bio}</p>
+
+        <div className="grid sm:grid-cols-4 gap-3 pt-4 border-t border-[var(--border)]">
+          <div className="rounded-lg bg-[var(--surface)] border border-[var(--border)] p-3 text-center">
+            <div className="text-xl font-extrabold text-[var(--brand)]">
+              {tutor.composite_score.toFixed(1)}
+            </div>
+            <div className="text-[10px] font-semibold uppercase text-[var(--mid)]">
+              Composite Score
+            </div>
+          </div>
+          <div className="rounded-lg bg-[var(--surface)] border border-[var(--border)] p-3 text-center">
+            <div className="text-xl font-bold text-[var(--dark)]">
+              {tutor.response_rate}%
+            </div>
+            <div className="text-[10px] font-semibold uppercase text-[var(--mid)]">
+              Response Rate (40%)
+            </div>
+          </div>
+          <div className="rounded-lg bg-[var(--surface)] border border-[var(--border)] p-3 text-center">
+            <div className="text-xl font-bold text-[var(--dark)]">
+              {tutor.acceptance_rate}%
+            </div>
+            <div className="text-[10px] font-semibold uppercase text-[var(--mid)]">
+              Acceptance Rate (30%)
+            </div>
+          </div>
+          <div className="rounded-lg bg-[var(--surface)] border border-[var(--border)] p-3 text-center">
+            <div className="text-xl font-bold text-[var(--dark)]">
+              {tutor.profile_completeness}%
+            </div>
+            <div className="text-[10px] font-semibold uppercase text-[var(--mid)]">
+              Completeness (15%)
+            </div>
+          </div>
+        </div>
+
+        <div className="grid sm:grid-cols-2 gap-4 pt-2">
+          <div className="space-y-2">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--dark3)]">
+              Subjects &amp; Levels (Locked Post-Approval)
+            </h2>
+            <div className="flex flex-wrap gap-2">
+              {tutor.subjects.map((s, idx) => (
+                <span
+                  key={idx}
+                  className="px-2.5 py-1 rounded-lg bg-[var(--brand-pale)] border border-[var(--brand)]/20 text-xs font-medium text-[var(--brand)]"
+                >
+                  {s.subject_name} · {s.level_name}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--dark3)]">
+              Service Areas (Names Only — No Coordinates)
+            </h2>
+            <div className="flex flex-wrap gap-2">
+              {tutor.service_areas.map((area) => (
+                <span
+                  key={area}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs font-medium text-[var(--dark3)]"
+                >
+                  <MapPin className="w-3 h-3 text-[var(--brand)]" />
+                  {area}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-xl bg-[var(--surface)] border border-[var(--border)] p-3.5 text-xs text-[var(--mid)] flex items-center gap-2">
+          <Lock className="w-4 h-4 text-[var(--brand)] shrink-0" />
+          Tutor phone number and email are intentionally hidden until you submit an OTP-verified requirement and the tutor accepts the lead (Blueprint §10, Invariant #10).
+        </div>
+      </div>
+
+      <RequirementModal
+        open={reqOpen}
+        onClose={() => setReqOpen(false)}
+        preselectedTutorName={tutor.full_name}
+      />
+    </div>
+  );
+}

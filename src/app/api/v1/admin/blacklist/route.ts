@@ -1,0 +1,59 @@
+import { NextRequest, NextResponse } from "next/server";
+import type { RowDataPacket } from "mysql2/promise";
+import { getMysqlPool, uuidv7 } from "@/lib/db";
+import { apiError, isSameOriginRequest, requireAuth, writeAuditLog } from "@/lib/server/auth";
+
+export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req, ["MAIN_ADMIN"]);
+  if ("error" in auth) return auth.error;
+  const pool = getMysqlPool();
+  if (!pool) return NextResponse.json({ blacklist: [] });
+
+  const [rows] = await pool.query<RowDataPacket[]>(
+    "SELECT id, mobile, reason, created_at FROM student_blacklist ORDER BY created_at DESC"
+  );
+  return NextResponse.json({ blacklist: rows });
+}
+
+export async function POST(req: NextRequest) {
+  if (!isSameOriginRequest(req)) return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
+  const auth = await requireAuth(req, ["MAIN_ADMIN"]);
+  if ("error" in auth) return auth.error;
+  const { mobile, reason } = (await req.json().catch(() => ({}))) as {
+    mobile?: string;
+    reason?: string;
+  };
+  const clean = (mobile || "").replace(/\D/g, "");
+  if (!/^[6-9]\d{9}$/.test(clean) || !reason) {
+    return apiError("VALIDATION_ERROR", "Valid 10-digit mobile and reason required.", 400);
+  }
+  const pool = getMysqlPool();
+  if (!pool) return NextResponse.json({ id: uuidv7(), mobile: clean });
+
+  const id = uuidv7();
+  await pool.query(
+    `INSERT INTO student_blacklist (id, mobile, reason, created_by)
+     VALUES (?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE reason = VALUES(reason)`,
+    [id, clean, reason, auth.user.sub]
+  );
+  await writeAuditLog({
+    actorId: auth.user.sub,
+    action: "STUDENT_BLACKLISTED",
+    entityType: "student_blacklist",
+    newValue: { mobile_last4: clean.slice(-4), reason },
+  });
+  return NextResponse.json({ id, mobile: clean }, { status: 201 });
+}
+
+export async function DELETE(req: NextRequest) {
+  if (!isSameOriginRequest(req)) return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
+  const auth = await requireAuth(req, ["MAIN_ADMIN"]);
+  if ("error" in auth) return auth.error;
+  const mobile = (req.nextUrl.searchParams.get("mobile") || "").replace(/\D/g, "");
+  const pool = getMysqlPool();
+  if (pool && mobile) {
+    await pool.query("DELETE FROM student_blacklist WHERE mobile = ?", [mobile]);
+  }
+  return NextResponse.json({ removed: mobile });
+}

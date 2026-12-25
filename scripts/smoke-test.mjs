@@ -1,0 +1,225 @@
+#!/usr/bin/env node
+/**
+ * Comprehensive live API, RBAC, CSRF, Validation, SEO, & Security-Header suite.
+ * Usage:
+ *   BASE_URL=http://localhost:3000 npm run test:smoke
+ *   BASE_URL=https://gurukhojo.com npm run test:smoke
+ */
+
+import assert from "node:assert/strict";
+
+const BASE = (process.env.BASE_URL || "http://localhost:3000").replace(/\/$/, "");
+let passed = 0;
+
+async function check(label, fn) {
+  try {
+    await fn();
+    passed += 1;
+    console.log(`  [PASS] ${label}`);
+  } catch (err) {
+    console.error(`  [FAIL] ${label}: ${err instanceof Error ? err.message : err}`);
+    process.exitCode = 1;
+  }
+}
+
+async function main() {
+  console.log(`Running full live test suite against ${BASE}\n`);
+
+  // 1. All application & SEO routes
+  const pages = [
+    "/",
+    "/search",
+    "/tutors/tutor-priya",
+    "/auth",
+    "/student",
+    "/tutor",
+    "/tutor/wizard",
+    "/tutor/profile",
+    "/tutor/schedule",
+    "/agency",
+    "/agency/staff",
+    "/agency/onboarding",
+    "/staff",
+    "/admin",
+    "/admin/verification",
+    "/admin/leads",
+    "/admin/governance",
+    "/admin/trust-safety",
+    "/admin/feedback",
+    "/admin/settings",
+    "/privacy",
+    "/terms",
+    "/disclaimer",
+    "/acceptable-use",
+    "/intellectual-property",
+    "/contact",
+    "/data-rights",
+    "/robots.txt",
+    "/sitemap.xml",
+  ];
+
+  for (const p of pages) {
+    await check(`GET ${p} -> 200`, async () => {
+      const res = await fetch(`${BASE}${p}`);
+      assert.equal(res.status, 200, `Expected 200, got ${res.status}`);
+    });
+  }
+
+  // 2. Security Headers (production CSP must NOT allow unsafe-eval)
+  await check("Security headers hardened on /", async () => {
+    const res = await fetch(`${BASE}/`);
+    assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(res.headers.get("x-frame-options"), "DENY");
+    assert.ok(res.headers.get("referrer-policy"));
+    assert.ok(res.headers.get("strict-transport-security"));
+    const csp = res.headers.get("content-security-policy") || "";
+    assert.ok(csp.includes("default-src 'self'"));
+    assert.equal(csp.includes("unsafe-eval"), false, "Production CSP must not contain unsafe-eval");
+    assert.equal(res.headers.get("x-powered-by"), null);
+  });
+
+  // 3. Custom 404 handling
+  await check("Unknown route returns HTTP 404", async () => {
+    const res = await fetch(`${BASE}/does-not-exist-404-check`);
+    assert.equal(res.status, 404);
+  });
+
+  // 4. Health & Public Search API integrity
+  await check("GET /api/health returns valid JSON", async () => {
+    const res = await fetch(`${BASE}/api/health`);
+    assert.ok(res.status === 200 || res.status === 503);
+    const json = await res.json();
+    assert.equal(json.backend, "mysql");
+  });
+
+  await check("GET /api/v1/search/data omits latitude/longitude", async () => {
+    const res = await fetch(`${BASE}/api/v1/search/data`);
+    assert.equal(res.status, 200);
+    const text = await res.text();
+    assert.equal(text.includes('"latitude"'), false);
+    assert.equal(text.includes('"longitude"'), false);
+  });
+
+  await check("GET /api/v1/search/tutors returns descending composite_score", async () => {
+    const res = await fetch(`${BASE}/api/v1/search/tutors`);
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.ok(Array.isArray(json.tutors));
+    for (let i = 1; i < json.tutors.length; i++) {
+      assert.ok(json.tutors[i - 1].composite_score >= json.tutors[i].composite_score);
+    }
+  });
+
+  await check("GET /api/v1/search/tutors/unknown-id -> 404", async () => {
+    const res = await fetch(`${BASE}/api/v1/search/tutors/nonexistent-tutor-xyz`);
+    assert.equal(res.status, 404);
+  });
+
+  // 5. XSS safety check on query params
+  await check("XSS probe on search query never reflects raw script tag", async () => {
+    const res = await fetch(`${BASE}/api/v1/search/tutors?subject_id=%3Cscript%3Ealert(1)%3C/script%3E`);
+    assert.equal(res.status, 200);
+    const body = await res.text();
+    assert.equal(body.includes("<script>"), false);
+  });
+
+  // 6. Auth/RBAC enforcement (all protected endpoints MUST return 401)
+  const protectedGets = [
+    "/api/v1/auth/session",
+    "/api/v1/admin/kpi",
+    "/api/v1/admin/leads",
+    "/api/v1/admin/settings",
+    "/api/v1/admin/blacklist",
+    "/api/v1/admin/audit-logs",
+    "/api/v1/admin/verification-queue",
+    "/api/v1/admin/governance",
+    "/api/v1/admin/feedback",
+    "/api/v1/staff/redaction-queue",
+    "/api/v1/agency/tutors",
+    "/api/v1/agency/leads",
+    "/api/v1/tutor/profile",
+    "/api/v1/tutor/leads",
+    "/api/v1/tutor/documents",
+    "/api/v1/students/profile",
+    "/api/v1/notifications",
+  ];
+  for (const endpoint of protectedGets) {
+    await check(`GET ${endpoint} rejects unauthenticated -> 401`, async () => {
+      const res = await fetch(`${BASE}${endpoint}`);
+      assert.equal(res.status, 401, `Expected 401 on ${endpoint}, got ${res.status}`);
+    });
+  }
+
+  await check("POST /api/v1/cron/run rejects missing CRON_SECRET -> 401", async () => {
+    const res = await fetch(`${BASE}/api/v1/cron/run`, { method: "POST" });
+    assert.equal(res.status, 401);
+  });
+
+  // 7. CSRF cross-origin rejection checks
+  for (const [method, endpoint] of [
+    ["POST", "/api/v1/auth/logout"],
+    ["POST", "/api/v1/leads"],
+    ["PUT", "/api/v1/admin/settings"],
+    ["POST", "/api/v1/admin/blacklist"],
+  ]) {
+    await check(`${method} ${endpoint} rejects cross-origin -> 403`, async () => {
+      const res = await fetch(`${BASE}${endpoint}`, {
+        method,
+        headers: { Origin: "https://evil.example.com", "Content-Type": "application/json" },
+        body: "{}",
+      });
+      assert.equal(res.status, 403, `Expected 403, got ${res.status}`);
+    });
+  }
+
+  // 8. Input validation & DPDP consent checks
+  await check("POST /api/v1/auth/otp/request rejects invalid mobile -> 400", async () => {
+    const res = await fetch(`${BASE}/api/v1/auth/otp/request`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mobile: "12345", purpose: "LEAD_SUBMIT" }),
+    });
+    assert.equal(res.status, 400);
+  });
+
+  await check("POST /api/v1/auth/otp/verify enforces PARENTAL_CONSENT for minors -> 400", async () => {
+    const res = await fetch(`${BASE}/api/v1/auth/otp/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mobile: "9876543210",
+        otp_code: "123456",
+        purpose: "LEAD_SUBMIT",
+        consent_accepted: true,
+        declared_age: 15,
+      }),
+    });
+    assert.equal(res.status, 400);
+    const json = await res.json();
+    assert.equal(json.error_code, "PARENTAL_CONSENT_REQUIRED");
+  });
+
+  await check("POST /api/v1/leads rejects missing consent -> 400", async () => {
+    const res = await fetch(`${BASE}/api/v1/leads`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ consent_accepted: false }),
+    });
+    assert.equal(res.status, 400);
+    const json = await res.json();
+    assert.equal(json.error_code, "CONSENT_REQUIRED");
+  });
+
+  await check("POST /api/v1/privacy/unknown-type -> 404", async () => {
+    const res = await fetch(`${BASE}/api/v1/privacy/unknown-type`, { method: "POST" });
+    assert.equal(res.status, 404);
+  });
+
+  if (process.exitCode) {
+    console.error(`\nTest suite finished with failures (${passed} passed).`);
+  } else {
+    console.log(`\nALL ${passed} LIVE CHECKS PASSED.`);
+  }
+}
+
+main();

@@ -1,0 +1,80 @@
+import React from "react";
+import Link from "next/link";
+import { Mail, MapPin, Clock, AlertCircle } from "lucide-react";
+
+export const metadata = {
+  title: "Contact & Grievance Redressal — GuruKhojo",
+  description: "Operator contact details and grievance redressal channel.",
+};
+
+export default function ContactPage() {
+  const email = process.env.NEXT_PUBLIC_CONTACT_EMAIL;
+  const operatorName = process.env.NEXT_PUBLIC_OPERATOR_NAME;
+  const city = process.env.NEXT_PUBLIC_OPERATOR_CITY;
+  const configured = Boolean(email && operatorName && city);
+
+  return (
+    <div className="max-w-3xl space-y-5">
+      <div>
+        <h1 className="text-2xl font-bold text-[var(--dark)]">
+          Contact &amp; Grievance Redressal
+        </h1>
+        <p className="text-xs text-[var(--mid)] mt-1">
+          Published for transparency, consumer grievances, privacy requests, and content takedowns.
+        </p>
+      </div>
+
+      {!configured && (
+        <div className="rounded-xl bg-[var(--amber-light)]/75 border border-[var(--amber)]/30 p-4 text-xs text-[var(--dark3)] flex items-start gap-2.5">
+          <AlertCircle className="w-4 h-4 text-[var(--amber)] shrink-0 mt-0.5" />
+          <div>
+            <strong>Operator action required before launch:</strong> Set <code>NEXT_PUBLIC_CONTACT_EMAIL</code>, <code>NEXT_PUBLIC_OPERATOR_NAME</code>, and <code>NEXT_PUBLIC_OPERATOR_CITY</code> in Hostinger hPanel environment variables. Do not publish fake addresses, phone numbers, or registration numbers.
+          </div>
+        </div>
+      )}
+
+      <div className="gk-card p-6 space-y-4 text-xs text-[var(--dark3)]">
+        <div className="flex items-start gap-3">
+          <Mail className="w-4 h-4 text-[var(--brand)] mt-0.5 shrink-0" />
+          <div>
+            <div className="font-bold text-[var(--dark)]">Grievance / Support Email</div>
+            <div className="font-mono mt-0.5">
+              {email ? (
+                <a href={`mailto:${email}`} className="text-[var(--brand)] underline">
+                  {email}
+                </a>
+              ) : (
+                "[OPERATOR_TO_FILL: NEXT_PUBLIC_CONTACT_EMAIL]"
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-start gap-3">
+          <MapPin className="w-4 h-4 text-[var(--brand)] mt-0.5 shrink-0" />
+          <div>
+            <div className="font-bold text-[var(--dark)]">Operator Identity &amp; Location</div>
+            <div className="mt-0.5">
+              {operatorName || "[OPERATOR_FULL_NAME]"} — Individual Operator (Unregistered Sole Proprietor)<br />
+              {city || "[CITY, MAHARASHTRA, INDIA]"}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-start gap-3">
+          <Clock className="w-4 h-4 text-[var(--brand)] mt-0.5 shrink-0" />
+          <div>
+            <div className="font-bold text-[var(--dark)]">Response Targets</div>
+            <p className="mt-0.5 leading-relaxed">
+              Grievance acknowledgement target: within <strong>24 hours</strong>. Resolution target: within <strong>15 days</strong> (aligned with standard IT Rules 2021 grievance timelines where applicable). For personal data access or deletion requests, you can also use the{" "}
+              <Link href="/data-rights" className="text-[var(--brand)] underline font-semibold">
+                Data &amp; Privacy Rights page
+              </Link>
+              .
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

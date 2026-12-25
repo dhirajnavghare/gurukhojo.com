@@ -1,0 +1,107 @@
+# Hostinger Premium Web Hosting — Deployment & Rollback Runbook
+
+Target: **Hostinger Premium Web Hosting** (managed Node.js Web App + MySQL 8.0 / MariaDB).  
+No VPS, Docker, root access, or systemd services required.
+
+---
+
+## 1. Required Node.js Version
+- **Recommended:** Node.js **22 LTS** (minimum `>=20.9.0`, declared in `package.json` `engines.node`).
+- Hostinger supports Node.js 18/20/22/24 in hPanel; select **22** (or **20** if 22 is unavailable).
+
+## 2. Repository & Branch Configuration
+- Connect your GitHub/GitLab repository in **hPanel → Websites → Add Website → Web App (Node.js)**.
+- Production branch: `main`.
+- Ensure `.env`, `.env.local`, and secrets are **never** committed (`.gitignore` already excludes them).
+- Keep `package-lock.json` committed for reproducible `npm ci` installs.
+
+## 3. Build Command
+```bash
+npm ci && npm run db:migrate && npm run build
+```
+*(Strict rule: database migrations run **only during deployment**, never on app startup or inside request handlers.)*
+
+If Hostinger does not allow outbound/local DB connectivity during the build step, run `npm run db:migrate` from GitHub Actions (`.github/workflows/deploy.yml`) or Hostinger SSH immediately before switching live traffic, and set the build command to `npm run build`.
+
+## 4. Application Startup Command
+```bash
+npm start
+```
+Next.js automatically listens on Hostinger's assigned `$PORT`.
+
+## 5. Required Environment Variables (Set in hPanel)
+| Variable | Required | Example / Notes |
+|---|---|---|
+| `NODE_ENV` | Yes | `production` |
+| `NEXT_PUBLIC_SITE_URL` | Yes | `https://gurukhojo.com` |
+| `NEXT_PUBLIC_API_URL` | Yes | `/api/v1` |
+| `NEXT_PUBLIC_USE_MOCK_FALLBACK` | Yes | **`false`** in production (never show sample data to real users!) |
+| `MYSQL_HOST` | Yes | From hPanel → Databases → Management (usually `localhost` or hostinger remote host) |
+| `MYSQL_PORT` | Yes | `3306` |
+| `MYSQL_USER` | Yes | Hostinger DB user |
+| `MYSQL_PASSWORD` | Yes | Strong generated password |
+| `MYSQL_DATABASE` | Yes | Hostinger DB name |
+| `MYSQL_POOL_LIMIT` | Recommended | `5` (conservative for shared hosting limits) |
+| `JWT_SECRET` | Yes | Random 64-hex secret (`openssl rand -hex 32`) — app **throws** in prod if missing |
+| `CRON_SECRET` | Yes | Random 64-hex secret (`openssl rand -hex 32`) |
+| `NEXT_PUBLIC_CONTACT_EMAIL` | Yes | Monitored support/grievance email shown on `/contact` |
+| `NEXT_PUBLIC_OPERATOR_NAME` | Yes | Real individual operator name shown on `/contact` |
+| `NEXT_PUBLIC_OPERATOR_CITY` | Yes | City/State shown on `/contact` (e.g. `Nagpur, Maharashtra, India`) |
+| `MSG91_AUTH_KEY` | Optional | Enables real OTP/SMS delivery (5s hard timeout) |
+| `MSG91_TEMPLATE_ID_OTP` | Optional | Approved DLT template ID for India SMS |
+| `AWS_REGION` / `S3_BUCKET_*` | Optional | Required before accepting real document uploads |
+| `CLAMAV_HOST` / `CLAMAV_PORT` | Optional | External ClamAV scanner if running |
+
+## 6. Database Setup & Scheduled Cron Jobs
+1. Create a MySQL database and user in **hPanel → Databases → Management**.
+2. Confirm the server datacenter region in hPanel and update `src/app/privacy/page.tsx` accordingly.
+3. Run deploy-time migrations:
+   ```bash
+   npm run db:migrate:dry      # validate SQL syntax & statement counts
+   npm run db:migrate          # apply schema + triggers (advisory locked)
+   npm run db:migrate:status   # confirm zero pending files
+   ```
+   *(Run `npm run db:seed` only once if you want initial reference cities/subjects — replace `admin@gurukhojo.com` first.)*
+4. **Background Jobs (Replacing Apalis without VPS):**  
+   In **hPanel → Advanced → Cron Jobs**, schedule a request to:
+   ```bash
+   curl -fsS -X POST https://gurukhojo.com/api/v1/cron/run \
+     -H "Authorization: Bearer YOUR_CRON_SECRET" \
+     -H "Content-Type: application/json" \
+     -d '{"job":"all"}'
+   ```
+   Recommended cadence: every **5–15 minutes** (stay lightweight for shared hosting CPU limits), and daily midnight IST (`00:05`) for `daily_lead_count_reset`.
+
+## 7. Domain & SSL Configuration
+1. Attach `gurukhojo.com` (and `www` redirect → apex) in hPanel.
+2. Enable Hostinger's free managed **SSL certificate** and **Force HTTPS**.
+3. Security headers (`HSTS`, `CSP`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`) are already sent via `next.config.ts`.
+
+## 8. Backup & Recovery Procedure
+1. Enable Hostinger's automatic backups in hPanel.
+2. Before every major schema migration, export a manual MySQL dump via phpMyAdmin or `mysqldump`:
+   ```bash
+   mysqldump --single-transaction --routines --triggers -u "$MYSQL_USER" -p "$MYSQL_DATABASE" > backup-$(date +%F).sql
+   ```
+3. Store backups privately outside the public web root / repo.
+4. Test restoring a dump into a staging DB periodically before relying on it.
+
+## 9. Rollback Procedure
+- **Application Rollback (Zero Data Loss):**
+  1. In hPanel Git deployment history, redeploy the previous known-good commit/tag (or `git revert <bad-commit> && git push origin main`).
+  2. Never delete or modify already-applied migration files — checksum drift protection will refuse to run. Write a forward-fix migration if schema changes must be undone.
+- **Database Rollback (Last Resort):**
+  1. Stop traffic briefly or enable maintenance page.
+  2. Restore the pre-deploy `backup-YYYY-MM-DD.sql` dump into MySQL.
+  3. Confirm `npm run db:migrate:status` matches the rolled-back app version.
+
+## 10. Post-Deployment Verification
+Run the repeatable smoke test against production immediately after deploying:
+```bash
+BASE_URL=https://gurukhojo.com npm run test:smoke
+```
+Also verify manually:
+- `GET /api/health` returns `{"status":"ok","backend":"mysql","db":"connected"}`.
+- Legal pages (`/privacy`, `/terms`, `/disclaimer`, `/contact`) contain real operator details (no `[OPERATOR_TO_FILL]` left).
+- HTTPS redirects properly and `/admin/kpi` returns `401` when unauthenticated.
+- Replace all placeholders in `src/app/contact/page.tsx` and confirm `NEXT_PUBLIC_USE_MOCK_FALLBACK=false`.

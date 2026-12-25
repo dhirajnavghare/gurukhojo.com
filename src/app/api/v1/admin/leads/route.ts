@@ -1,0 +1,84 @@
+import { NextRequest, NextResponse } from "next/server";
+import type { RowDataPacket } from "mysql2/promise";
+import { getMysqlPool, uuidv7 } from "@/lib/db";
+import { apiError, requireAuth, writeAuditLog } from "@/lib/server/auth";
+
+export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req, ["MAIN_ADMIN"]);
+  if ("error" in auth) return auth.error;
+  const status = req.nextUrl.searchParams.get("status");
+  const pool = getMysqlPool();
+  if (!pool) return NextResponse.json({ leads: [] });
+
+  const params: string[] = [];
+  const where = ["l.deleted_at IS NULL"];
+  if (status && status !== "ALL") {
+    where.push("l.status = ?");
+    params.push(status);
+  }
+
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT l.id, l.status, l.processing_state, l.stale_flagged_at, l.admin_notes, l.created_at,
+            s.name AS subject_name, lv.name AS level_name, a.name AS area_name,
+            sr.preferred_mode, sr.budget_min, sr.budget_max,
+            u.full_name AS assigned_tutor_name, ap.agency_name
+     FROM leads l
+     JOIN student_requirements sr ON sr.id = l.requirement_id
+     JOIN subjects s ON s.id = sr.subject_id
+     JOIN levels lv ON lv.id = sr.level_id
+     JOIN areas a ON a.id = sr.area_id
+     LEFT JOIN tutor_profiles tp ON tp.id = l.accepted_by_tutor_id
+     LEFT JOIN users u ON u.id = tp.user_id
+     LEFT JOIN agency_profiles ap ON ap.id = l.assigned_to_agency_id
+     WHERE ${where.join(" AND ")}
+     ORDER BY l.created_at DESC LIMIT 100`,
+    params
+  );
+  return NextResponse.json({ leads: rows });
+}
+
+export async function POST(req: NextRequest) {
+  const auth = await requireAuth(req, ["MAIN_ADMIN"]);
+  if ("error" in auth) return auth.error;
+  const { lead_id, tutor_id, reason } = (await req.json().catch(() => ({}))) as {
+    lead_id?: string;
+    tutor_id?: string;
+    reason?: string;
+  };
+  if (!lead_id || !tutor_id) {
+    return apiError("VALIDATION_ERROR", "lead_id and tutor_id required.", 400);
+  }
+  const pool = getMysqlPool();
+  if (!pool) return NextResponse.json({ lead_id, tutor_id, reassigned: true });
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    await conn.query("UPDATE lead_assignments SET status = 'TIMEOUT' WHERE lead_id = ? AND status = 'ASSIGNED'", [lead_id]);
+    const asgnId = uuidv7();
+    await conn.query(
+      "INSERT INTO lead_assignments (id, lead_id, tutor_id, status) VALUES (?, ?, ?, 'ASSIGNED')",
+      [asgnId, lead_id, tutor_id]
+    );
+    await conn.query("UPDATE leads SET status = 'ASSIGNED', processing_state = 'ASSIGNED' WHERE id = ?", [lead_id]);
+    await conn.query(
+      "INSERT INTO lead_events (id, lead_id, event_type, actor_id, payload) VALUES (?, ?, 'REASSIGNED', ?, ?)",
+      [uuidv7(), lead_id, auth.user.sub, JSON.stringify({ tutor_id, reason: reason ?? null })]
+    );
+    await conn.commit();
+    await writeAuditLog({
+      actorId: auth.user.sub,
+      action: "LEAD_ADMIN_REASSIGN",
+      entityType: "leads",
+      entityId: lead_id,
+      newValue: { tutor_id, reason: reason ?? null },
+    });
+    return NextResponse.json({ lead_id, assignment_id: asgnId, tutor_id });
+  } catch (err) {
+    await conn.rollback();
+    console.error("[ADMIN:LEAD_REASSIGN_ERROR]", err instanceof Error ? err.message : err);
+    return apiError("INTERNAL_ERROR", "Lead reassignment failed.", 500);
+  } finally {
+    conn.release();
+  }
+}

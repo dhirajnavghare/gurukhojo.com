@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Audit dependencies (high/critical)
+        run: npm audit --audit-level=high
+
+      - name: Typecheck & lint
+        run: npm run typecheck && npm run lint
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: Validate SQL migrations (dry run)
+        run: npm run db:migrate:dry
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Live smoke tests
+        run: |
+          PORT=3099 npx next start -p 3099 >/tmp/gk-ci.log 2>&1 &
+          PID=$!
+          trap "kill $PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:3099/api/health >/dev/null 2>&1 && break
+            sleep 0.5
+          done
+          BASE_URL=http://127.0.0.1:3099 npm run test:smoke
+
+  mysql-integration:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root_ci_password
+          MYSQL_DATABASE: gurukhojo_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -proot_ci_password"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+    env:
+      MYSQL_HOST: 127.0.0.1
+      MYSQL_PORT: "3306"
+      MYSQL_USER: root
+      MYSQL_PASSWORD: root_ci_password
+      MYSQL_DATABASE: gurukhojo_ci
+      JWT_SECRET: ci-only-secret-at-least-32-characters-long
+      CRON_SECRET: ci-only-cron-secret-value
+      NEXT_PUBLIC_USE_MOCK_FALLBACK: "false"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Apply deploy-time migrations & seed on real MySQL 8.0
+        run: |
+          npm run db:migrate
+          npm run db:seed
+          npm run db:migrate:status
+
+      - name: Build & verify live MySQL connectivity
+        run: |
+          npm run build
+          PORT=3099 npx next start -p 3099 >/tmp/gk-mysql-ci.log 2>&1 &
+          PID=$!
+          trap "kill $PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:3099/api/health >/dev/null 2>&1 && break
+            sleep 0.5
+          done
+          HEALTH=$(curl -fsS http://127.0.0.1:3099/api/health)
+          echo "$HEALTH"
+          echo "$HEALTH" | grep -q '"db":"connected"'
+          BASE_URL=http://127.0.0.1:3099 npm run test:smoke

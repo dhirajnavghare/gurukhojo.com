@@ -1,0 +1,65 @@
+import { NextRequest, NextResponse } from "next/server";
+import type { RowDataPacket } from "mysql2/promise";
+import { getMysqlPool, uuidv7 } from "@/lib/db";
+import { apiError, requireAuth, writeAuditLog } from "@/lib/server/auth";
+import { cacheInvalidatePrefix } from "@/lib/server/cache";
+
+export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req, ["MAIN_ADMIN"]);
+  if ("error" in auth) return auth.error;
+  const pool = getMysqlPool();
+  if (!pool) return NextResponse.json({ cities: [], caps: [], agencies: [] });
+
+  const [cities] = await pool.query<RowDataPacket[]>("SELECT id, name, state, is_active FROM cities ORDER BY name");
+  const [caps] = await pool.query<RowDataPacket[]>(
+    `SELECT dc.id, s.name AS subject_name, l.name AS level_name, dc.pincode, dc.max_tutors
+     FROM tutor_density_caps dc
+     JOIN subjects s ON s.id = dc.subject_id
+     JOIN levels l ON l.id = dc.level_id
+     ORDER BY s.name, dc.pincode`
+  );
+  const [agencies] = await pool.query<RowDataPacket[]>(
+    `SELECT ap.id, ap.agency_name, ap.contact_person, c.name AS city_name, ap.gst_number,
+            ap.staff_limit, ap.commission_rate, ap.last_active_at, u.account_status
+     FROM agency_profiles ap
+     JOIN users u ON u.id = ap.user_id
+     LEFT JOIN cities c ON c.id = ap.city_id
+     WHERE ap.deleted_at IS NULL`
+  );
+  return NextResponse.json({ cities, caps, agencies });
+}
+
+export async function POST(req: NextRequest) {
+  const auth = await requireAuth(req, ["MAIN_ADMIN"]);
+  if ("error" in auth) return auth.error;
+  const { resource, ...data } = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const pool = getMysqlPool();
+  if (!pool) return NextResponse.json({ id: uuidv7(), resource });
+
+  if (resource === "city") {
+    const id = uuidv7();
+    await pool.query(
+      "INSERT INTO cities (id, name, state, is_active, created_by) VALUES (?, ?, ?, ?, ?)",
+      [id, data.name, data.state ?? null, data.is_active ? 1 : 0, auth.user.sub]
+    );
+    cacheInvalidatePrefix("search:");
+    await writeAuditLog({ actorId: auth.user.sub, action: "CITY_CREATED", entityType: "cities", entityId: id });
+    return NextResponse.json({ id }, { status: 201 });
+  }
+  if (resource === "toggle_city") {
+    await pool.query("UPDATE cities SET is_active = ? WHERE id = ?", [data.is_active ? 1 : 0, data.id]);
+    cacheInvalidatePrefix("search:");
+    return NextResponse.json({ id: data.id, is_active: Boolean(data.is_active) });
+  }
+  if (resource === "density_cap") {
+    const id = uuidv7();
+    await pool.query(
+      `INSERT INTO tutor_density_caps (id, subject_id, level_id, pincode, max_tutors, created_by)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE max_tutors = VALUES(max_tutors)`,
+      [id, data.subject_id, data.level_id, data.pincode, data.max_tutors, auth.user.sub]
+    );
+    return NextResponse.json({ id }, { status: 201 });
+  }
+  return apiError("VALIDATION_ERROR", "Unknown resource type.", 400);
+}

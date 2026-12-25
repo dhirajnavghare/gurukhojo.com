@@ -1,0 +1,119 @@
+import { NextRequest, NextResponse } from "next/server";
+import type { RowDataPacket } from "mysql2/promise";
+import { getMysqlPool, uuidv7 } from "@/lib/db";
+import { apiError, requireAuth } from "@/lib/server/auth";
+
+export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req, ["TUTOR"]);
+  if ("error" in auth) return auth.error;
+  const pool = getMysqlPool();
+  if (!pool) return NextResponse.json({ message: "Demo mode", completeness: 100 });
+
+  const [rows] = await pool.query<RowDataPacket[]>(
+    "SELECT * FROM tutor_profiles WHERE user_id = ? LIMIT 1",
+    [auth.user.sub]
+  );
+  if (rows.length === 0) return apiError("TUTOR_NOT_FOUND", "Tutor profile not found.", 404);
+  return NextResponse.json(rows[0]);
+}
+
+/** Handles freely editable fields + wizard step1/2/3 updates with §2.3 completeness recalculation. */
+export async function PUT(req: NextRequest) {
+  const auth = await requireAuth(req, ["TUTOR"]);
+  if ("error" in auth) return auth.error;
+  const body = await req.json().catch(() => ({}));
+  const pool = getMysqlPool();
+  if (!pool) return NextResponse.json({ message: "Profile updated (demo)", profile_completeness: 100 });
+
+  const [tpRows] = await pool.query<RowDataPacket[]>(
+    "SELECT id, is_verified FROM tutor_profiles WHERE user_id = ? LIMIT 1",
+    [auth.user.sub]
+  );
+  if (tpRows.length === 0) return apiError("TUTOR_NOT_FOUND", "Tutor profile not found.", 404);
+  const tutorId = tpRows[0].id;
+  const isVerified = Boolean(tpRows[0].is_verified);
+
+  // Enforce locked fields post-approval (§8.4)
+  if (isVerified && (body.stream !== undefined || body.subjects !== undefined)) {
+    return apiError(
+      "LOCKED_FIELD_CHANGE_REQUIRES_REQUEST",
+      "Stream and subjects are locked post-approval. Submit an Update Request.",
+      403
+    );
+  }
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    if (body.bio !== undefined || body.years_experience !== undefined || body.photo_s3_key !== undefined) {
+      await conn.query(
+        `UPDATE tutor_profiles
+         SET bio = COALESCE(?, bio),
+             years_experience = COALESCE(?, years_experience),
+             photo_s3_key = COALESCE(?, photo_s3_key)
+         WHERE id = ?`,
+        [body.bio ?? null, body.years_experience ?? null, body.photo_s3_key ?? null, tutorId]
+      );
+    }
+    if (body.teaching_mode !== undefined || body.class_type !== undefined) {
+      await conn.query(
+        `UPDATE tutor_profiles
+         SET teaching_mode = COALESCE(?, teaching_mode),
+             class_type = COALESCE(?, class_type)
+         WHERE id = ?`,
+        [body.teaching_mode ?? null, body.class_type ?? null, tutorId]
+      );
+    }
+    if (Array.isArray(body.service_area_ids)) {
+      if (body.service_area_ids.length > 5) {
+        await conn.rollback();
+        return apiError("SERVICE_AREA_LIMIT_REACHED", "Max 5 service areas allowed.", 422);
+      }
+      await conn.query("DELETE FROM tutor_service_areas WHERE tutor_id = ?", [tutorId]);
+      for (const areaId of body.service_area_ids) {
+        await conn.query(
+          "INSERT INTO tutor_service_areas (id, tutor_id, area_id, pincode) VALUES (?, ?, ?, '')",
+          [uuidv7(), tutorId, areaId]
+        );
+      }
+    }
+    if (!isVerified && body.stream !== undefined) {
+      await conn.query("UPDATE tutor_profiles SET stream = ? WHERE id = ?", [body.stream, tutorId]);
+    }
+    if (!isVerified && Array.isArray(body.subjects)) {
+      if (body.subjects.length > 20) {
+        await conn.rollback();
+        return apiError("SUBJECT_LIMIT_REACHED", "Max 20 subjects allowed.", 422);
+      }
+      await conn.query("DELETE FROM tutor_subjects WHERE tutor_id = ?", [tutorId]);
+      for (const pair of body.subjects) {
+        await conn.query(
+          "INSERT INTO tutor_subjects (id, tutor_id, subject_id, level_id) VALUES (?, ?, ?, ?)",
+          [uuidv7(), tutorId, pair.subject_id, pair.level_id]
+        );
+      }
+    }
+
+    // Recalculate completeness per Blueprint §2.3
+    const [[tp]] = await conn.query<RowDataPacket[]>("SELECT * FROM tutor_profiles WHERE id = ?", [tutorId]);
+    const [[sc]] = await conn.query<RowDataPacket[]>("SELECT COUNT(*) AS cnt FROM tutor_subjects WHERE tutor_id = ?", [tutorId]);
+    const [[ac]] = await conn.query<RowDataPacket[]>("SELECT COUNT(*) AS cnt FROM tutor_service_areas WHERE tutor_id = ?", [tutorId]);
+    const [[dc]] = await conn.query<RowDataPacket[]>("SELECT COUNT(*) AS cnt FROM tutor_documents WHERE tutor_id = ? AND status IN ('APPROVED','VIRUS_SCAN_OK')", [tutorId]);
+
+    const score =
+      (tp.bio && tp.years_experience !== null && tp.photo_s3_key ? 25 : 0) +
+      (tp.stream && Number(sc.cnt) > 0 ? 30 : 0) +
+      (tp.teaching_mode && tp.class_type && Number(ac.cnt) > 0 ? 20 : 0) +
+      (Number(dc.cnt) >= 2 ? 25 : 0);
+
+    await conn.query("UPDATE tutor_profiles SET profile_completeness = ? WHERE id = ?", [score, tutorId]);
+    await conn.commit();
+    return NextResponse.json({ message: "Profile updated.", tutor_id: tutorId, profile_completeness: score });
+  } catch (err) {
+    await conn.rollback();
+    console.error("[TUTOR:PROFILE_UPDATE_ERROR]", err instanceof Error ? err.message : err);
+    return apiError("VALIDATION_ERROR", "Could not update tutor profile. Verify limits and try again.", 400);
+  } finally {
+    conn.release();
+  }
+}

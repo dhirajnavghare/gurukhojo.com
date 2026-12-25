@@ -1,0 +1,56 @@
+import type { Metadata } from "next";
+import { Inter } from "next/font/google";
+import "./globals.css";
+import { RoleProvider } from "@/lib/role-context";
+import { AppShell } from "@/components/AppShell";
+import { StorageNotice } from "@/components/StorageNotice";
+
+const inter = Inter({
+  subsets: ["latin"],
+  variable: "--font-inter",
+});
+
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://gurukhojo.com";
+
+export const metadata: Metadata = {
+  metadataBase: new URL(siteUrl),
+  title: {
+    default: "GuruKhojo — Local Tutor Discovery Platform",
+    template: "%s | GuruKhojo",
+  },
+  description:
+    "Discover local tutors across subjects, boards, and areas in India. Browse anonymously without creating an account and request tutors via mobile OTP verification.",
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    type: "website",
+    locale: "en_IN",
+    url: siteUrl,
+    siteName: "GuruKhojo",
+    title: "GuruKhojo — Local Tutor Discovery Platform",
+    description:
+      "Browse local tutors by subject, board, class, and area. No account needed to search.",
+  },
+  robots: {
+    index: true,
+    follow: true,
+  },
+};
+
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
+  return (
+    <html lang="en" className={inter.variable}>
+      <body className="font-sans antialiased">
+        <RoleProvider>
+          <AppShell>{children}</AppShell>
+          <StorageNotice />
+        </RoleProvider>
+      </body>
+    </html>
+  );
+}

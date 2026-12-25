@@ -1,0 +1,39 @@
+{
+  "name": "gurukhojo-web",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test:unit": "node --test scripts/unit-test.mjs scripts/real-modules.test.mts",
+    "test:coverage": "node --test --experimental-test-coverage scripts/real-modules.test.mts scripts/unit-test.mjs",
+    "test:smoke": "node scripts/smoke-test.mjs",
+    "quality-gate": "npm audit --audit-level=high && npm run typecheck && npm run lint && npm run test:unit && npm run db:migrate:dry && npm run build",
+    "db:migrate": "node scripts/migrate.mjs",
+    "db:migrate:status": "node scripts/migrate.mjs --status",
+    "db:migrate:dry": "node scripts/migrate.mjs --dry-run",
+    "db:seed": "node scripts/migrate.mjs --seed",
+    "deploy": "npm run db:migrate && npm run build"
+  },
+  "dependencies": {
+    "lucide-react": "^1.96.0",
+    "mysql2": "^3.27.0",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "tailwindcss": "^4.1.0",
+    "typescript": "^5.7.0"
+  }
+}
