@@ -36,8 +36,11 @@ export function hashOtp(otp: string, salt: string, secret?: string): string {
   return secret ? hmacSha256Hex(payload, secret) : sha256Hex(payload);
 }
 
-export function generateOtpCode(): string {
-  return String(crypto.randomInt(100000, 999999));
+export function generateOtpCode(length = 6): string {
+  const digits = Math.min(8, Math.max(4, Math.round(length)));
+  const min = 10 ** (digits - 1);
+  const max = 10 ** digits;
+  return String(crypto.randomInt(min, max));
 }
 
 export function generateSalt(): string {

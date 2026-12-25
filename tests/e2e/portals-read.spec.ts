@@ -155,7 +155,10 @@ test.describe("Authenticated READ-Only Portal Verification", () => {
     await loginAs("MAIN_ADMIN");
 
     await page.goto("/admin/settings");
-    await expect(page.getByRole("heading", { name: /Platform Settings/i })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /Adaptive Configuration Center/i })
+    ).toBeVisible();
+    await page.getByRole("button", { name: /^Business Rules/i }).click();
     await expect(page.getByText("match_radius_km")).toBeVisible();
     await assertNoHorizontalOverflow(page);
   });

@@ -327,10 +327,14 @@ export async function runBackgroundJob(job: JobName) {
       `UPDATE student_requirements sr
        JOIN leads l ON l.requirement_id = sr.id
        SET sr.contact_name = 'REDACTED',
-           sr.contact_mobile = 'REDACTED'
+           sr.contact_mobile = IF(sr.contact_mobile IS NULL, NULL, 'REDACTED'),
+           sr.contact_email = IF(sr.contact_email IS NULL, NULL, 'REDACTED')
        WHERE l.status IN ('CLOSED','EXPIRED_SLA')
          AND COALESCE(l.closed_at, l.updated_at) < DATE_SUB(NOW(3), INTERVAL ? MONTH)
-         AND sr.contact_mobile <> 'REDACTED'`,
+         AND (
+           (sr.contact_mobile IS NOT NULL AND sr.contact_mobile <> 'REDACTED')
+           OR (sr.contact_email IS NOT NULL AND sr.contact_email <> 'REDACTED')
+         )`,
       [months]
     );
     results.pii_retention = { anonymised_requirements: anon.affectedRows, retention_months: months };

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
-import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth, writeAuditLog } from "@/lib/server/auth";
+import { apiError, getClientIp, isDemoModeAllowed, isSameOriginRequest, requireAuth } from "@/lib/server/auth";
+import { saveConfigSetting } from "@/lib/server/config-service";
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req, ["MAIN_ADMIN"]);
@@ -48,17 +49,18 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ setting_key, setting_value, source: "demo" });
   }
 
-  await pool.query(
-    `INSERT INTO platform_settings (setting_key, setting_value, updated_by)
-     VALUES (?, ?, ?)
-     ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_by = VALUES(updated_by)`,
-    [setting_key, JSON.stringify(setting_value), auth.user.sub]
-  );
-  await writeAuditLog({
+  const saved = await saveConfigSetting({
+    key: setting_key,
+    value: setting_value,
     actorId: auth.user.sub,
-    action: "SETTING_UPDATED",
-    entityType: "platform_settings",
-    newValue: { setting_key, setting_value },
+    ipAddress: getClientIp(req),
   });
-  return NextResponse.json({ setting_key, setting_value });
+  if (!saved.ok) {
+    return apiError(saved.code, saved.message, saved.status);
+  }
+  return NextResponse.json({
+    setting_key: saved.key,
+    setting_value: saved.newValue,
+    affected_features: saved.affectedFeatures,
+  });
 }

@@ -1,10 +1,19 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { X, ShieldCheck, CheckCircle2 } from "lucide-react";
-import { fetchSearchData, submitStudentRequirement, requestOtp, verifyOtp } from "@/lib/api";
+import { X, ShieldCheck, CheckCircle2, AlertCircle, Mail, Smartphone } from "lucide-react";
+import {
+  fetchCapabilities,
+  fetchSearchData,
+  submitStudentRequirement,
+  requestOtp,
+  verifyOtp,
+  type PublicCapabilities,
+} from "@/lib/api";
 import { useRole } from "@/lib/role-context";
 import type { AreaPublic, SubjectHierarchyFull, TeachingMode } from "@/lib/types";
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 interface SubjectOption {
   subject_id: string;
@@ -45,6 +54,8 @@ export function RequirementModal({
 }) {
   const isPreview = process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true";
   const { setStudentSessionMode, showToast } = useRole();
+  const [caps, setCaps] = useState<PublicCapabilities | null>(null);
+  const [channel, setChannel] = useState<"EMAIL" | "SMS">("SMS");
   const [step, setStep] = useState<"FORM" | "OTP" | "DONE">("FORM");
   const [areas, setAreas] = useState<AreaPublic[]>([]);
   const [subjectOptions, setSubjectOptions] = useState<SubjectOption[]>([]);
@@ -53,6 +64,7 @@ export function RequirementModal({
   );
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
+  const [email, setEmail] = useState("");
   const [age, setAge] = useState("19");
   const [areaId, setAreaId] = useState("");
   const [mode, setMode] = useState<TeachingMode>("BOTH");
@@ -62,40 +74,64 @@ export function RequirementModal({
   const [consent, setConsent] = useState(false);
   const [otp, setOtp] = useState("");
   const [guardianMobile, setGuardianMobile] = useState("");
+  const [guardianEmail, setGuardianEmail] = useState("");
   const [guardianOtp, setGuardianOtp] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [createdLeadId, setCreatedLeadId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (open) {
-      setStep("FORM");
-      setError(null);
-      setOtp("");
-      setGuardianOtp("");
-      setCreatedLeadId(null);
-      const initialKey =
-        defaultSubjectId && defaultLevelId ? `${defaultSubjectId}|${defaultLevelId}` : "";
-      setSelectedSubjectKey(initialKey);
-      fetchSearchData()
-        .then(({ data }) => {
-          setAreas(data.areas);
-          if (data.areas.length > 0) {
-            setAreaId((curr) => curr || data.areas[0].id);
-          }
-          const opts = flattenSubjectOptions(data.categories);
-          setSubjectOptions(opts);
-          if (!initialKey && opts.length > 0) {
-            setSelectedSubjectKey(`${opts[0].subject_id}|${opts[0].level_id}`);
-          }
-        })
-        .catch(() => {});
-    }
+    if (!open) return;
+    let active = true;
+    setStep("FORM");
+    setError(null);
+    setOtp("");
+    setGuardianOtp("");
+    setCreatedLeadId(null);
+    const initialKey =
+      defaultSubjectId && defaultLevelId ? `${defaultSubjectId}|${defaultLevelId}` : "";
+    setSelectedSubjectKey(initialKey);
+
+    fetchSearchData()
+      .then(({ data }) => {
+        if (!active) return;
+        setAreas(data.areas);
+        if (data.areas.length > 0) {
+          setAreaId((curr) => curr || data.areas[0].id);
+        }
+        const opts = flattenSubjectOptions(data.categories);
+        setSubjectOptions(opts);
+        if (!initialKey && opts.length > 0) {
+          setSelectedSubjectKey(`${opts[0].subject_id}|${opts[0].level_id}`);
+        }
+      })
+      .catch(() => {});
+
+    fetchCapabilities()
+      .then((data) => {
+        if (!active || !data) return;
+        setCaps(data);
+        if (data.email_auth_enabled && !data.sms_auth_enabled) setChannel("EMAIL");
+        else if (data.sms_auth_enabled && !data.email_auth_enabled) setChannel("SMS");
+        else if (data.email_auth_enabled) setChannel("EMAIL");
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
   }, [open, defaultSubjectId, defaultLevelId]);
 
   if (!open) return null;
 
-  const isMinor = Number(age) < 18;
+  const otpLength = caps?.otp_length ?? 6;
+  const ttlMinutes = Math.max(1, Math.round((caps?.otp_ttl_seconds ?? 300) / 60));
+  const showChannelToggle = Boolean(caps?.email_auth_enabled && caps?.sms_auth_enabled);
+  const leadFeatureDisabled = Boolean(caps && caps.features.lead_generation === false && !isPreview);
+  const authDisabled = Boolean(caps && caps.auth_mode === "DISABLED" && !isPreview);
+  const submissionBlocked = leadFeatureDisabled || authDisabled;
+  const requireGuardian = caps?.require_guardian_for_minors ?? true;
+  const isMinor = requireGuardian && Number(age) < 18;
   const [activeSubjectId, activeLevelId] = selectedSubjectKey
     ? selectedSubjectKey.split("|")
     : [defaultSubjectId, defaultLevelId];
@@ -103,6 +139,13 @@ export function RequirementModal({
   const handleProceed = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (submissionBlocked) {
+      setError(
+        caps?.auth_unavailable_reason ||
+          "Submitting requirements is currently disabled. Please check back later."
+      );
+      return;
+    }
     if (!activeSubjectId || !activeLevelId) {
       setError("Select a subject and level before continuing.");
       return;
@@ -111,7 +154,20 @@ export function RequirementModal({
       setError("Select an active locality before continuing.");
       return;
     }
-    if (!name.trim() || !/^[6-9]\d{9}$/.test(mobile.trim())) {
+    const target = channel === "EMAIL" ? email.trim().toLowerCase() : mobile.trim();
+    if (!name.trim()) {
+      setError(
+        channel === "EMAIL"
+          ? "Enter your name and a valid email address."
+          : "Enter your name and a valid 10-digit Indian mobile number."
+      );
+      return;
+    }
+    if (channel === "EMAIL" && !EMAIL_RE.test(target)) {
+      setError("Enter your name and a valid email address.");
+      return;
+    }
+    if (channel === "SMS" && !/^[6-9]\d{9}$/.test(target)) {
       setError("Enter your name and a valid 10-digit Indian mobile number.");
       return;
     }
@@ -119,31 +175,42 @@ export function RequirementModal({
       setError("DPDP Act 2023 consent is required before submitting.");
       return;
     }
-    if (isMinor && !/^[6-9]\d{9}$/.test(guardianMobile.trim())) {
-      setError(
-        "Because declared age is under 18, a separate parent/guardian mobile number is required for verification."
-      );
-      return;
+    const guardianTarget =
+      channel === "EMAIL" ? guardianEmail.trim().toLowerCase() : guardianMobile.trim();
+    if (isMinor) {
+      if (channel === "EMAIL" && !EMAIL_RE.test(guardianTarget)) {
+        setError(
+          "Because declared age is under 18, a separate parent/guardian email address is required for verification."
+        );
+        return;
+      }
+      if (channel === "SMS" && !/^[6-9]\d{9}$/.test(guardianTarget)) {
+        setError(
+          "Because declared age is under 18, a separate parent/guardian mobile number is required for verification."
+        );
+        return;
+      }
     }
 
     setLoading(true);
     try {
-      await requestOtp(mobile.trim(), "LEAD_SUBMIT");
+      await requestOtp(target, "LEAD_SUBMIT", channel);
       if (isMinor) {
-        await requestOtp(guardianMobile.trim(), "PARENTAL_CONSENT");
+        await requestOtp(guardianTarget, "PARENTAL_CONSENT", channel);
       }
       setStep("OTP");
+      const previewCode = "12345678".slice(0, otpLength);
       showToast(
         isPreview
           ? isMinor
-            ? "Student & Guardian OTPs sent (preview: 123456)"
-            : "OTP sent (preview code: 123456)"
+            ? `Student & Guardian codes sent (preview: ${previewCode})`
+            : `Verification code sent (preview code: ${previewCode})`
           : isMinor
-          ? "Verification codes sent to student and guardian mobiles."
-          : "Verification code sent to your mobile."
+          ? `Verification codes sent via ${channel === "EMAIL" ? "email" : "SMS"} to student and guardian.`
+          : `Verification code sent to your ${channel === "EMAIL" ? "email address" : "mobile"}.`
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to request OTP");
+      setError(err instanceof Error ? err.message : "Failed to request verification code");
     } finally {
       setLoading(false);
     }
@@ -155,12 +222,17 @@ export function RequirementModal({
     setLoading(true);
     try {
       await verifyOtp({
-        mobile: mobile.trim(),
+        ...(channel === "EMAIL"
+          ? { email: email.trim().toLowerCase(), channel: "EMAIL" as const }
+          : { mobile: mobile.trim(), channel: "SMS" as const }),
         otp_code: otp.trim(),
         purpose: "LEAD_SUBMIT",
         consent_accepted: true,
         declared_age: Number(age),
-        guardian_mobile: isMinor ? guardianMobile.trim() : undefined,
+        guardian_mobile: isMinor && channel === "SMS" ? guardianMobile.trim() : undefined,
+        guardian_email:
+          isMinor && channel === "EMAIL" ? guardianEmail.trim().toLowerCase() : undefined,
+        guardian_channel: isMinor ? channel : undefined,
         guardian_otp_code: isMinor ? guardianOtp.trim() : undefined,
       });
       const res = await submitStudentRequirement({
@@ -172,7 +244,9 @@ export function RequirementModal({
         budget_min: Number(budgetMin),
         budget_max: Number(budgetMax),
         contact_name: name.trim(),
-        contact_mobile: mobile.trim(),
+        ...(channel === "EMAIL"
+          ? { contact_email: email.trim().toLowerCase() }
+          : { contact_mobile: mobile.trim() }),
         consent_accepted: true,
         declared_age: Number(age),
       });
@@ -203,7 +277,7 @@ export function RequirementModal({
                 : "Post Your Tuition Requirement"}
             </h2>
             <p className="text-xs text-[var(--mid)]">
-              OTP-verified submission · Contact stays hidden until tutor accepts
+              Verified submission · Contact stays hidden until tutor accepts
             </p>
           </div>
           <button
@@ -217,14 +291,47 @@ export function RequirementModal({
         </div>
 
         <div className="p-5">
+          {submissionBlocked && (
+            <div className="mb-4 rounded-lg bg-[var(--amber-light)] border border-[var(--amber)]/30 p-3 text-xs text-[var(--dark3)] flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-[var(--amber)] shrink-0 mt-0.5" />
+              <span>
+                {caps?.auth_unavailable_reason ||
+                  "Submitting new tuition requirements is currently unavailable. You can still browse tutors anonymously."}
+              </span>
+            </div>
+          )}
+
           {error && (
-            <div className="mb-4 rounded-lg bg-[var(--red-light)] border border-[var(--red)]/20 px-3 py-2 text-xs text-[var(--red)] font-medium">
+            <div role="alert" className="mb-4 rounded-lg bg-[var(--red-light)] border border-[var(--red)]/20 px-3 py-2 text-xs text-[var(--red)] font-medium">
               {error}
             </div>
           )}
 
           {step === "FORM" && (
-            <form onSubmit={handleProceed} className="space-y-3.5">
+            <form onSubmit={handleProceed} noValidate className="space-y-3.5">
+              {showChannelToggle && (
+                <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
+                  <button
+                    type="button"
+                    onClick={() => setChannel("EMAIL")}
+                    className={`py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+                      channel === "EMAIL" ? "bg-[var(--brand)] text-white" : "text-[var(--dark3)]"
+                    }`}
+                  >
+                    <Mail className="w-3.5 h-3.5" /> Verify via Email
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChannel("SMS")}
+                    className={`py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+                      channel === "SMS" ? "bg-[var(--brand)] text-white" : "text-[var(--dark3)]"
+                    }`}
+                  >
+                    <Smartphone className="w-3.5 h-3.5" /> Verify via SMS
+                  </button>
+                </div>
+              )}
+
               <div>
                 <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
                   Subject &amp; Level
@@ -260,18 +367,33 @@ export function RequirementModal({
                     placeholder="e.g. Aarav Mehta"
                   />
                 </div>
-                <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
-                    Mobile Number (India)
-                  </label>
-                  <input
-                    className="gk-input"
-                    value={mobile}
-                    onChange={(e) => setMobile(e.target.value)}
-                    placeholder="9XXXXXXXXX"
-                    maxLength={10}
-                  />
-                </div>
+                {channel === "EMAIL" ? (
+                  <div>
+                    <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                      Email Address
+                    </label>
+                    <input
+                      type="email"
+                      className="gk-input"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="you@example.com"
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                      Mobile Number (India)
+                    </label>
+                    <input
+                      className="gk-input"
+                      value={mobile}
+                      onChange={(e) => setMobile(e.target.value.replace(/\D/g, ""))}
+                      placeholder="9XXXXXXXXX"
+                      maxLength={10}
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="grid sm:grid-cols-3 gap-3">
@@ -316,15 +438,25 @@ export function RequirementModal({
                     Parent / Guardian Consent Required
                   </div>
                   <p className="text-[11px] text-[var(--dark3)]">
-                    For students under 18, a guardian mobile must verify consent via OTP.
+                    For students under 18, a guardian {channel === "EMAIL" ? "email address" : "mobile number"} must verify consent via one-time code.
                   </p>
-                  <input
-                    className="gk-input bg-white"
-                    value={guardianMobile}
-                    onChange={(e) => setGuardianMobile(e.target.value)}
-                    placeholder="Guardian 10-digit mobile"
-                    maxLength={10}
-                  />
+                  {channel === "EMAIL" ? (
+                    <input
+                      type="email"
+                      className="gk-input bg-white"
+                      value={guardianEmail}
+                      onChange={(e) => setGuardianEmail(e.target.value)}
+                      placeholder="parent@example.com"
+                    />
+                  ) : (
+                    <input
+                      className="gk-input bg-white"
+                      value={guardianMobile}
+                      onChange={(e) => setGuardianMobile(e.target.value.replace(/\D/g, ""))}
+                      placeholder="Guardian 10-digit mobile"
+                      maxLength={10}
+                    />
+                  )}
                 </div>
               )}
 
@@ -390,7 +522,8 @@ export function RequirementModal({
                   <a href="/privacy" className="text-[var(--brand)] underline font-semibold">
                     Privacy Notice
                   </a>{" "}
-                  and consent to processing this requirement under the DPDP Act 2023. My mobile is shared only with the tutor who accepts this lead.
+                  and consent to processing this requirement under the DPDP Act 2023. My{" "}
+                  {channel === "EMAIL" ? "email address" : "mobile"} is shared only with the tutor who accepts this lead.
                 </span>
               </label>
 
@@ -398,8 +531,16 @@ export function RequirementModal({
                 <button type="button" onClick={onClose} className="gk-btn-outline">
                   Cancel
                 </button>
-                <button type="submit" disabled={loading} className="gk-btn-primary">
-                  {loading ? "Sending OTP…" : "Send OTP & Continue"}
+                <button
+                  type="submit"
+                  disabled={loading || submissionBlocked}
+                  className="gk-btn-primary disabled:opacity-50"
+                >
+                  {loading
+                    ? "Sending Code…"
+                    : channel === "EMAIL"
+                    ? "Send Code & Continue"
+                    : "Send OTP & Continue"}
                 </button>
               </div>
             </form>
@@ -410,35 +551,37 @@ export function RequirementModal({
               <div className="rounded-lg bg-[var(--blue-light)] p-3 text-xs text-[var(--blue)] flex items-start gap-2">
                 <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
                 <div>
-                  Enter the 6-digit code sent to <strong>+91 {mobile}</strong>. Valid for 5 minutes (max 3 attempts).
+                  Enter the {otpLength}-digit code sent to{" "}
+                  <strong>{channel === "EMAIL" ? email : `+91 ${mobile}`}</strong>. Valid for{" "}
+                  {ttlMinutes} minute(s).
                   {isPreview && (
-                    <> Preview code: <strong>123456</strong>.</>
+                    <> Preview code: <strong>{"12345678".slice(0, otpLength)}</strong>.</>
                   )}
                 </div>
               </div>
               <div>
                 <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
-                  6-Digit Verification Code
+                  {otpLength}-Digit Verification Code
                 </label>
                 <input
                   className="gk-input text-center text-lg font-mono tracking-[0.4em]"
-                  maxLength={6}
+                  maxLength={otpLength}
                   value={otp}
-                  onChange={(e) => setOtp(e.target.value)}
-                  placeholder="000000"
+                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
+                  placeholder={"0".repeat(otpLength)}
                 />
               </div>
               {isMinor && (
                 <div>
                   <label className="text-xs font-semibold text-[var(--amber)] block mb-1">
-                    Guardian 6-Digit Verification Code
+                    Guardian {otpLength}-Digit Verification Code
                   </label>
                   <input
                     className="gk-input text-center text-lg font-mono tracking-[0.4em]"
-                    maxLength={6}
+                    maxLength={otpLength}
                     value={guardianOtp}
-                    onChange={(e) => setGuardianOtp(e.target.value)}
-                    placeholder="000000"
+                    onChange={(e) => setGuardianOtp(e.target.value.replace(/\D/g, ""))}
+                    placeholder={"0".repeat(otpLength)}
                   />
                 </div>
               )}
@@ -466,7 +609,7 @@ export function RequirementModal({
                 Requirement Submitted!
               </h3>
               <p className="text-xs text-[var(--mid)] max-w-sm mx-auto leading-relaxed">
-                Request <strong>{createdLeadId}</strong> has been received and matched with eligible local tutors. The first matched tutor receives an exclusive 30-minute response window — your phone number stays hidden until they accept.
+                Request <strong>{createdLeadId}</strong> has been received and matched with eligible local tutors. The first matched tutor receives an exclusive response window — your contact details stay hidden until they accept.
               </p>
               <div className="pt-2 flex justify-center gap-2">
                 <button type="button" onClick={onClose} className="gk-btn-primary">

@@ -3,31 +3,53 @@
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { CheckCircle2, Lock, ShieldCheck, Smartphone } from "lucide-react";
-import { requestOtp, verifyOtp } from "@/lib/api";
+import { AlertCircle, CheckCircle2, Lock, Mail, ShieldCheck, Smartphone } from "lucide-react";
+import { fetchCapabilities, requestOtp, verifyOtp, type PublicCapabilities } from "@/lib/api";
 import { ROLE_META, useRole } from "@/lib/role-context";
 import type { OtpPurpose, UserRole } from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function AuthPage() {
   const router = useRouter();
   const { setRole, setStudentSessionMode, showToast } = useRole();
 
+  const [caps, setCaps] = useState<PublicCapabilities | null>(null);
+  const [channel, setChannel] = useState<"EMAIL" | "SMS">("SMS");
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [purpose, setPurpose] = useState<OtpPurpose>("LEAD_SUBMIT");
   const [mobile, setMobile] = useState("");
+  const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
   const [declaredAge, setDeclaredAge] = useState("20");
   const [consent, setConsent] = useState(false);
   const [otp, setOtp] = useState("");
   const [guardianMobile, setGuardianMobile] = useState("");
+  const [guardianEmail, setGuardianEmail] = useState("");
   const [guardianOtp, setGuardianOtp] = useState("");
   const [attemptsLeft, setAttemptsLeft] = useState(3);
   const [countdown, setCountdown] = useState(300);
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const isMinor = Number(declaredAge) < 18;
+  const isPreview = process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true";
+
+  useEffect(() => {
+    let active = true;
+    fetchCapabilities().then((data) => {
+      if (!active || !data) return;
+      setCaps(data);
+      if (data.email_auth_enabled && !data.sms_auth_enabled) setChannel("EMAIL");
+      else if (data.sms_auth_enabled && !data.email_auth_enabled) setChannel("SMS");
+      else if (data.email_auth_enabled) setChannel("EMAIL");
+      setCountdown(data.otp_ttl_seconds || 300);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (step !== 2 || countdown <= 0) return;
@@ -35,33 +57,82 @@ export default function AuthPage() {
     return () => clearInterval(t);
   }, [step, countdown]);
 
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const t = setInterval(() => setResendCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearInterval(t);
+  }, [resendCooldown]);
+
+  const otpLength = caps?.otp_length ?? 6;
+  const authDisabled = Boolean(caps && caps.auth_mode === "DISABLED" && !isPreview);
+  const showChannelToggle = Boolean(caps?.email_auth_enabled && caps?.sms_auth_enabled);
+  const requireGuardian = caps?.require_guardian_for_minors ?? true;
+  const isMinor = requireGuardian && Number(declaredAge) < 18;
+  const studentRegEnabled = caps ? caps.features.student_registration !== false : true;
+  const tutorRegEnabled = caps ? caps.features.tutor_registration !== false : true;
+
   const mm = String(Math.floor(countdown / 60)).padStart(2, "0");
   const ss = String(countdown % 60).padStart(2, "0");
 
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!/^[6-9]\d{9}$/.test(mobile.trim())) {
+    if (authDisabled) {
+      setError(caps?.auth_unavailable_reason || "Verification is temporarily unavailable.");
+      return;
+    }
+    const target = channel === "EMAIL" ? email.trim().toLowerCase() : mobile.trim();
+    if (channel === "EMAIL" && !EMAIL_RE.test(target)) {
+      setError("Enter a valid email address.");
+      return;
+    }
+    if (channel === "SMS" && !/^[6-9]\d{9}$/.test(target)) {
       setError("Enter a valid 10-digit Indian mobile number.");
       return;
     }
     if ((purpose === "LEAD_SUBMIT" || purpose === "REGISTRATION") && !consent) {
-      setError("Explicit DPDP Act 2023 consent is required (§19.1).");
+      setError("Explicit DPDP Act 2023 consent is required.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await requestOtp(target, purpose, channel);
+      setCountdown(res.ttl_seconds ?? caps?.otp_ttl_seconds ?? 300);
+      setResendCooldown(res.resend_cooldown_secs ?? caps?.otp_resend_cooldown_secs ?? 45);
+      setAttemptsLeft(3);
+      setStep(2);
+      showToast(
+        isPreview
+          ? `OTP requested (preview mode code: ${"12345678".slice(0, otpLength)}).`
+          : channel === "EMAIL"
+          ? "Verification code sent to your email address."
+          : "Verification code sent to your mobile number."
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to send verification code.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSendGuardianOtp = async () => {
+    setError(null);
+    const gTarget = channel === "EMAIL" ? guardianEmail.trim().toLowerCase() : guardianMobile.trim();
+    if (channel === "EMAIL" && !EMAIL_RE.test(gTarget)) {
+      setError("Enter a valid parent/guardian email address.");
+      return;
+    }
+    if (channel === "SMS" && !/^[6-9]\d{9}$/.test(gTarget)) {
+      setError("Enter a valid 10-digit parent/guardian mobile number.");
       return;
     }
     setLoading(true);
     try {
-      await requestOtp(mobile.trim(), purpose);
-      setCountdown(300);
-      setAttemptsLeft(3);
-      setStep(2);
-      showToast(
-        process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true"
-          ? "OTP requested (preview mode code: 123456)."
-          : "Verification code sent. Please check your phone or email."
-      );
+      await requestOtp(gTarget, "PARENTAL_CONSENT", channel);
+      showToast("Guardian verification code sent.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to send OTP");
+      setError(err instanceof Error ? err.message : "Could not send guardian code.");
     } finally {
       setLoading(false);
     }
@@ -71,31 +142,32 @@ export default function AuthPage() {
     e.preventDefault();
     setError(null);
     if (attemptsLeft <= 0) {
-      setError("OTP_MAX_ATTEMPTS_REACHED — request a new OTP.");
+      setError("Maximum attempts reached — please request a new code.");
       return;
     }
-    if (isMinor && !guardianOtp.trim() && (purpose === "LEAD_SUBMIT" || purpose === "REGISTRATION")) {
+    if (isMinor && !guardianOtp.trim() && purpose === "LEAD_SUBMIT") {
       setStep(3);
       return;
     }
     setLoading(true);
     try {
       const res = await verifyOtp({
-        mobile: mobile.trim(),
+        ...(channel === "EMAIL"
+          ? { email: email.trim().toLowerCase(), channel: "EMAIL" as const }
+          : { mobile: mobile.trim(), channel: "SMS" as const }),
         otp_code: otp.trim(),
         purpose,
         consent_accepted: consent,
         declared_age: Number(declaredAge),
-        guardian_mobile: isMinor ? guardianMobile.trim() : undefined,
+        guardian_mobile: isMinor && channel === "SMS" ? guardianMobile.trim() : undefined,
+        guardian_email: isMinor && channel === "EMAIL" ? guardianEmail.trim().toLowerCase() : undefined,
+        guardian_channel: isMinor ? channel : undefined,
         guardian_otp_code: isMinor ? guardianOtp.trim() : undefined,
         full_name: fullName.trim() || undefined,
       });
-      // Session token is stored in HttpOnly SameSite=Lax cookie by the API (no localStorage XSS risk)
       const mappedRole = (res.role as UserRole) || "STUDENT";
       setRole(mappedRole);
-      if (mappedRole === "STUDENT") {
-        setStudentSessionMode("OTP_TEMP");
-      }
+      if (mappedRole === "STUDENT") setStudentSessionMode("OTP_TEMP");
       showToast(`Signed in as ${ROLE_META[mappedRole]?.label ?? mappedRole}`);
       const nextParam =
         typeof window !== "undefined"
@@ -111,7 +183,7 @@ export default function AuthPage() {
       router.push(safeNext ?? ROLE_META[mappedRole]?.homePath ?? "/");
     } catch (err) {
       setAttemptsLeft((a) => Math.max(0, a - 1));
-      setError(err instanceof Error ? err.message : "Invalid OTP");
+      setError(err instanceof Error ? err.message : "Invalid verification code.");
     } finally {
       setLoading(false);
     }
@@ -120,12 +192,18 @@ export default function AuthPage() {
   return (
     <div className="max-w-lg mx-auto space-y-5">
       <div className="text-center space-y-1">
-        <StatusBadge variant="brand">OTP-First Auth · HS256 JWT</StatusBadge>
+        <StatusBadge variant={authDisabled ? "amber" : "brand"}>
+          {authDisabled
+            ? "Verification Unavailable"
+            : channel === "EMAIL"
+            ? "Email Verification · Secure Session"
+            : "Mobile OTP · Secure Session"}
+        </StatusBadge>
         <h1 className="text-2xl font-bold text-[var(--dark)]">
-          Verify Mobile Number
+          {channel === "EMAIL" ? "Verify Email Address" : "Verify Mobile Number"}
         </h1>
         <p className="text-xs text-[var(--mid)]">
-          OTP hashed as SHA-256(otp || salt) · 5-min TTL · 5 requests/hour · Max 3 attempts
+          {otpLength}-digit one-time code · Short-lived session · Zero passwords stored
         </p>
       </div>
 
@@ -153,20 +231,53 @@ export default function AuthPage() {
             >
               {step > n ? <CheckCircle2 className="w-3.5 h-3.5" /> : n}
             </span>
-            <span>{n === 1 ? "Mobile" : n === 2 ? "Verify OTP" : "Guardian"}</span>
+            <span>{n === 1 ? (channel === "EMAIL" ? "Email" : "Mobile") : n === 2 ? "Verify Code" : "Guardian"}</span>
           </div>
         ))}
       </div>
 
       <div className="gk-card p-6 space-y-4">
+        {authDisabled && (
+          <div className="rounded-lg bg-[var(--amber-light)] border border-[var(--amber)]/30 p-3 text-xs text-[var(--dark3)] flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 text-[var(--amber)] shrink-0 mt-0.5" />
+            <span>
+              {caps?.auth_unavailable_reason ||
+                "Sign-in and registration are temporarily unavailable. You can still browse tutors anonymously."}
+            </span>
+          </div>
+        )}
+
         {error && (
-          <div className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/20 px-3 py-2 text-xs text-[var(--red)] font-medium">
+          <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/20 px-3 py-2 text-xs text-[var(--red)] font-medium">
             {error}
           </div>
         )}
 
         {step === 1 && (
-          <form onSubmit={handleSendOtp} className="space-y-4">
+          <form onSubmit={handleSendOtp} noValidate className="space-y-4">
+            {showChannelToggle && (
+              <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
+                <button
+                  type="button"
+                  onClick={() => setChannel("EMAIL")}
+                  className={`py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+                    channel === "EMAIL" ? "bg-[var(--brand)] text-white" : "text-[var(--dark3)]"
+                  }`}
+                >
+                  <Mail className="w-3.5 h-3.5" /> Email
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChannel("SMS")}
+                  className={`py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+                    channel === "SMS" ? "bg-[var(--brand)] text-white" : "text-[var(--dark3)]"
+                  }`}
+                >
+                  <Smartphone className="w-3.5 h-3.5" /> Mobile SMS
+                </button>
+              </div>
+            )}
+
             <div>
               <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
                 Purpose
@@ -176,29 +287,48 @@ export default function AuthPage() {
                 value={purpose}
                 onChange={(e) => setPurpose(e.target.value as OtpPurpose)}
               >
-                <option value="LEAD_SUBMIT">Student — Submit Requirement (24h session)</option>
-                <option value="REGISTRATION">Tutor — Self-Registration</option>
+                {studentRegEnabled && (
+                  <option value="LEAD_SUBMIT">Student — Submit Requirement</option>
+                )}
+                {tutorRegEnabled && (
+                  <option value="REGISTRATION">Tutor — Self-Registration</option>
+                )}
                 <option value="LOGIN">Existing Account — Login</option>
               </select>
             </div>
 
-            <div>
-              <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
-                Mobile Number (+91)
-              </label>
-              <div className="flex gap-2">
-                <span className="inline-flex items-center px-3 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs font-semibold text-[var(--dark3)]">
-                  +91
-                </span>
+            {channel === "EMAIL" ? (
+              <div>
+                <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                  Email Address
+                </label>
                 <input
-                  className="gk-input font-mono"
-                  placeholder="9XXXXXXXXX"
-                  maxLength={10}
-                  value={mobile}
-                  onChange={(e) => setMobile(e.target.value.replace(/\D/g, ""))}
+                  type="email"
+                  className="gk-input"
+                  placeholder="you@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
                 />
               </div>
-            </div>
+            ) : (
+              <div>
+                <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                  Mobile Number (+91)
+                </label>
+                <div className="flex gap-2">
+                  <span className="inline-flex items-center px-3 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs font-semibold text-[var(--dark3)]">
+                    +91
+                  </span>
+                  <input
+                    className="gk-input font-mono"
+                    placeholder="9XXXXXXXXX"
+                    maxLength={10}
+                    value={mobile}
+                    onChange={(e) => setMobile(e.target.value.replace(/\D/g, ""))}
+                  />
+                </div>
+              </div>
+            )}
 
             <div className="grid sm:grid-cols-2 gap-3">
               <div>
@@ -230,7 +360,7 @@ export default function AuthPage() {
             {isMinor && (
               <div className="rounded-lg bg-[var(--amber-light)] border border-[var(--amber)]/30 p-3 text-xs text-[var(--dark3)]">
                 <strong className="text-[var(--amber)]">Minor detected (&lt; 18):</strong>{" "}
-                Step 3 will require parent/guardian OTP consent (DPDP Act §19.3).
+                Step 3 will require parent/guardian consent verification.
               </div>
             )}
 
@@ -250,13 +380,17 @@ export default function AuthPage() {
                 <Link href="/terms" className="text-[var(--brand)] underline font-semibold">
                   Terms of Use
                 </Link>
-                , and consent to processing my mobile number for OTP verification.
+                , and consent to processing my {channel === "EMAIL" ? "email address" : "mobile number"} for verification.
               </span>
             </label>
 
-            <button type="submit" disabled={loading} className="gk-btn-primary w-full py-2.5">
-              <Smartphone className="w-4 h-4" />
-              {loading ? "Sending…" : "Send 6-Digit OTP"}
+            <button
+              type="submit"
+              disabled={loading || authDisabled}
+              className="gk-btn-primary w-full py-2.5 disabled:opacity-50"
+            >
+              {channel === "EMAIL" ? <Mail className="w-4 h-4" /> : <Smartphone className="w-4 h-4" />}
+              {loading ? "Sending…" : `Send ${otpLength}-Digit Code`}
             </button>
           </form>
         )}
@@ -266,72 +400,100 @@ export default function AuthPage() {
             <div className="rounded-lg bg-[var(--blue-light)]/80 p-3 text-xs text-[var(--blue)] flex items-start gap-2">
               <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
               <div>
-                OTP sent to <strong>+91 {mobile}</strong>. Expires in{" "}
+                Code sent to <strong>{channel === "EMAIL" ? email : `+91 ${mobile}`}</strong>. Expires in{" "}
                 <strong className="font-mono">{mm}:{ss}</strong>. Attempts remaining:{" "}
                 <strong>{attemptsLeft}</strong>.
-                {process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true" && (
-                  <> Preview code: <strong>123456</strong>.</>
-                )}
+                {isPreview && <> Preview code: <strong>{"12345678".slice(0, otpLength)}</strong>.</>}
               </div>
             </div>
             <div>
               <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
-                Enter OTP Code
+                Enter {otpLength}-Digit Code
               </label>
               <input
                 className="gk-input text-center text-xl font-mono tracking-[0.45em]"
-                maxLength={6}
+                maxLength={otpLength}
                 value={otp}
                 onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
-                placeholder="000000"
+                placeholder={"0".repeat(otpLength)}
               />
             </div>
-            <div className="flex gap-2">
+            <div className="flex items-center justify-between text-xs text-[var(--mid)]">
               <button
                 type="button"
-                onClick={() => setStep(1)}
-                className="gk-btn-outline flex-1"
+                disabled={resendCooldown > 0 || loading}
+                onClick={handleSendOtp}
+                className="font-semibold text-[var(--brand)] disabled:text-[var(--muted)] cursor-pointer"
               >
+                {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : "Resend code"}
+              </button>
+            </div>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setStep(1)} className="gk-btn-outline flex-1">
                 Back
               </button>
               <button type="submit" disabled={loading} className="gk-btn-primary flex-1">
-                {isMinor ? "Next: Guardian OTP" : loading ? "Verifying…" : "Verify & Continue"}
+                {isMinor && purpose === "LEAD_SUBMIT"
+                  ? "Next: Guardian Consent"
+                  : loading
+                  ? "Verifying…"
+                  : "Verify & Continue"}
               </button>
             </div>
           </form>
         )}
 
         {step === 3 && (
-          <form onSubmit={handleVerify} className="space-y-4">
+          <form onSubmit={handleVerify} noValidate className="space-y-4">
             <div className="rounded-lg bg-[var(--amber-light)] border border-[var(--amber)]/30 p-3 text-xs text-[var(--dark3)] flex items-start gap-2">
               <Lock className="w-4 h-4 text-[var(--amber)] shrink-0 mt-0.5" />
               <div>
-                <strong>Parent / Guardian Verification:</strong> For students under 18, a separate guardian mobile must verify consent. Guardian mobile numbers are stored only as keyed cryptographic hashes.
+                <strong>Parent / Guardian Verification:</strong> For students under 18, a separate guardian {channel === "EMAIL" ? "email address" : "mobile number"} must verify consent. It is stored only as a keyed cryptographic hash.
               </div>
             </div>
             <div>
               <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
-                Parent / Guardian Mobile
+                Parent / Guardian {channel === "EMAIL" ? "Email" : "Mobile"}
               </label>
-              <input
-                className="gk-input font-mono"
-                maxLength={10}
-                value={guardianMobile}
-                onChange={(e) => setGuardianMobile(e.target.value.replace(/\D/g, ""))}
-                placeholder="9822001122"
-              />
+              <div className="flex gap-2">
+                {channel === "EMAIL" ? (
+                  <input
+                    type="email"
+                    className="gk-input flex-1"
+                    value={guardianEmail}
+                    onChange={(e) => setGuardianEmail(e.target.value)}
+                    placeholder="parent@example.com"
+                  />
+                ) : (
+                  <input
+                    className="gk-input font-mono flex-1"
+                    maxLength={10}
+                    value={guardianMobile}
+                    onChange={(e) => setGuardianMobile(e.target.value.replace(/\D/g, ""))}
+                    placeholder="9XXXXXXXXX"
+                  />
+                )}
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={handleSendGuardianOtp}
+                  className="gk-btn-outline text-xs shrink-0"
+                >
+                  Send Code
+                </button>
+              </div>
             </div>
             <div>
               <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
-                Guardian 6-Digit OTP
-                {process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true" ? " (preview: 123456)" : ""}
+                Guardian {otpLength}-Digit Code
+                {isPreview ? ` (preview: ${"12345678".slice(0, otpLength)})` : ""}
               </label>
               <input
                 className="gk-input text-center font-mono tracking-[0.4em]"
-                maxLength={6}
+                maxLength={otpLength}
                 value={guardianOtp}
                 onChange={(e) => setGuardianOtp(e.target.value.replace(/\D/g, ""))}
-                placeholder="000000"
+                placeholder={"0".repeat(otpLength)}
               />
             </div>
             <div className="flex gap-2">

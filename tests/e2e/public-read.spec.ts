@@ -97,10 +97,24 @@ test.describe("PUBLIC — Read-Only UI, Flows, Validation & Responsive Layouts",
     }
 
     // Open RequirementModal and verify CLIENT-SIDE validation ONLY (never calls OTP endpoint!)
-    const metaRes = await page.request.get("/api/v1/search/data");
+    const [metaRes, capsRes] = await Promise.all([
+      page.request.get("/api/v1/search/data"),
+      page.request.get("/api/v1/capabilities"),
+    ]);
     const metaJson = (await metaRes.json()) as { areas?: unknown[]; categories?: unknown[] };
+    const capsJson = capsRes.ok()
+      ? ((await capsRes.json()) as {
+          auth_mode?: string;
+          email_auth_enabled?: boolean;
+          sms_auth_enabled?: boolean;
+          require_guardian_for_minors?: boolean;
+          features?: Record<string, boolean>;
+        })
+      : null;
     const hasSeededAreas = Array.isArray(metaJson.areas) && metaJson.areas.length > 0;
     const hasSeededSubjects = Array.isArray(metaJson.categories) && metaJson.categories.length > 0;
+    const reqDisabled =
+      capsJson?.auth_mode === "DISABLED" || capsJson?.features?.lead_generation === false;
 
     await page.getByRole("button", { name: "Post Your Requirement" }).first().click();
     const dialog = page.getByRole("dialog", { name: /Post Your Tuition Requirement/i });
@@ -111,22 +125,31 @@ test.describe("PUBLIC — Read-Only UI, Flows, Validation & Responsive Layouts",
       if (req.url().includes("/api/v1/auth/otp/request")) otpCalled = true;
     });
 
-    await dialog.getByRole("button", { name: /Send OTP & Continue/i }).click();
-    if (hasSeededAreas && hasSeededSubjects) {
-      await expect(dialog.getByText(/Enter your name and a valid 10-digit Indian mobile/i)).toBeVisible();
+    const submitBtn = dialog.getByRole("button", { name: /Send (OTP|Code) & Continue/i });
+    if (reqDisabled) {
+      await expect(submitBtn).toBeDisabled();
     } else {
-      await expect(dialog.getByText(/Select an active locality|Select a subject and level/i)).toBeVisible();
-      test.info().annotations.push({
-        type: "blocked",
-        description: "Database has 0 seeded areas/subjects — RequirementModal name/mobile validation branch not reachable.",
-      });
+      await submitBtn.click();
+      if (hasSeededAreas && hasSeededSubjects) {
+        await expect(
+          dialog.getByText(/Enter your name and a valid (email address|10-digit Indian mobile)/i)
+        ).toBeVisible();
+      } else {
+        await expect(dialog.getByText(/Select an active locality|Select a subject and level/i)).toBeVisible();
+        test.info().annotations.push({
+          type: "blocked",
+          description: "Database has 0 seeded areas/subjects — RequirementModal contact validation branch not reachable.",
+        });
+      }
     }
     expect(otpCalled).toBe(false);
 
-    // Minor age boundary reveals Guardian Consent section
-    const ageInput = dialog.locator('input[type="number"]').first();
-    await ageInput.fill("15");
-    await expect(dialog.getByText(/Parent \/ Guardian Consent Required/i)).toBeVisible();
+    // Minor age boundary reveals Guardian Consent section (when required by config)
+    if (capsJson?.require_guardian_for_minors !== false) {
+      const ageInput = dialog.locator('input[type="number"]').first();
+      await ageInput.fill("15");
+      await expect(dialog.getByText(/Parent \/ Guardian Consent Required/i)).toBeVisible();
+    }
     await dialog.getByRole("button", { name: "Close modal" }).click();
     await expect(dialog).toBeHidden();
   });
@@ -167,7 +190,7 @@ test.describe("PUBLIC — Read-Only UI, Flows, Validation & Responsive Layouts",
     });
   });
 
-  test("Auth page client-side validation & minor consent notice (zero OTP calls) @route:/auth", async ({
+  test("Auth page adapts to capabilities, validates client-side & shows minor consent (zero OTP calls) @route:/auth", async ({
     page,
   }) => {
     let otpSent = false;
@@ -175,24 +198,49 @@ test.describe("PUBLIC — Read-Only UI, Flows, Validation & Responsive Layouts",
       if (req.url().includes("/api/v1/auth/otp/request")) otpSent = true;
     });
 
+    const capsPromise = page.waitForResponse((r) => r.url().includes("/api/v1/capabilities"));
     await page.goto("/auth");
-    await expect(page.getByRole("heading", { name: /Verify Mobile Number/i })).toBeVisible();
+    const capsRes = await capsPromise;
+    const caps = capsRes.ok()
+      ? ((await capsRes.json()) as {
+          auth_mode?: string;
+          email_auth_enabled?: boolean;
+          sms_auth_enabled?: boolean;
+          require_guardian_for_minors?: boolean;
+        })
+      : { auth_mode: "SMS_ONLY", email_auth_enabled: false, sms_auth_enabled: true };
+
     await expect(page.locator("body")).not.toContainText("123456");
     await assertNoHorizontalOverflow(page);
 
-    // Invalid mobile rejected client-side
-    await page.getByPlaceholder("9XXXXXXXXX").fill("12345");
-    await page.getByRole("button", { name: /Send 6-Digit OTP/i }).click();
-    await expect(page.getByText(/Enter a valid 10-digit Indian mobile number/i)).toBeVisible();
+    if (caps.auth_mode === "DISABLED") {
+      await expect(page.getByText(/Verification Unavailable/i)).toBeVisible();
+      await expect(page.getByRole("button", { name: /Send \d+-Digit Code/i })).toBeDisabled();
+    } else if (caps.email_auth_enabled) {
+      await expect(page.getByRole("heading", { name: /Verify Email Address/i })).toBeVisible();
+      await page.getByPlaceholder("you@example.com").fill("not-an-email");
+      await page.getByRole("button", { name: /Send \d+-Digit Code/i }).click();
+      await expect(page.getByText(/Enter a valid email address/i)).toBeVisible();
 
-    // Missing consent rejected client-side (valid format synthetic number, never sent)
-    await page.getByPlaceholder("9XXXXXXXXX").fill("9876543210");
-    await page.getByRole("button", { name: /Send 6-Digit OTP/i }).click();
-    await expect(page.getByText(/Explicit DPDP Act 2023 consent is required/i)).toBeVisible();
+      await page.getByPlaceholder("you@example.com").fill("qa@example.com");
+      await page.getByRole("button", { name: /Send \d+-Digit Code/i }).click();
+      await expect(page.getByText(/Explicit DPDP Act 2023 consent is required/i)).toBeVisible();
+    } else {
+      await expect(page.getByRole("heading", { name: /Verify Mobile Number/i })).toBeVisible();
+      await page.getByPlaceholder("9XXXXXXXXX").fill("12345");
+      await page.getByRole("button", { name: /Send \d+-Digit Code/i }).click();
+      await expect(page.getByText(/Enter a valid 10-digit Indian mobile number/i)).toBeVisible();
+
+      await page.getByPlaceholder("9XXXXXXXXX").fill("9876543210");
+      await page.getByRole("button", { name: /Send \d+-Digit Code/i }).click();
+      await expect(page.getByText(/Explicit DPDP Act 2023 consent is required/i)).toBeVisible();
+    }
 
     // Minor age boundary (<18) shows guardian requirement notice
-    await page.locator('input[type="number"]').fill("16");
-    await expect(page.getByText(/Minor detected/i)).toBeVisible();
+    if (caps.require_guardian_for_minors !== false) {
+      await page.locator('input[type="number"]').fill("16");
+      await expect(page.getByText(/Minor detected/i)).toBeVisible();
+    }
 
     expect(otpSent).toBe(false);
   });

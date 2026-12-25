@@ -153,6 +153,7 @@ async function main() {
     "/api/v1/admin/kpi",
     "/api/v1/admin/leads",
     "/api/v1/admin/settings",
+    "/api/v1/admin/config",
     "/api/v1/admin/blacklist",
     "/api/v1/admin/audit-logs",
     "/api/v1/admin/verification-queue",
@@ -193,6 +194,17 @@ async function main() {
     assert.ok(json.status === "ready" || json.status === "degraded");
   });
 
+  await check("GET /api/v1/capabilities returns non-sensitive adaptive flags", async () => {
+    const res = await fetch(`${BASE}/api/v1/capabilities`);
+    assert.equal(res.status, 200);
+    const text = await res.text();
+    assert.equal(text.includes("SMTP_PASSWORD"), false);
+    assert.equal(text.includes("MSG91_AUTH_KEY"), false);
+    const json = JSON.parse(text);
+    assert.ok(["EMAIL_ONLY", "SMS_ONLY", "EITHER", "BOTH", "DISABLED"].includes(json.auth_mode));
+    assert.ok(typeof json.features === "object" && json.features !== null);
+  });
+
   await check("POST /api/v1/cron/run rejects missing CRON_SECRET -> 401", async () => {
     const res = await fetch(`${BASE}/api/v1/cron/run`, { method: "POST" });
     assert.equal(res.status, 401);
@@ -207,6 +219,9 @@ async function main() {
     ["DELETE", "/api/v1/leads/some-lead-id"],
     ["PATCH", "/api/v1/leads/some-lead-id/status"],
     ["PUT", "/api/v1/admin/settings"],
+    ["PUT", "/api/v1/admin/config"],
+    ["POST", "/api/v1/admin/config/rollback"],
+    ["POST", "/api/v1/admin/providers/test"],
     ["POST", "/api/v1/admin/blacklist"],
     ["POST", "/api/v1/admin/areas"],
     ["POST", "/api/v1/admin/subjects"],
