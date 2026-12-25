@@ -47,6 +47,8 @@ Next.js automatically listens on Hostinger's assigned `$PORT`.
 | `NEXT_PUBLIC_CONTACT_EMAIL` | Yes | Monitored support/grievance email shown on `/contact` |
 | `NEXT_PUBLIC_OPERATOR_NAME` | Yes | Real individual operator name shown on `/contact` |
 | `NEXT_PUBLIC_OPERATOR_CITY` | Yes | City/State shown on `/contact` (e.g. `Nagpur, Maharashtra, India`) |
+| `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_MOBILE` | Optional | Auto-creates/promotes your initial `MAIN_ADMIN` on deploy when none exists yet (permanent no-op afterward; zero manual SQL) |
+| `BOOTSTRAP_ADMIN_NAME` | Optional | Display name for initial `MAIN_ADMIN` (falls back to `NEXT_PUBLIC_OPERATOR_NAME`, then `Main Admin`) |
 | `SMTP_HOST` / `SMTP_PORT` | Optional | Hostinger Email SMTP: `smtp.hostinger.com` / `465` (SSL) or `587` (TLS) |
 | `SMTP_USER` / `SMTP_PASSWORD` / `SMTP_FROM` | Optional | Hostinger Email mailbox credentials (5s timeout; logs safely when omitted) |
 | `MSG91_AUTH_KEY` / `MSG91_TEMPLATE_ID_OTP` | Optional | Real OTP/SMS delivery (5s hard timeout; logs safely when omitted) |
@@ -62,7 +64,7 @@ Next.js automatically listens on Hostinger's assigned `$PORT`.
    npm run db:migrate          # apply schema + triggers (advisory locked)
    npm run db:migrate:status   # confirm zero pending files
    ```
-   *(Run `npm run db:seed` only once if you want initial reference cities/subjects — replace `admin@gurukhojo.com` first.)*
+   *(Reference-only cities, areas, and 4-tier subject hierarchy are seeded automatically **once** per DB during `npm run build` / deploy via `npm run db:seed`, tracked in `schema_seeds` so deleted rows stay deleted and manual entries are never duplicated. Set `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_MOBILE` in hPanel to auto-create your initial `MAIN_ADMIN` with zero manual SQL. `npm run db:seed:demo` is strictly for local/CI only.)*
 4. **Background Jobs (Replacing Apalis without VPS):**  
    In **hPanel → Advanced → Cron Jobs**, schedule a request to:
    ```bash

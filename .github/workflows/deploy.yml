@@ -33,7 +33,7 @@ jobs:
         run: npm run typecheck
 
       - name: Validate migrations & static schema expectations
-        run: npm run db:migrate:dry && npm run db:verify:static
+        run: npm run db:migrate:dry && npm run db:verify:static && npm run db:seed:dry
 
       # Migrations run strictly during deployment — NEVER at app startup or request time
       # `qa` branch uses QA_MYSQL_* secrets so staging never migrates production accidentally
@@ -46,6 +46,9 @@ jobs:
           MYSQL_PASSWORD: ${{ secrets.MYSQL_PASSWORD }}
           MYSQL_DATABASE: ${{ secrets.MYSQL_DATABASE }}
           MYSQL_SSL: ${{ secrets.MYSQL_SSL || 'true' }}
+          BOOTSTRAP_ADMIN_EMAIL: ${{ secrets.BOOTSTRAP_ADMIN_EMAIL }}
+          BOOTSTRAP_ADMIN_MOBILE: ${{ secrets.BOOTSTRAP_ADMIN_MOBILE }}
+          BOOTSTRAP_ADMIN_NAME: ${{ secrets.BOOTSTRAP_ADMIN_NAME }}
         run: |
           if [ -z "$MYSQL_HOST" ] || [ -z "$MYSQL_USER" ] || [ -z "$MYSQL_DATABASE" ]; then
             echo "::warning::Skipping GitHub-side migrations: MYSQL_* secrets are not configured. Hostinger build hook (migrate.mjs --if-configured) remains responsible for deploy-time migrations. Backup status: Hostinger automated/manual backup required."
@@ -57,6 +60,8 @@ jobs:
           npm run db:migrate:status
           node scripts/migrate.mjs --report=migration-report.json
           node scripts/schema-verify.mjs --report=schema-report.json
+          node scripts/seed-reference.mjs --report=seed-report.json
+          node scripts/bootstrap-admin.mjs --if-configured
 
       - name: Apply & verify MySQL migrations (staging / qa)
         if: github.ref == 'refs/heads/qa'
@@ -67,6 +72,9 @@ jobs:
           MYSQL_PASSWORD: ${{ secrets.QA_MYSQL_PASSWORD }}
           MYSQL_DATABASE: ${{ secrets.QA_MYSQL_DATABASE }}
           MYSQL_SSL: ${{ secrets.QA_MYSQL_SSL || 'true' }}
+          BOOTSTRAP_ADMIN_EMAIL: ${{ secrets.QA_BOOTSTRAP_ADMIN_EMAIL }}
+          BOOTSTRAP_ADMIN_MOBILE: ${{ secrets.QA_BOOTSTRAP_ADMIN_MOBILE }}
+          BOOTSTRAP_ADMIN_NAME: ${{ secrets.QA_BOOTSTRAP_ADMIN_NAME }}
         run: |
           if [ -z "$MYSQL_HOST" ] || [ -z "$MYSQL_USER" ] || [ -z "$MYSQL_DATABASE" ]; then
             echo "::warning::Skipping GitHub-side staging migrations: QA_MYSQL_* secrets are not configured. Hostinger staging build hook remains responsible."
@@ -78,14 +86,17 @@ jobs:
           npm run db:migrate:status
           node scripts/migrate.mjs --report=migration-report.json
           node scripts/schema-verify.mjs --report=schema-report.json
+          node scripts/seed-reference.mjs --report=seed-report.json
+          node scripts/bootstrap-admin.mjs --if-configured
 
       - name: Publish migration & schema verification report
         if: always()
         run: |
-          if [ -f migration-report.json ] || [ -f schema-report.json ]; then
+          if [ -f migration-report.json ] || [ -f schema-report.json ] || [ -f seed-report.json ]; then
             echo "## Database Migration & Schema Verification Report" >> "$GITHUB_STEP_SUMMARY"
             [ -f migration-report.json ] && { echo '```json'; cat migration-report.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
             [ -f schema-report.json ] && { echo '```json'; cat schema-report.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            [ -f seed-report.json ] && { echo '```json'; cat seed-report.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Build Next.js production bundle

@@ -7,6 +7,7 @@ import {
   findMissingTablesInCode,
   listMigrations,
   parseExpectedSchema,
+  splitSqlStatements,
   validateMigrationSequence,
 } from "./migration-utils.mjs";
 
@@ -84,6 +85,11 @@ test("Schema manifest captures all tables, altered columns, nullability, views, 
   // Migration 008 adds agency tutor_limit and tutor_documents.subject_id
   assert.equal(schema.tables.get("agency_profiles").columns.get("tutor_limit").nullable, false);
   assert.equal(schema.tables.get("tutor_documents").columns.get("subject_id").nullable, true);
+  // Migration 009 allows NULL created_by on system-seeded cities & areas
+  assert.equal(schema.tables.get("cities").columns.get("created_by").nullable, true);
+  assert.equal(schema.tables.get("areas").columns.get("created_by").nullable, true);
+  // Migration 010 tracks one-time reference seeds
+  assert.equal(schema.tables.has("schema_seeds"), true);
   // Generated columns with `IS NOT NULL` inside AS(...) remain nullable
   assert.equal(schema.tables.get("users").columns.get("active_mobile").nullable, true);
   assert.equal(schema.tables.get("users").columns.get("active_email").nullable, true);
@@ -98,4 +104,41 @@ test("Schema manifest captures all tables, altered columns, nullability, views, 
   );
   assert.equal(profileRoute.includes('"ONE_ON_ONE"'), false);
   assert.match(profileRoute, /\["SINGLE", "GROUP"\]/);
+});
+
+test("Production reference seed is strictly idempotent and contains zero fake accounts or tutors", () => {
+  const seedPath = path.resolve(process.cwd(), "database/mysql/seeds/reference_data.sql");
+  assert.equal(fs.existsSync(seedPath), true, "Expected database/mysql/seeds/reference_data.sql");
+  const sql = fs.readFileSync(seedPath, "utf8");
+
+  assert.deepEqual(detectDestructiveStatements(sql), []);
+  assert.equal(sql.includes("9800000001"), false, "Must never seed fake MAIN_ADMIN mobile");
+  assert.equal(sql.includes("admin@gurukhojo.com"), false, "Must never seed fake MAIN_ADMIN email");
+  assert.equal(sql.includes("9823010001"), false, "Must never seed fake tutor mobile");
+  assert.equal(sql.includes("Priya Sharma"), false, "Must never seed fake tutor Priya Sharma");
+
+  const stmts = splitSqlStatements(sql);
+  assert.ok(stmts.length >= 6, "Expected SET NAMES + reference table seed statements");
+  const allowedTables = new Set([
+    "cities",
+    "areas",
+    "subject_categories",
+    "boards",
+    "levels",
+    "subjects",
+  ]);
+  for (const stmt of stmts) {
+    if (/^SET\s+NAMES\s+utf8mb4$/i.test(stmt)) continue;
+    const insertIgnore = stmt.match(/^INSERT\s+IGNORE\s+INTO\s+`?([a-z_][a-z0-9_]*)`?/i);
+    const insertNotExists = stmt.match(
+      /^INSERT\s+INTO\s+`?([a-z_][a-z0-9_]*)`?[\s\S]*\bSELECT\b[\s\S]*\bNOT\s+EXISTS\b/i
+    );
+    const match = insertIgnore || insertNotExists;
+    assert.ok(match, `Non-idempotent statement: ${stmt.slice(0, 80)}`);
+    assert.equal(
+      allowedTables.has(match[1].toLowerCase()),
+      true,
+      `Forbidden non-reference table in reference seed: ${match[1]}`
+    );
+  }
 });
