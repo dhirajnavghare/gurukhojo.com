@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
-import { requireAuth } from "@/lib/server/auth";
+import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth } from "@/lib/server/auth";
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req, ["TUTOR"]);
   if ("error" in auth) return auth.error;
   const pool = getMysqlPool();
-  if (!pool) return NextResponse.json({ slots: [] });
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ slots: [] });
+  }
 
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT tbs.id, tbs.day_of_week, tbs.slot_start, tbs.slot_end
@@ -20,13 +23,17 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
+  if (!isSameOriginRequest(req)) return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
   const auth = await requireAuth(req, ["TUTOR"]);
   if ("error" in auth) return auth.error;
   const { slots } = (await req.json().catch(() => ({ slots: [] }))) as {
     slots: Array<{ day_of_week: number | null; slot_start: string; slot_end: string }>;
   };
   const pool = getMysqlPool();
-  if (!pool) return NextResponse.json({ message: "Busy slots saved (demo)", count: slots.length });
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ message: "Busy slots saved (demo)", count: slots.length });
+  }
 
   const [tp] = await pool.query<RowDataPacket[]>(
     "SELECT id FROM tutor_profiles WHERE user_id = ? LIMIT 1",

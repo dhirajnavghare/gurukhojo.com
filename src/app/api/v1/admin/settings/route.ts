@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
-import { apiError, isSameOriginRequest, requireAuth, writeAuditLog } from "@/lib/server/auth";
+import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth, writeAuditLog } from "@/lib/server/auth";
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req, ["MAIN_ADMIN"]);
   if ("error" in auth) return auth.error;
   const pool = getMysqlPool();
   if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
     return NextResponse.json({
       settings: [
         { setting_key: "lead_response_window_minutes", setting_value: 30, description: "Minutes a tutor has to accept or reject an assigned lead" },
@@ -42,7 +43,10 @@ export async function PUT(req: NextRequest) {
     return apiError("VALIDATION_ERROR", "setting_key and setting_value required.", 400);
   }
   const pool = getMysqlPool();
-  if (!pool) return NextResponse.json({ setting_key, setting_value, source: "demo" });
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ setting_key, setting_value, source: "demo" });
+  }
 
   await pool.query(
     `INSERT INTO platform_settings (setting_key, setting_value, updated_by)

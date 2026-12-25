@@ -6,13 +6,27 @@ import {
   getClientIp,
   hashOtp,
   isDemoModeAllowed,
+  isSameOriginRequest,
+  safeEqual,
   sha256Hex,
   signJwt,
   writeAuditLog,
 } from "@/lib/server/auth";
+import { checkRateLimit } from "@/lib/server/rate-limit";
 import type { UserRole } from "@/lib/types";
 
+const ALLOWED_VERIFY_PURPOSES = new Set(["LOGIN", "REGISTRATION", "LEAD_SUBMIT"]);
+
 export async function POST(req: NextRequest) {
+  if (!isSameOriginRequest(req)) {
+    return apiError("FORBIDDEN", "Cross-origin verification request rejected.", 403);
+  }
+  const ip = getClientIp(req) || "unknown";
+  const rl = checkRateLimit(`otp_verify_ip:${ip}`, 30, 15 * 60 * 1000);
+  if (!rl.allowed) {
+    return apiError("RATE_LIMIT_EXCEEDED", `Too many verification attempts. Retry in ${rl.retryAfterSecs}s.`, 429);
+  }
+
   const body = (await req.json().catch(() => ({}))) as {
     mobile?: string;
     otp_code?: string;
@@ -28,6 +42,10 @@ export async function POST(req: NextRequest) {
   const otpCode = (body.otp_code || "").trim();
   const purpose = body.purpose || "LOGIN";
 
+  if (!ALLOWED_VERIFY_PURPOSES.has(purpose)) {
+    return apiError("VALIDATION_ERROR", "Invalid verification purpose.", 400);
+  }
+
   if (!/^[6-9]\d{9}$/.test(mobile) || !/^\d{6}$/.test(otpCode)) {
     return apiError("VALIDATION_ERROR", "Valid 10-digit mobile and 6-digit OTP required.", 400);
   }
@@ -42,11 +60,13 @@ export async function POST(req: NextRequest) {
   if (
     purpose === "LEAD_SUBMIT" &&
     isMinor &&
-    (!/^[6-9]\d{9}$/.test(cleanGuardianMobile) || !/^\d{6}$/.test(cleanGuardianOtp))
+    (!/^[6-9]\d{9}$/.test(cleanGuardianMobile) ||
+      !/^\d{6}$/.test(cleanGuardianOtp) ||
+      cleanGuardianMobile === mobile)
   ) {
     return apiError(
       "PARENTAL_CONSENT_REQUIRED",
-      "Minor student requires valid parent/guardian mobile and 6-digit PARENTAL_CONSENT OTP.",
+      "Minor student requires a separate parent/guardian mobile and 6-digit PARENTAL_CONSENT OTP.",
       400
     );
   }
@@ -96,7 +116,7 @@ export async function POST(req: NextRequest) {
       return apiError("OTP_MAX_ATTEMPTS_REACHED", "Three failed verification attempts on this OTP.", 400);
     }
 
-    if (hashOtp(otpCode, rec.salt) !== rec.otp_hash) {
+    if (!safeEqual(hashOtp(otpCode, rec.salt), rec.otp_hash)) {
       await conn.query("UPDATE otp_verifications SET attempt_count = attempt_count + 1 WHERE id = ?", [rec.id]);
       await conn.commit();
       return apiError("OTP_INVALID", "The OTP code is incorrect.", 400);
@@ -126,7 +146,7 @@ export async function POST(req: NextRequest) {
         await conn.rollback();
         return apiError("OTP_MAX_ATTEMPTS_REACHED", "Max attempts reached on guardian OTP.", 400);
       }
-      if (hashOtp(cleanGuardianOtp, gRec.salt) !== gRec.otp_hash) {
+      if (!safeEqual(hashOtp(cleanGuardianOtp, gRec.salt), gRec.otp_hash)) {
         await conn.query("UPDATE otp_verifications SET attempt_count = attempt_count + 1 WHERE id = ?", [gRec.id]);
         await conn.commit();
         return apiError("OTP_INVALID", "Guardian OTP code is incorrect.", 400);
@@ -152,6 +172,10 @@ export async function POST(req: NextRequest) {
       if (users[0].account_status === "SUSPENDED") {
         await conn.rollback();
         return apiError("ACCOUNT_SUSPENDED", "Account is suspended.", 403);
+      }
+      if (users[0].account_status === "DELETED") {
+        await conn.rollback();
+        return apiError("ACCOUNT_DELETED", "Account has been deleted.", 403);
       }
       userId = users[0].id;
       role = users[0].role as UserRole;

@@ -1,14 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
-import { apiError, requireAuth, writeAuditLog } from "@/lib/server/auth";
+import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth, writeAuditLog } from "@/lib/server/auth";
 import { cacheInvalidatePrefix } from "@/lib/server/cache";
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req, ["MAIN_ADMIN"]);
   if ("error" in auth) return auth.error;
   const pool = getMysqlPool();
-  if (!pool) return NextResponse.json({ cities: [], caps: [], agencies: [] });
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ cities: [], caps: [], agencies: [] });
+  }
 
   const [cities] = await pool.query<RowDataPacket[]>("SELECT id, name, state, is_active FROM cities ORDER BY name");
   const [caps] = await pool.query<RowDataPacket[]>(
@@ -30,11 +33,15 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  if (!isSameOriginRequest(req)) return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
   const auth = await requireAuth(req, ["MAIN_ADMIN"]);
   if ("error" in auth) return auth.error;
   const { resource, ...data } = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const pool = getMysqlPool();
-  if (!pool) return NextResponse.json({ id: uuidv7(), resource });
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ id: uuidv7(), resource });
+  }
 
   if (resource === "city") {
     const id = uuidv7();

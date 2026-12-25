@@ -3,6 +3,27 @@ import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
 import type { UserRole } from "@/lib/types";
+import {
+  VALID_ROLES,
+  b64urlDecode,
+  b64urlEncode,
+  generateOtpCode,
+  generateSalt,
+  hashOtp,
+  safeEqual,
+  sanitizeRedirectPath,
+  sha256Hex,
+} from "@/lib/server/auth-crypto";
+
+export {
+  VALID_ROLES,
+  generateOtpCode,
+  generateSalt,
+  hashOtp,
+  safeEqual,
+  sanitizeRedirectPath,
+  sha256Hex,
+};
 
 export interface JwtClaims {
   sub: string;
@@ -26,35 +47,6 @@ function getJwtSecret(): string {
   return secret;
 }
 const JWT_EXPIRY_HOURS = Number(process.env.JWT_EXPIRY_HOURS || 24);
-
-function b64urlEncode(input: string | Buffer): string {
-  return Buffer.from(input)
-    .toString("base64")
-    .replace(/=/g, "")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_");
-}
-
-function b64urlDecode(input: string): string {
-  const pad = "=".repeat((4 - (input.length % 4)) % 4);
-  return Buffer.from(input.replace(/-/g, "+").replace(/_/g, "/") + pad, "base64").toString("utf8");
-}
-
-export function sha256Hex(value: string): string {
-  return crypto.createHash("sha256").update(value).digest("hex");
-}
-
-export function hashOtp(otp: string, salt: string): string {
-  return sha256Hex(`${otp}||${salt}`);
-}
-
-export function generateOtpCode(): string {
-  return String(crypto.randomInt(100000, 999999));
-}
-
-export function generateSalt(): string {
-  return crypto.randomBytes(16).toString("hex");
-}
 
 export function signJwt(payload: {
   userId: string;
@@ -91,15 +83,27 @@ export function verifyJwt(token: string): JwtClaims | null {
   const expected = b64urlEncode(
     crypto.createHmac("sha256", getJwtSecret()).update(`${header}.${body}`).digest()
   );
-  const sigBuf = Buffer.from(sig);
-  const expBuf = Buffer.from(expected);
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+  if (!safeEqual(sig, expected)) {
     return null;
   }
   try {
-    const claims = JSON.parse(b64urlDecode(body)) as JwtClaims;
-    if (!claims.exp || claims.exp < Math.floor(Date.now() / 1000)) return null;
-    return claims;
+    const parsedHeader = JSON.parse(b64urlDecode(header)) as { alg?: unknown; typ?: unknown };
+    if (parsedHeader.alg !== "HS256") return null;
+
+    const claims = JSON.parse(b64urlDecode(body)) as Partial<JwtClaims>;
+    if (
+      typeof claims.sub !== "string" ||
+      !claims.sub ||
+      typeof claims.jti !== "string" ||
+      !claims.jti ||
+      typeof claims.role !== "string" ||
+      !VALID_ROLES.has(claims.role as UserRole) ||
+      typeof claims.exp !== "number" ||
+      claims.exp < Math.floor(Date.now() / 1000)
+    ) {
+      return null;
+    }
+    return claims as JwtClaims;
   } catch {
     return null;
   }

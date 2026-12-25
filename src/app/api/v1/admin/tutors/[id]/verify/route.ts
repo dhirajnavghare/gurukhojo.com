@@ -1,24 +1,40 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
-import { apiError, requireAuth, writeAuditLog } from "@/lib/server/auth";
+import {
+  apiError,
+  isDemoModeAllowed,
+  isSameOriginRequest,
+  requireAuth,
+  writeAuditLog,
+} from "@/lib/server/auth";
 import { cacheInvalidatePrefix } from "@/lib/server/cache";
+
+const VALID_DECISIONS = new Set(["APPROVE", "WAITLIST", "REJECT", "SUSPEND", "REINSTATE"]);
 
 export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  if (!isSameOriginRequest(req)) {
+    return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
+  }
   const auth = await requireAuth(req, ["MAIN_ADMIN"]);
   if ("error" in auth) return auth.error;
   const { id } = await context.params;
   const { decision, reason } = (await req.json().catch(() => ({}))) as {
-    decision?: "APPROVE" | "WAITLIST" | "REJECT" | "SUSPEND" | "REINSTATE";
+    decision?: string;
     reason?: string;
   };
-  if (!decision) return apiError("VALIDATION_ERROR", "decision required.", 400);
+  if (!decision || !VALID_DECISIONS.has(decision)) {
+    return apiError("VALIDATION_ERROR", "Invalid decision value.", 400);
+  }
 
   const pool = getMysqlPool();
-  if (!pool) return NextResponse.json({ tutor_id: id, decision });
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ tutor_id: id, decision });
+  }
 
   const conn = await pool.getConnection();
   try {

@@ -8,6 +8,16 @@ import {
   cacheStats,
 } from "../src/lib/server/cache.ts";
 import { checkRateLimit } from "../src/lib/server/rate-limit.ts";
+import {
+  safeEqual,
+  sanitizeRedirectPath,
+  hashOtp,
+  generateOtpCode,
+  b64urlEncode,
+  b64urlDecode,
+  sha256Hex,
+  VALID_ROLES,
+} from "../src/lib/server/auth-crypto.ts";
 
 test("src/lib/types.ts: GSTIN_REGEX and computeCompositeScore", () => {
   assert.equal(GSTIN_REGEX.test("27AABCU9603R1ZM"), true);
@@ -47,4 +57,28 @@ test("src/lib/server/rate-limit.ts: allows within limit, blocks overflow, resets
 
   await new Promise((r) => setTimeout(r, 120));
   assert.equal(checkRateLimit(key, 2, 100).allowed, true);
+});
+
+test("src/lib/server/auth-crypto.ts: safeEqual, sanitizeRedirectPath, hashOtp, generateOtpCode, b64url, roles", () => {
+  assert.equal(safeEqual("abc123", "abc123"), true);
+  assert.equal(safeEqual("abc123", "abc124"), false);
+  assert.equal(safeEqual("short", "muchlonger"), false);
+
+  assert.equal(sanitizeRedirectPath("/admin/leads"), "/admin/leads");
+  assert.equal(sanitizeRedirectPath("//evil.com"), "/");
+  assert.equal(sanitizeRedirectPath("https://evil.com"), "/");
+  assert.equal(sanitizeRedirectPath("/\\evil.com"), "/");
+  assert.equal(sanitizeRedirectPath(null), "/");
+
+  const otp = generateOtpCode();
+  assert.match(otp, /^\d{6}$/);
+  assert.equal(hashOtp(otp, "salt1"), hashOtp(otp, "salt1"));
+  assert.notEqual(hashOtp(otp, "salt1"), hashOtp(otp, "salt2"));
+
+  const encoded = b64urlEncode('{"alg":"HS256","role":"STUDENT+1"}');
+  assert.equal(encoded.includes("="), false);
+  assert.equal(b64urlDecode(encoded), '{"alg":"HS256","role":"STUDENT+1"}');
+  assert.equal(sha256Hex("abc").length, 64);
+  assert.equal(VALID_ROLES.has("MAIN_ADMIN"), true);
+  assert.equal(VALID_ROLES.has("SUPER_ROOT" as never), false);
 });

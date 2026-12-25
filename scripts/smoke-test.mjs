@@ -163,6 +163,7 @@ async function main() {
     "/api/v1/tutor/documents",
     "/api/v1/students/profile",
     "/api/v1/notifications",
+    "/api/v1/leads/some-lead-id",
   ];
   for (const endpoint of protectedGets) {
     await check(`GET ${endpoint} rejects unauthenticated -> 401`, async () => {
@@ -179,9 +180,15 @@ async function main() {
   // 7. CSRF cross-origin rejection checks
   for (const [method, endpoint] of [
     ["POST", "/api/v1/auth/logout"],
+    ["POST", "/api/v1/auth/otp/request"],
+    ["POST", "/api/v1/auth/otp/verify"],
     ["POST", "/api/v1/leads"],
+    ["DELETE", "/api/v1/leads/some-lead-id"],
+    ["PATCH", "/api/v1/leads/some-lead-id/status"],
     ["PUT", "/api/v1/admin/settings"],
     ["POST", "/api/v1/admin/blacklist"],
+    ["POST", "/api/v1/complaints"],
+    ["POST", "/api/v1/privacy/grievances"],
   ]) {
     await check(`${method} ${endpoint} rejects cross-origin -> 403`, async () => {
       const res = await fetch(`${BASE}${endpoint}`, {
@@ -192,6 +199,34 @@ async function main() {
       assert.equal(res.status, 403, `Expected 403, got ${res.status}`);
     });
   }
+
+  await check("GET /admin rejects alg=none forged JWT -> /auth", async () => {
+    const b64 = (s) => Buffer.from(s).toString("base64").replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+    const h = b64(JSON.stringify({ alg: "none", typ: "JWT" }));
+    const p = b64(JSON.stringify({ sub: "admin-1", role: "MAIN_ADMIN", mobile_hash: "x", jti: "sess-1", iat: Math.floor(Date.now()/1000), exp: Math.floor(Date.now()/1000) + 3600 }));
+    const res = await fetch(`${BASE}/admin`, {
+      redirect: "manual",
+      headers: { Cookie: `gk_jwt=${h}.${p}.` },
+    });
+    assert.ok(res.status === 307 || res.status === 302, `Expected redirect, got ${res.status}`);
+    assert.ok((res.headers.get("location") || "").startsWith("/auth"), `Expected /auth redirect, got ${res.headers.get("location")}`);
+  });
+
+  await check("GET /admin blocks valid STUDENT JWT cookie -> /?error=forbidden", async () => {
+    const crypto = await import("node:crypto");
+    const secret = process.env.SMOKE_JWT_SECRET;
+    if (!secret) throw new Error("SMOKE_JWT_SECRET not set — skipping would hide RBAC regressions");
+    const b64 = (s) => Buffer.from(s).toString("base64").replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+    const h = b64(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+    const p = b64(JSON.stringify({ sub: "stu-1", role: "STUDENT", mobile_hash: "x", jti: "sess-1", iat: Math.floor(Date.now()/1000), exp: Math.floor(Date.now()/1000) + 3600 }));
+    const sig = b64(crypto.createHmac("sha256", secret).update(`${h}.${p}`).digest());
+    const res = await fetch(`${BASE}/admin`, {
+      redirect: "manual",
+      headers: { Cookie: `gk_jwt=${h}.${p}.${sig}` },
+    });
+    assert.ok(res.status === 307 || res.status === 302, `Expected redirect, got ${res.status}`);
+    assert.ok((res.headers.get("location") || "").includes("error=forbidden"), `Expected error=forbidden redirect, got ${res.headers.get("location")}`);
+  });
 
   // 8. Input validation & DPDP consent checks
   await check("POST /api/v1/auth/otp/request rejects invalid mobile -> 400", async () => {

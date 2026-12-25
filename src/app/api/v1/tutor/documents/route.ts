@@ -1,14 +1,38 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
-import { apiError, requireAuth } from "@/lib/server/auth";
+import {
+  apiError,
+  isDemoModeAllowed,
+  isSameOriginRequest,
+  requireAuth,
+} from "@/lib/server/auth";
 import { buildPrivateDocKey, scanBufferWithClamAV } from "@/lib/server/integrations";
+
+const ALLOWED_DOC_TYPES = new Set([
+  "AADHAAR",
+  "PASSPORT",
+  "VOTER_ID",
+  "DEGREE_CERTIFICATE",
+  "MARKSHEET",
+  "SUBJECT_QUALIFICATION",
+  "OTHER",
+]);
+const ID_DOC_TYPES = new Set(["AADHAAR", "PASSPORT", "VOTER_ID"]);
+const ALLOWED_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "application/pdf",
+]);
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req, ["TUTOR"]);
   if ("error" in auth) return auth.error;
   const pool = getMysqlPool();
-  if (!pool) return NextResponse.json({ documents: [] });
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ documents: [] });
+  }
 
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT td.id, td.doc_type, td.original_name, td.status, td.virus_scan_ok, td.ocr_confidence, td.created_at
@@ -21,6 +45,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  if (!isSameOriginRequest(req)) {
+    return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
+  }
   const auth = await requireAuth(req, ["TUTOR"]);
   if ("error" in auth) return auth.error;
 
@@ -30,11 +57,27 @@ export async function POST(req: NextRequest) {
     mime_type?: string;
     file_size_bytes?: number;
   };
-  if (!doc_type || !original_name) {
-    return apiError("VALIDATION_ERROR", "doc_type and original_name required.", 400);
+  if (!doc_type || !ALLOWED_DOC_TYPES.has(doc_type)) {
+    return apiError("VALIDATION_ERROR", "Invalid doc_type.", 400);
   }
+  if (!original_name || typeof original_name !== "string") {
+    return apiError("VALIDATION_ERROR", "original_name is required.", 400);
+  }
+  if (mime_type && !ALLOWED_MIME_TYPES.has(mime_type)) {
+    return apiError("VALIDATION_ERROR", "Only JPEG, PNG, and PDF files are allowed.", 400);
+  }
+  const maxBytes = ID_DOC_TYPES.has(doc_type) ? 5 * 1024 * 1024 : 10 * 1024 * 1024;
+  if (file_size_bytes !== undefined && (file_size_bytes <= 0 || file_size_bytes > maxBytes)) {
+    return apiError(
+      "VALIDATION_ERROR",
+      `File size exceeds allowed limit (${maxBytes / (1024 * 1024)} MB).`,
+      400
+    );
+  }
+
   const pool = getMysqlPool();
   if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
     return NextResponse.json({
       document_id: uuidv7(),
       s3_key: buildPrivateDocKey("demo", original_name),

@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { apiError, requireAuth } from "@/lib/server/auth";
+import { apiError, isSameOriginRequest, requireAuth } from "@/lib/server/auth";
 import { rejectLeadAndRotate } from "@/lib/server/lead-engine";
 
 export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  if (!isSameOriginRequest(req)) return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
   const auth = await requireAuth(req, ["TUTOR"]);
   if ("error" in auth) return auth.error;
   const { id } = await context.params;
