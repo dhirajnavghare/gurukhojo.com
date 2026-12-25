@@ -195,8 +195,13 @@ export default function AuthPage() {
           : null;
       router.push(safeNext ?? ROLE_META[mappedRole]?.homePath ?? "/");
     } catch (err) {
-      setAttemptsLeft((a) => Math.max(0, a - 1));
-      setError(err instanceof Error ? err.message : "Invalid verification code.");
+      const msg = err instanceof Error ? err.message : "Invalid verification code.";
+      if (/incorrect/i.test(msg)) {
+        setAttemptsLeft((a) => Math.max(0, a - 1));
+      } else if (/maximum verification attempts/i.test(msg)) {
+        setAttemptsLeft(0);
+      }
+      setError(msg);
     } finally {
       setLoading(false);
     }

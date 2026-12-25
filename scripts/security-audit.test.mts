@@ -115,3 +115,24 @@ test("Static OWASP regressions: role check, Sec-Fetch-Site CSRF, honest notifica
   );
   assert.match(agencySetupSrc, /safeEqual\(/);
 });
+
+test("Timezone regression: MySQL pools parse UTC and expiry checks run strictly inside SQL", () => {
+  const root = process.cwd();
+  const dbSrc = fs.readFileSync(path.join(root, "src/lib/db.ts"), "utf8");
+  assert.match(dbSrc, /timezone:\s*"Z"/);
+  assert.equal(dbSrc.includes('"+05:30"'), false);
+
+  for (const rel of [
+    "src/app/api/v1/auth/otp/verify/route.ts",
+    "src/app/api/v1/auth/password/reset/route.ts",
+    "src/app/api/v1/agency/setup/complete/route.ts",
+  ]) {
+    const src = fs.readFileSync(path.join(root, rel), "utf8");
+    assert.match(src, /<= NOW\(3\)/, `${rel} must evaluate expiry inside MySQL`);
+    assert.equal(
+      /new Date\([^)]*expires_at\)\.getTime\(\) < Date\.now\(\)/.test(src),
+      false,
+      `${rel} must not compare DB DATETIME against JS Date.now()`
+    );
+  }
+});

@@ -147,7 +147,8 @@ export async function POST(req: NextRequest) {
     await conn.beginTransaction();
 
     const [otpRows] = await conn.query<RowDataPacket[]>(
-      `SELECT id, otp_hash, salt, attempt_count, expires_at
+      `SELECT id, otp_hash, salt, attempt_count, expires_at,
+              IF(expires_at <= NOW(3), 1, 0) AS is_expired
        FROM otp_verifications
        WHERE channel = ? AND COALESCE(destination, mobile) = ? AND purpose = ? AND verified = 0
        ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
@@ -158,7 +159,7 @@ export async function POST(req: NextRequest) {
       return apiError("OTP_NOT_FOUND", "No pending verification code found.", 400);
     }
     const rec = otpRows[0];
-    if (new Date(rec.expires_at).getTime() < Date.now()) {
+    if (Number(rec.is_expired) === 1) {
       await conn.rollback();
       return apiError("OTP_EXPIRED", "Verification code has expired.", 400);
     }
@@ -176,7 +177,8 @@ export async function POST(req: NextRequest) {
     let parentalMobileHash: string | null = null;
     if (isMinor && purpose === "LEAD_SUBMIT") {
       const [gRows] = await conn.query<RowDataPacket[]>(
-        `SELECT id, otp_hash, salt, attempt_count, expires_at
+        `SELECT id, otp_hash, salt, attempt_count, expires_at,
+                IF(expires_at <= NOW(3), 1, 0) AS is_expired
          FROM otp_verifications
          WHERE channel = ? AND COALESCE(destination, mobile) = ? AND purpose = 'PARENTAL_CONSENT' AND verified = 0
          ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
@@ -187,7 +189,7 @@ export async function POST(req: NextRequest) {
         return apiError("PARENTAL_CONSENT_REQUIRED", "No pending guardian verification code found.", 400);
       }
       const gRec = gRows[0];
-      if (new Date(gRec.expires_at).getTime() < Date.now()) {
+      if (Number(gRec.is_expired) === 1) {
         await conn.rollback();
         return apiError("OTP_EXPIRED", "Guardian verification code has expired.", 400);
       }

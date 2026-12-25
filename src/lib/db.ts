@@ -16,7 +16,9 @@ export function isMysqlConfigured(): boolean {
 
 /**
  * Shared MySQL connection pool for Next.js API Route Handlers (Hostinger MySQL).
- * Sets session time_zone = '+05:30' (IST) so daily lead caps align with Blueprint v30.
+ * Parses DATETIME values as UTC (`timezone: "Z"`) to match Hostinger / MySQL 8
+ * UTC clocks without the 5h30m mysql2 client-side skew; IST day boundaries use
+ * `DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 330 MINUTE))` explicitly in SQL.
  */
 export function getMysqlPool(): mysql.Pool | null {
   if (!isMysqlConfigured()) return null;
@@ -35,7 +37,7 @@ export function getMysqlPool(): mysql.Pool | null {
       waitForConnections: true,
       connectionLimit: Number(process.env.MYSQL_POOL_LIMIT || 5),
       queueLimit: 0,
-      timezone: "+05:30",
+      timezone: "Z",
       charset: "utf8mb4",
       ...(sslEnabled ? { ssl: { rejectUnauthorized: true } } : {}),
       ...(allowPublicKeyRetrieval ? { allowPublicKeyRetrieval: true } : {}),

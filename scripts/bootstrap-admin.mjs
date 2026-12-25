@@ -108,7 +108,7 @@ async function main() {
     password: process.env.MYSQL_PASSWORD || "",
     database,
     charset: "utf8mb4",
-    timezone: "+05:30",
+    timezone: "Z",
     ...(sslEnabled ? { ssl: { rejectUnauthorized: true } } : {}),
     ...(allowPublicKeyRetrieval ? { allowPublicKeyRetrieval: true } : {}),
   });

@@ -58,7 +58,8 @@ export async function POST(req: NextRequest) {
   try {
     await conn.beginTransaction();
     const [rows] = await conn.query<RowDataPacket[]>(
-      `SELECT id, user_id, token_hash, expires_at, used_at
+      `SELECT id, user_id, token_hash, expires_at, used_at,
+              IF(expires_at <= NOW(3), 1, 0) AS is_expired
        FROM password_reset_tokens
        WHERE token_hash = ?
        LIMIT 1 FOR UPDATE`,
@@ -68,7 +69,7 @@ export async function POST(req: NextRequest) {
       rows.length === 0 ||
       !safeEqual(String(rows[0].token_hash), tokenHash) ||
       rows[0].used_at !== null ||
-      new Date(rows[0].expires_at).getTime() < Date.now()
+      Number(rows[0].is_expired) === 1
     ) {
       await conn.rollback();
       return apiError("INVALID_TOKEN", "Reset link is invalid, used, or expired.", 400);
