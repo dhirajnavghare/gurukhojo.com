@@ -17,12 +17,12 @@ test.describe("PUBLIC — Read-Only UI, Flows, Validation & Responsive Layouts",
 
     // Toggle "How GuruKhojo Works" tab -> verify Tutor journey content updates
     await page.getByRole("button", { name: "For Tutors", exact: true }).click();
-    await expect(page.getByText(/Register with Mobile OTP/i)).toBeVisible();
+    await expect(page.getByText(/Register with One-Time Code/i)).toBeVisible();
     await page.getByRole("button", { name: /For Students & Parents/i }).click();
     await expect(page.getByText(/Browse Anonymously/i)).toBeVisible();
 
     // Toggle FAQ accordion -> verify answer expands/collapses
-    const faqBtn = page.getByRole("button", { name: /When is my mobile number shared/i });
+    const faqBtn = page.getByRole("button", { name: /When is my contact information shared/i });
     await faqBtn.click();
     await expect(faqBtn).toHaveAttribute("aria-expanded", "true");
     await expect(page.getByText(/revealed only after that tutor formally accepts/i)).toBeVisible();

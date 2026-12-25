@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import { RoleProvider } from "@/lib/role-context";
@@ -14,6 +14,12 @@ const inter = Inter({
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://gurukhojo.com";
 const allowIndexing = isProductionEnv();
 
+export const viewport: Viewport = {
+  themeColor: "#b84400",
+  width: "device-width",
+  initialScale: 1,
+};
+
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
@@ -21,7 +27,7 @@ export const metadata: Metadata = {
     template: "%s | GuruKhojo",
   },
   description:
-    "Discover local tutors across subjects, boards, and areas in India. Browse anonymously without creating an account and request tutors via mobile OTP verification.",
+    "Discover platform-reviewed local tutors across subjects, boards, and areas in Nagpur and Amravati, India. Browse anonymously without an account and verify requests via one-time code.",
   openGraph: {
     type: "website",
     locale: "en_IN",
@@ -29,6 +35,14 @@ export const metadata: Metadata = {
     title: "GuruKhojo — Local Tutor Discovery Platform",
     description:
       "Browse local tutors by subject, board, class, and area. No account needed to search.",
+    images: [{ url: "/logo.png", width: 512, height: 360, alt: "GuruKhojo" }],
+  },
+  twitter: {
+    card: "summary",
+    title: "GuruKhojo — Local Tutor Discovery Platform",
+    description:
+      "Discover local tutors across subjects, boards, and areas in India. Browse with zero login required.",
+    images: ["/logo.png"],
   },
   robots: {
     index: allowIndexing,
@@ -42,7 +56,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={inter.variable}>
+    <html lang="en-IN" className={inter.variable}>
       <body className="font-sans antialiased">
         <RoleProvider>
           <AppShell>{children}</AppShell>

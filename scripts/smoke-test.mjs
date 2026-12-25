@@ -215,6 +215,10 @@ async function main() {
     ["POST", "/api/v1/auth/logout"],
     ["POST", "/api/v1/auth/otp/request"],
     ["POST", "/api/v1/auth/otp/verify"],
+    ["POST", "/api/v1/auth/password/login"],
+    ["POST", "/api/v1/auth/password/set"],
+    ["POST", "/api/v1/auth/password/forgot"],
+    ["POST", "/api/v1/auth/password/reset"],
     ["POST", "/api/v1/leads"],
     ["DELETE", "/api/v1/leads/some-lead-id"],
     ["PATCH", "/api/v1/leads/some-lead-id/status"],
@@ -246,6 +250,15 @@ async function main() {
       assert.equal(res.status, 403, `Expected 403, got ${res.status}`);
     });
   }
+
+  await check("POST /api/v1/auth/password/login rejects Sec-Fetch-Site: cross-site -> 403", async () => {
+    const res = await fetch(`${BASE}/api/v1/auth/password/login`, {
+      method: "POST",
+      headers: { "Sec-Fetch-Site": "cross-site", "Content-Type": "application/json" },
+      body: "{}",
+    });
+    assert.equal(res.status, 403);
+  });
 
   await check("GET /admin rejects alg=none forged JWT -> /auth", async () => {
     const b64 = (s) => Buffer.from(s).toString("base64").replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");

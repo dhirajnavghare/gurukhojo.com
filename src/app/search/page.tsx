@@ -40,6 +40,7 @@ export default function SearchPage() {
   const [availableOnly, setAvailableOnly] = useState(false);
   const [results, setResults] = useState<TutorCard[]>([]);
   const [source, setSource] = useState<"api" | "demo">("demo");
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [reqModalOpen, setReqModalOpen] = useState(false);
   const [reqTutorName, setReqTutorName] = useState<string | undefined>(undefined);
@@ -110,6 +111,7 @@ export default function SearchPage() {
 
   useEffect(() => {
     setLoading(true);
+    setSearchError(null);
     searchTutors({
       subject_id: subjectId || undefined,
       level_id: levelId || undefined,
@@ -122,6 +124,7 @@ export default function SearchPage() {
       })
       .catch(() => {
         setResults([]);
+        setSearchError("Unable to load tutors right now. Please try again in a moment.");
       })
       .finally(() => setLoading(false));
   }, [subjectId, levelId, areaId, mode]);
@@ -134,6 +137,7 @@ export default function SearchPage() {
         if (!q) return true;
         return (
           t.full_name.toLowerCase().includes(q) ||
+          t.stream.toLowerCase().includes(q) ||
           t.bio.toLowerCase().includes(q) ||
           t.service_areas.some((a) => a.toLowerCase().includes(q)) ||
           t.subjects.some((s) => s.subject_name.toLowerCase().includes(q))
@@ -178,6 +182,11 @@ export default function SearchPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {searchError && (
+            <div role="alert" className="w-full sm:w-auto rounded-lg bg-[var(--amber-light)] border border-[var(--amber)]/30 px-3 py-1.5 text-xs text-[var(--dark3)] font-medium">
+              {searchError}
+            </div>
+          )}
           {source === "demo" && (
             <StatusBadge variant="amber">Preview Data</StatusBadge>
           )}

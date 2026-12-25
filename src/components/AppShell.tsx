@@ -238,6 +238,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <div className="relative hidden sm:block">
                   <button
                     type="button"
+                    aria-expanded={roleOpen}
                     onClick={() => setRoleOpen((v) => !v)}
                     className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] text-xs font-semibold text-[var(--dark3)] cursor-pointer"
                   >
@@ -284,6 +285,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
               <button
                 type="button"
+                aria-expanded={mobileMenuOpen}
                 onClick={() => setMobileMenuOpen((v) => !v)}
                 className="md:hidden p-2 rounded-lg hover:bg-[var(--surface2)] text-[var(--dark3)]"
                 aria-label="Toggle menu"
@@ -396,6 +398,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <header className="fixed top-0 inset-x-0 h-[60px] bg-[var(--white)] border-b border-[var(--border)] z-40 flex items-center px-2.5 sm:px-4 gap-1.5 sm:gap-3 shadow-xs no-print">
         <button
           type="button"
+          aria-expanded={sidebarOpen}
           onClick={() => setSidebarOpen((v) => !v)}
           className="lg:hidden p-2 rounded-lg hover:bg-[var(--surface2)] text-[var(--dark3)]"
           aria-label="Toggle navigation"
@@ -436,6 +439,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="relative">
             <button
               type="button"
+              aria-expanded={roleOpen}
               onClick={() => {
                 setRoleOpen((v) => !v);
                 setNotifOpen(false);
@@ -477,6 +481,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         ) : (
           <Link
             href="/auth"
+            title={role === "PUBLIC" ? "Sign In" : "Account & Session"}
             className="px-3 py-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] hover:border-[var(--brand)] text-xs font-semibold text-[var(--dark3)] transition-colors"
           >
             {role === "PUBLIC" ? "Sign In" : meta.label}
@@ -496,6 +501,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="relative">
             <button
               type="button"
+              aria-expanded={notifOpen}
               onClick={() => {
                 setNotifOpen((v) => !v);
                 setRoleOpen(false);
@@ -568,7 +574,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         }`}
       >
-        <nav className="p-3 space-y-0.5">
+        <nav aria-label="Workspace navigation" className="p-3 space-y-0.5">
           {navItems.map((item, idx) => {
             if (!item.href) {
               return (

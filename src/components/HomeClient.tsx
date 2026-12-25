@@ -64,20 +64,20 @@ const STUDENT_STEPS = [
     icon: Search,
   },
   {
-    step: "2. Post Request via OTP",
-    body: "Verify your mobile number only when you are ready to send a request. Students under 18 include parent/guardian OTP consent.",
+    step: "2. Post Request via One-Time Code",
+    body: "Verify your email or mobile number (based on active platform channels) only when you are ready to send a request. Students under 18 include parent/guardian verification consent.",
     icon: Send,
   },
   {
     step: "3. Connect After Acceptance",
-    body: "Your mobile number stays hidden until a tutor accepts your request within their 30-minute response window — preventing spam calls.",
+    body: "Your contact details stay hidden until a tutor accepts your request within the response window — preventing spam calls.",
     icon: ShieldCheck,
   },
 ];
 
 const TUTOR_STEPS = [
   {
-    step: "1. Register with Mobile OTP",
+    step: "1. Register with One-Time Code",
     body: "Create your tutor profile with subjects, boards, preferred Nagpur or Amravati localities, and home/online teaching mode.",
     icon: UserCheck,
   },
@@ -88,7 +88,7 @@ const TUTOR_STEPS = [
   },
   {
     step: "3. Receive Matched Enquiries",
-    body: "Respond to local student enquiries within 30 minutes. Set busy hours anytime and agree tuition fees directly with families.",
+    body: "Respond to local student enquiries within the active response window. Set busy hours anytime and agree tuition fees directly with families.",
     icon: Users,
   },
 ];
@@ -99,12 +99,12 @@ const FAQS = [
     a: "It means our team reviewed the tutor's submitted qualification documents and onboarding details before listing them. It is a platform review — not a government accreditation or police background check.",
   },
   {
-    q: "When is my mobile number shared with a tutor?",
-    a: "Your mobile number is never shown in public search. When you submit a requirement, the matched tutor sees only the subject, class, area, timing, and budget. Your phone number is revealed only after that tutor formally accepts the request.",
+    q: "When is my contact information shared with a tutor?",
+    a: "Your phone number and email address are never shown in public search. When you submit a requirement, the matched tutor sees only the subject, class, area, timing, and budget. Your contact details are revealed only after that tutor formally accepts the request.",
   },
   {
     q: "Do I need an account to search for tutors?",
-    a: "No. Browsing, filtering, and shortlisting up to 3 tutors work without signing in. Mobile OTP verification is asked only when you submit a tuition requirement (valid for a 24-hour session so you do not have to re-verify repeatedly).",
+    a: "No. Browsing, filtering, and shortlisting up to 3 tutors work without signing in. One-time verification (via email or mobile OTP, depending on active channels) is asked only when you submit a tuition requirement.",
   },
   {
     q: "How are tuition fees handled?",
@@ -112,11 +112,11 @@ const FAQS = [
   },
   {
     q: "How does consent work for students under 18?",
-    a: "If a student declares an age under 18, a separate parent or guardian mobile number must verify consent via one-time code before the requirement can be submitted.",
+    a: "If a student declares an age under 18, a separate parent or guardian email address or mobile number must verify consent via one-time code before the requirement can be submitted.",
   },
   {
-    q: "What happens if a tutor does not respond within 30 minutes?",
-    a: "Each matched tutor gets an exclusive 30-minute window to accept or decline. If they do not respond in time, the request automatically rotates to the next eligible tutor in your locality.",
+    q: "What happens if a tutor does not respond in time?",
+    a: "Each matched tutor receives an exclusive response window (configured on the platform, typically 30 minutes) to accept or decline. If they do not respond in time, the request automatically rotates to the next eligible tutor in your locality.",
   },
 ];
 
@@ -191,7 +191,6 @@ export function HomeClient() {
     if (subjectQuery.trim()) qs.set("q", subjectQuery.trim());
     if (selectedLevelId) qs.set("level_id", selectedLevelId);
     if (selectedAreaId) qs.set("area_id", selectedAreaId);
-    else if (selectedCity) qs.set("q", [subjectQuery.trim(), selectedCity].filter(Boolean).join(" "));
     const target = qs.toString();
     router.push(target ? `/search?${target}` : "/search");
   };
@@ -545,7 +544,7 @@ export function HomeClient() {
               <div className="rounded-xl bg-[var(--white)] border border-[var(--border)] p-4">
                 <div className="text-sm font-bold text-[var(--dark)]">Qualified Local Leads</div>
                 <p className="text-xs text-[var(--mid)] mt-1">
-                  Receive OTP-verified student requests matching your localities with a 30-minute response window.
+                  Receive verified student requests matching your localities with a dedicated response window.
                 </p>
               </div>
             </div>
@@ -623,7 +622,7 @@ export function HomeClient() {
               Frequently Asked Questions
             </h2>
             <p className="text-sm text-[var(--mid)] leading-relaxed">
-              Straight answers on privacy, tutor verification, mobile verification, and tuition fees.
+              Straight answers on privacy, tutor verification, one-time code sign-in, and tuition fees.
             </p>
           </div>
 
