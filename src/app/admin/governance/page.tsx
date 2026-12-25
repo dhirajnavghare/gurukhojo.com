@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Check, X } from "lucide-react";
+import { Check, Plus, X } from "lucide-react";
 import { fetchSearchData } from "@/lib/api";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useRole } from "@/lib/role-context";
@@ -16,6 +16,17 @@ interface CityRow {
   is_active: number | boolean;
   area_count?: number;
   active_tutors?: number;
+}
+
+interface AreaRow {
+  id: string;
+  city_id: string;
+  city_name: string;
+  name: string;
+  pincode: string;
+  latitude: number | string;
+  longitude: number | string;
+  is_active: number | boolean;
 }
 
 interface CapRow {
@@ -56,9 +67,26 @@ export default function AdminGovernancePage() {
   const [tab, setTab] = useState<Tab>("SUBJECTS");
   const [categories, setCategories] = useState<SubjectHierarchyFull[]>([]);
   const [cities, setCities] = useState<CityRow[]>([]);
+  const [areas, setAreas] = useState<AreaRow[]>([]);
   const [caps, setCaps] = useState<CapRow[]>([]);
   const [updates, setUpdates] = useState<ProfileUpdateRow[]>([]);
   const [subjReqs, setSubjReqs] = useState<SubjectRequestRow[]>([]);
+  const [tier, setTier] = useState<"category" | "board" | "level" | "subject">("category");
+  const [tierName, setTierName] = useState("");
+  const [tierParentId, setTierParentId] = useState("");
+  const [tierSortOrder, setTierSortOrder] = useState(0);
+  const [newCityName, setNewCityName] = useState("");
+  const [newCityState, setNewCityState] = useState("Maharashtra");
+  const [newCityActive, setNewCityActive] = useState(false);
+  const [areaCityId, setAreaCityId] = useState("");
+  const [areaName, setAreaName] = useState("");
+  const [areaPincode, setAreaPincode] = useState("");
+  const [areaLat, setAreaLat] = useState("");
+  const [areaLng, setAreaLng] = useState("");
+  const [capSubjectId, setCapSubjectId] = useState("");
+  const [capLevelId, setCapLevelId] = useState("");
+  const [capPincode, setCapPincode] = useState("");
+  const [capMaxTutors, setCapMaxTutors] = useState(10);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -66,20 +94,28 @@ export default function AdminGovernancePage() {
     setLoading(true);
     setError(null);
     try {
-      const [{ data }, govRes, updRes] = await Promise.all([
+      const [{ data }, govRes, areaRes, updRes] = await Promise.all([
         fetchSearchData(),
         fetch("/api/v1/admin/governance", { credentials: "same-origin" }),
+        fetch("/api/v1/admin/areas", { credentials: "same-origin" }),
         fetch("/api/v1/admin/update-requests", { credentials: "same-origin" }),
       ]);
       setCategories(data.categories);
 
       if (govRes.ok) {
         const g = await govRes.json();
-        setCities(Array.isArray(g.cities) ? g.cities : []);
+        const cityList = Array.isArray(g.cities) ? g.cities : [];
+        setCities(cityList);
+        setAreaCityId((prev) => prev || cityList[0]?.id || "");
         setCaps(Array.isArray(g.caps) ? g.caps : []);
       } else {
         const body = await govRes.json().catch(() => null);
         setError(body?.message || "Unable to load governance records.");
+      }
+
+      if (areaRes.ok) {
+        const a = await areaRes.json();
+        setAreas(Array.isArray(a.areas) ? a.areas : []);
       }
 
       if (updRes.ok) {
@@ -119,6 +155,27 @@ export default function AdminGovernancePage() {
       showToast(`${c.name} ${nextActive ? "activated" : "disabled"}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Network error.");
+    }
+  };
+
+  const removeCap = async (cap: CapRow) => {
+    setError(null);
+    try {
+      const res = await fetch("/api/v1/admin/governance", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ resource: "remove_density_cap", id: cap.id }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        setError(body?.message || "Failed to remove density cap.");
+        return;
+      }
+      setCaps((prev) => prev.filter((x) => x.id !== cap.id));
+      showToast(`Removed density cap for ${cap.subject_name} (${cap.pincode}).`);
+    } catch {
+      setError("Network error removing density cap.");
     }
   };
 
@@ -182,9 +239,169 @@ export default function AdminGovernancePage() {
     }
   };
 
+  const allBoards = categories.flatMap((c) => c.boards.map((b) => ({ id: b.id, label: `${c.name} → ${b.name}` })));
+  const allLevels = categories.flatMap((c) =>
+    c.boards.flatMap((b) => b.levels.map((l) => ({ id: l.id, label: `${b.name} → ${l.name}` })))
+  );
+  const allSubjects = categories.flatMap((c) =>
+    c.boards.flatMap((b) =>
+      b.levels.flatMap((l) =>
+        l.subjects.map((s) => ({ id: s.id, levelId: l.id, label: `${s.name} (${b.name} · ${l.name})` }))
+      )
+    )
+  );
+
+  const createHierarchyItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      const res = await fetch("/api/v1/admin/subjects", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tier,
+          name: tierName.trim(),
+          parent_id: tier === "category" ? undefined : tierParentId,
+          sort_order: tier === "level" ? Number(tierSortOrder) || 0 : undefined,
+        }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(body?.message || "Failed to add hierarchy item.");
+        return;
+      }
+      setTierName("");
+      showToast(`Added ${tier}: ${body?.name || tierName.trim()}.`);
+      await loadAll();
+    } catch {
+      setError("Network error adding subject item.");
+    }
+  };
+
+  const createCity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      const res = await fetch("/api/v1/admin/governance", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          resource: "city",
+          name: newCityName.trim(),
+          state: newCityState.trim() || undefined,
+          is_active: newCityActive,
+        }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(body?.message || "Failed to create city.");
+        return;
+      }
+      setNewCityName("");
+      setNewCityActive(false);
+      showToast("City added.");
+      await loadAll();
+    } catch {
+      setError("Network error adding city.");
+    }
+  };
+
+  const createArea = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    const lat = Number(areaLat);
+    const lng = Number(areaLng);
+    if (!areaCityId || !areaName.trim() || !/^\d{6}$/.test(areaPincode) || Number.isNaN(lat) || Number.isNaN(lng)) {
+      setError("Select a city and enter area name, 6-digit pincode, and numeric latitude/longitude.");
+      return;
+    }
+    try {
+      const res = await fetch("/api/v1/admin/areas", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "create",
+          city_id: areaCityId,
+          name: areaName.trim(),
+          pincode: areaPincode,
+          latitude: lat,
+          longitude: lng,
+          is_active: true,
+        }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(body?.message || "Failed to create area.");
+        return;
+      }
+      setAreaName("");
+      setAreaPincode("");
+      setAreaLat("");
+      setAreaLng("");
+      showToast("Area added (coordinates stay hidden from public APIs).");
+      await loadAll();
+    } catch {
+      setError("Network error adding area.");
+    }
+  };
+
+  const toggleArea = async (area: AreaRow) => {
+    const nextActive = !Boolean(area.is_active);
+    setError(null);
+    try {
+      const res = await fetch("/api/v1/admin/areas", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "toggle", id: area.id, is_active: nextActive }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        setError(body?.message || "Failed to toggle area.");
+        return;
+      }
+      setAreas((prev) => prev.map((a) => (a.id === area.id ? { ...a, is_active: nextActive } : a)));
+      showToast(`${area.name} ${nextActive ? "enabled" : "disabled"}.`);
+    } catch {
+      setError("Network error toggling area.");
+    }
+  };
+
+  const saveDensityCap = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      const res = await fetch("/api/v1/admin/governance", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          resource: "density_cap",
+          subject_id: capSubjectId,
+          level_id: capLevelId,
+          pincode: capPincode,
+          max_tutors: Number(capMaxTutors),
+        }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(body?.message || "Failed to save density cap.");
+        return;
+      }
+      setCapPincode("");
+      showToast("Density cap saved.");
+      await loadAll();
+    } catch {
+      setError("Network error saving density cap.");
+    }
+  };
+
   const tabs: Array<{ key: Tab; label: string }> = [
     { key: "SUBJECTS", label: "4-Tier Subjects" },
-    { key: "LOCATIONS", label: `Cities (${cities.length})` },
+    { key: "LOCATIONS", label: `Cities & Areas (${cities.length}/${areas.length})` },
     { key: "DENSITY", label: `Density Caps (${caps.length})` },
     { key: "UPDATES", label: `Update Requests (${updates.length})` },
     { key: "SUBJECT_REQS", label: `Subject Requests (${subjReqs.length})` },
@@ -231,7 +448,53 @@ export default function AdminGovernancePage() {
       ) : (
         <>
           {tab === "SUBJECTS" && (
-            <div className="space-y-3">
+            <div className="space-y-4">
+              <form onSubmit={createHierarchyItem} className="gk-card p-4 grid sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+                <div>
+                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Tier</label>
+                  <select
+                    className="gk-input text-xs"
+                    value={tier}
+                    onChange={(e) => {
+                      const next = e.target.value as "category" | "board" | "level" | "subject";
+                      setTier(next);
+                      setTierParentId("");
+                    }}
+                  >
+                    <option value="category">1. Category</option>
+                    <option value="board">2. Board</option>
+                    <option value="level">3. Level</option>
+                    <option value="subject">4. Subject</option>
+                  </select>
+                </div>
+                {tier !== "category" && (
+                  <div className="lg:col-span-2">
+                    <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                      Parent {tier === "board" ? "Category" : tier === "level" ? "Board" : "Level"}
+                    </label>
+                    <select className="gk-input text-xs" required value={tierParentId} onChange={(e) => setTierParentId(e.target.value)}>
+                      <option value="">Select parent</option>
+                      {tier === "board" && categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                      {tier === "level" && allBoards.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
+                      {tier === "subject" && allLevels.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+                    </select>
+                  </div>
+                )}
+                <div>
+                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Name *</label>
+                  <input className="gk-input text-xs" required value={tierName} onChange={(e) => setTierName(e.target.value)} placeholder={`New ${tier} name`} />
+                </div>
+                {tier === "level" && (
+                  <div>
+                    <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Sort Order</label>
+                    <input type="number" className="gk-input text-xs" value={tierSortOrder} onChange={(e) => setTierSortOrder(Number(e.target.value))} />
+                  </div>
+                )}
+                <button type="submit" className="gk-btn-primary text-xs py-2">
+                  <Plus className="w-3.5 h-3.5" /> Add {tier}
+                </button>
+              </form>
+
               {categories.length === 0 ? (
                 <div className="gk-card p-6 text-center text-xs text-[var(--mid)]">
                   No subject categories found.
@@ -262,91 +525,232 @@ export default function AdminGovernancePage() {
           )}
 
           {tab === "LOCATIONS" && (
-            <div className="gk-card overflow-x-auto">
-              {cities.length === 0 ? (
-                <div className="p-6 text-center text-xs text-[var(--mid)]">No cities configured.</div>
-              ) : (
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-[var(--surface)] text-[var(--mid)] border-b border-[var(--border)]">
-                    <tr>
-                      <th className="py-2.5 px-4">City</th>
-                      <th className="py-2.5 px-4">State</th>
-                      <th className="py-2.5 px-4">Areas</th>
-                      <th className="py-2.5 px-4">Active Tutors</th>
-                      <th className="py-2.5 px-4">Status</th>
-                      <th className="py-2.5 px-4">Launch Toggle</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border)]">
-                    {cities.map((c) => {
-                      const active = Boolean(c.is_active);
-                      return (
-                        <tr key={c.id}>
-                          <td className="py-3 px-4 font-semibold">{c.name}</td>
-                          <td className="py-3 px-4">{c.state || "—"}</td>
-                          <td className="py-3 px-4">{c.area_count ?? "—"}</td>
-                          <td className="py-3 px-4">{c.active_tutors ?? "—"}</td>
-                          <td className="py-3 px-4">
-                            <StatusBadge variant={active ? "green" : "gray"}>
-                              {active ? "Enabled" : "Disabled"}
-                            </StatusBadge>
-                          </td>
-                          <td className="py-3 px-4">
-                            <button
-                              type="button"
-                              onClick={() => toggleCity(c)}
-                              className="gk-btn-outline text-[11px] py-1 px-2.5"
-                            >
-                              {active ? "Disable" : "Activate"}
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              )}
+            <div className="space-y-4">
+              <form onSubmit={createCity} className="gk-card p-4 grid sm:grid-cols-4 gap-3 items-end">
+                <div>
+                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">City Name *</label>
+                  <input className="gk-input text-xs" required value={newCityName} onChange={(e) => setNewCityName(e.target.value)} placeholder="Wardha" />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">State</label>
+                  <input className="gk-input text-xs" value={newCityState} onChange={(e) => setNewCityState(e.target.value)} placeholder="Maharashtra" />
+                </div>
+                <label className="inline-flex items-center gap-1.5 text-xs text-[var(--dark3)] py-2">
+                  <input type="checkbox" checked={newCityActive} onChange={(e) => setNewCityActive(e.target.checked)} />
+                  Launch active immediately
+                </label>
+                <button type="submit" className="gk-btn-primary text-xs py-2">
+                  <Plus className="w-3.5 h-3.5" /> Add City
+                </button>
+              </form>
+
+              <div className="gk-card overflow-x-auto">
+                {cities.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-[var(--mid)]">No cities configured.</div>
+                ) : (
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-[var(--surface)] text-[var(--mid)] border-b border-[var(--border)]">
+                      <tr>
+                        <th className="py-2.5 px-4">City</th>
+                        <th className="py-2.5 px-4">State</th>
+                        <th className="py-2.5 px-4">Areas</th>
+                        <th className="py-2.5 px-4">Active Tutors</th>
+                        <th className="py-2.5 px-4">Status</th>
+                        <th className="py-2.5 px-4">Launch Toggle</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)]">
+                      {cities.map((c) => {
+                        const active = Boolean(c.is_active);
+                        return (
+                          <tr key={c.id}>
+                            <td className="py-3 px-4 font-semibold">{c.name}</td>
+                            <td className="py-3 px-4">{c.state || "—"}</td>
+                            <td className="py-3 px-4">{c.area_count ?? "—"}</td>
+                            <td className="py-3 px-4">{c.active_tutors ?? "—"}</td>
+                            <td className="py-3 px-4">
+                              <StatusBadge variant={active ? "green" : "gray"}>
+                                {active ? "Enabled" : "Disabled"}
+                              </StatusBadge>
+                            </td>
+                            <td className="py-3 px-4">
+                              <button
+                                type="button"
+                                onClick={() => toggleCity(c)}
+                                className="gk-btn-outline text-[11px] py-1 px-2.5"
+                              >
+                                {active ? "Disable" : "Activate"}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+
+              <form onSubmit={createArea} className="gk-card p-4 grid sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+                <div>
+                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">City *</label>
+                  <select className="gk-input text-xs" required value={areaCityId} onChange={(e) => setAreaCityId(e.target.value)}>
+                    <option value="">Select city</option>
+                    {cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Area Name *</label>
+                  <input className="gk-input text-xs" required value={areaName} onChange={(e) => setAreaName(e.target.value)} placeholder="Pratap Nagar" />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Pincode *</label>
+                  <input className="gk-input text-xs font-mono" maxLength={6} required value={areaPincode} onChange={(e) => setAreaPincode(e.target.value.replace(/\D/g, ""))} placeholder="440022" />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Latitude *</label>
+                  <input className="gk-input text-xs font-mono" type="number" step="any" required value={areaLat} onChange={(e) => setAreaLat(e.target.value)} placeholder="21.1145" />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Longitude *</label>
+                  <input className="gk-input text-xs font-mono" type="number" step="any" required value={areaLng} onChange={(e) => setAreaLng(e.target.value)} placeholder="79.0372" />
+                </div>
+                <button type="submit" className="gk-btn-primary text-xs py-2">
+                  <Plus className="w-3.5 h-3.5" /> Add Area
+                </button>
+              </form>
+
+              <div className="gk-card overflow-x-auto">
+                <div className="px-4 py-2 bg-[var(--surface)] border-b border-[var(--border)] text-[11px] text-[var(--mid)]">
+                  Admin-only coordinates — students and tutors only ever see area names.
+                </div>
+                {areas.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-[var(--mid)]">No areas configured.</div>
+                ) : (
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-[var(--surface)] text-[var(--mid)] border-b border-[var(--border)]">
+                      <tr>
+                        <th className="py-2.5 px-4">Area</th>
+                        <th className="py-2.5 px-4">City</th>
+                        <th className="py-2.5 px-4">Pincode</th>
+                        <th className="py-2.5 px-4">Lat / Lng (Admin Only)</th>
+                        <th className="py-2.5 px-4">Status</th>
+                        <th className="py-2.5 px-4">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)]">
+                      {areas.map((a) => {
+                        const active = Boolean(a.is_active);
+                        return (
+                          <tr key={a.id}>
+                            <td className="py-3 px-4 font-semibold">{a.name}</td>
+                            <td className="py-3 px-4">{a.city_name}</td>
+                            <td className="py-3 px-4 font-mono">{a.pincode}</td>
+                            <td className="py-3 px-4 font-mono text-[11px] text-[var(--mid)]">
+                              {a.latitude}, {a.longitude}
+                            </td>
+                            <td className="py-3 px-4">
+                              <StatusBadge variant={active ? "green" : "gray"}>
+                                {active ? "Active" : "Disabled"}
+                              </StatusBadge>
+                            </td>
+                            <td className="py-3 px-4">
+                              <button
+                                type="button"
+                                onClick={() => toggleArea(a)}
+                                className="gk-btn-outline text-[11px] py-1 px-2.5"
+                              >
+                                {active ? "Disable" : "Activate"}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
             </div>
           )}
 
           {tab === "DENSITY" && (
-            <div className="gk-card overflow-x-auto">
-              {caps.length === 0 ? (
-                <div className="p-6 text-center text-xs text-[var(--mid)]">
-                  No density caps configured.
+            <div className="space-y-4">
+              <form onSubmit={saveDensityCap} className="gk-card p-4 grid sm:grid-cols-4 gap-3 items-end">
+                <div className="sm:col-span-2">
+                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Subject / Level *</label>
+                  <select
+                    className="gk-input text-xs"
+                    required
+                    value={capSubjectId}
+                    onChange={(e) => {
+                      const hit = allSubjects.find((s) => s.id === e.target.value);
+                      setCapSubjectId(e.target.value);
+                      setCapLevelId(hit?.levelId || "");
+                    }}
+                  >
+                    <option value="">Select subject</option>
+                    {allSubjects.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+                  </select>
                 </div>
-              ) : (
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-[var(--surface)] text-[var(--mid)] border-b border-[var(--border)]">
-                    <tr>
-                      <th className="py-2.5 px-4">Subject / Level</th>
-                      <th className="py-2.5 px-4">Pincode</th>
-                      <th className="py-2.5 px-4">Max Tutors</th>
-                      <th className="py-2.5 px-4">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border)]">
-                    {caps.map((cap) => (
-                      <tr key={cap.id}>
-                        <td className="py-3 px-4 font-semibold">
-                          {cap.subject_name} · {cap.level_name}
-                        </td>
-                        <td className="py-3 px-4 font-mono">{cap.pincode}</td>
-                        <td className="py-3 px-4 font-bold">{cap.max_tutors}</td>
-                        <td className="py-3 px-4">
-                          <button
-                            type="button"
-                            onClick={() => raiseCap(cap)}
-                            className="gk-btn-outline text-[11px] py-1 px-2.5"
-                          >
-                            Raise Cap +2
-                          </button>
-                        </td>
+                <div>
+                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Pincode *</label>
+                  <input className="gk-input text-xs font-mono" maxLength={6} required value={capPincode} onChange={(e) => setCapPincode(e.target.value.replace(/\D/g, ""))} placeholder="440010" />
+                </div>
+                <div className="flex gap-2 items-end">
+                  <div className="flex-1">
+                    <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Max Tutors</label>
+                    <input type="number" min={1} max={500} className="gk-input text-xs" value={capMaxTutors} onChange={(e) => setCapMaxTutors(Number(e.target.value))} />
+                  </div>
+                  <button type="submit" className="gk-btn-primary text-xs py-2">
+                    Save Cap
+                  </button>
+                </div>
+              </form>
+
+              <div className="gk-card overflow-x-auto">
+                {caps.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-[var(--mid)]">
+                    No density caps configured.
+                  </div>
+                ) : (
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-[var(--surface)] text-[var(--mid)] border-b border-[var(--border)]">
+                      <tr>
+                        <th className="py-2.5 px-4">Subject / Level</th>
+                        <th className="py-2.5 px-4">Pincode</th>
+                        <th className="py-2.5 px-4">Max Tutors</th>
+                        <th className="py-2.5 px-4">Action</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)]">
+                      {caps.map((cap) => (
+                        <tr key={cap.id}>
+                          <td className="py-3 px-4 font-semibold">
+                            {cap.subject_name} · {cap.level_name}
+                          </td>
+                          <td className="py-3 px-4 font-mono">{cap.pincode}</td>
+                          <td className="py-3 px-4 font-bold">{cap.max_tutors}</td>
+                          <td className="py-3 px-4 flex flex-wrap gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => raiseCap(cap)}
+                              className="gk-btn-outline text-[11px] py-1 px-2.5"
+                            >
+                              Raise Cap +2
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => removeCap(cap)}
+                              className="gk-btn-outline text-[11px] py-1 px-2.5 border-[var(--red)]/30 text-[var(--red)]"
+                            >
+                              Remove
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
             </div>
           )}
 

@@ -53,7 +53,7 @@ export function RequirementModal({
   defaultLevelId?: string;
 }) {
   const isPreview = process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true";
-  const { setStudentSessionMode, showToast } = useRole();
+  const { role, setStudentSessionMode, showToast } = useRole();
   const [caps, setCaps] = useState<PublicCapabilities | null>(null);
   const [channel, setChannel] = useState<"EMAIL" | "SMS">("SMS");
   const [step, setStep] = useState<"FORM" | "OTP" | "DONE">("FORM");
@@ -69,6 +69,7 @@ export function RequirementModal({
   const [areaId, setAreaId] = useState("");
   const [mode, setMode] = useState<TeachingMode>("BOTH");
   const [timing, setTiming] = useState("Mon–Fri · 6:00 PM – 7:30 PM");
+  const [classFrequency, setClassFrequency] = useState("5 classes / week");
   const [budgetMin, setBudgetMin] = useState("4000");
   const [budgetMax, setBudgetMax] = useState("7000");
   const [consent, setConsent] = useState(false);
@@ -78,7 +79,42 @@ export function RequirementModal({
   const [guardianOtp, setGuardianOtp] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [locating, setLocating] = useState(false);
   const [createdLeadId, setCreatedLeadId] = useState<string | null>(null);
+
+  const handleDetectArea = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setError("Location access is unavailable — please select your area from the list.");
+      return;
+    }
+    setLocating(true);
+    setError(null);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const res = await fetch(
+            `/api/v1/search/nearest-area?lat=${encodeURIComponent(pos.coords.latitude)}&lng=${encodeURIComponent(pos.coords.longitude)}`
+          );
+          const body = await res.json().catch(() => null);
+          if (!res.ok || !body?.area?.id) {
+            setError(body?.message || "No configured area found near your location.");
+            return;
+          }
+          setAreaId(String(body.area.id));
+          showToast(`Selected nearest area: ${body.area.name}`);
+        } catch {
+          setError("Could not resolve nearest area.");
+        } finally {
+          setLocating(false);
+        }
+      },
+      () => {
+        setLocating(false);
+        setError("Location permission denied — choose an area manually.");
+      },
+      { timeout: 8000 }
+    );
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -117,10 +153,39 @@ export function RequirementModal({
       })
       .catch(() => {});
 
+    // Pre-fill saved location & contact details when a signed-in student opens the modal
+    if (role === "STUDENT") {
+      fetch("/api/v1/students/profile", { credentials: "same-origin" })
+        .then(async (r) => {
+          if (!active || !r.ok) return;
+          const p = (await r.json()) as {
+            full_name?: string | null;
+            area_id?: string | null;
+            email?: string | null;
+            mobile?: string | null;
+          } | null;
+          if (!p) return;
+          if (p.full_name) setName((curr) => curr || p.full_name!);
+          if (p.area_id) setAreaId(p.area_id);
+          if (p.email) setEmail((curr) => curr || p.email!);
+          if (p.mobile) setMobile((curr) => curr || p.mobile!);
+        })
+        .catch(() => {});
+    }
+
     return () => {
       active = false;
     };
-  }, [open, defaultSubjectId, defaultLevelId]);
+  }, [open, defaultSubjectId, defaultLevelId, role]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -241,6 +306,7 @@ export function RequirementModal({
         area_id: areaId,
         teaching_mode: mode,
         preferred_timing: timing,
+        class_frequency: classFrequency.trim() || undefined,
         budget_min: Number(budgetMin),
         budget_max: Number(budgetMax),
         contact_name: name.trim(),
@@ -284,7 +350,7 @@ export function RequirementModal({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="p-1.5 rounded-lg hover:bg-[var(--surface2)] cursor-pointer"
+            className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg hover:bg-[var(--surface2)] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -333,10 +399,11 @@ export function RequirementModal({
               )}
 
               <div>
-                <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
-                  Subject &amp; Level
+                <label htmlFor="req-subject" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                  Subject &amp; Class
                 </label>
                 <select
+                  id="req-subject"
                   className="gk-input"
                   value={selectedSubjectKey}
                   onChange={(e) => setSelectedSubjectKey(e.target.value)}
@@ -357,10 +424,11 @@ export function RequirementModal({
               </div>
               <div className="grid sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                  <label htmlFor="req-name" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
                     Student / Parent Name
                   </label>
                   <input
+                    id="req-name"
                     className="gk-input"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
@@ -369,10 +437,11 @@ export function RequirementModal({
                 </div>
                 {channel === "EMAIL" ? (
                   <div>
-                    <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                    <label htmlFor="req-email" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
                       Email Address
                     </label>
                     <input
+                      id="req-email"
                       type="email"
                       className="gk-input"
                       value={email}
@@ -382,10 +451,11 @@ export function RequirementModal({
                   </div>
                 ) : (
                   <div>
-                    <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                    <label htmlFor="req-mobile" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
                       Mobile Number (India)
                     </label>
                     <input
+                      id="req-mobile"
                       className="gk-input"
                       value={mobile}
                       onChange={(e) => setMobile(e.target.value.replace(/\D/g, ""))}
@@ -398,10 +468,11 @@ export function RequirementModal({
 
               <div className="grid sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
-                    Declared Age
+                  <label htmlFor="req-age" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                    Student&apos;s Age
                   </label>
                   <input
+                    id="req-age"
                     className="gk-input"
                     type="number"
                     min={5}
@@ -411,10 +482,21 @@ export function RequirementModal({
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
-                    Area (Name only — coords hidden)
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label htmlFor="req-area" className="text-xs font-semibold text-[var(--dark3)]">
+                      Area / Locality
+                    </label>
+                    <button
+                      type="button"
+                      disabled={locating}
+                      onClick={handleDetectArea}
+                      className="text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer disabled:opacity-50"
+                    >
+                      {locating ? "Detecting…" : "Use GPS"}
+                    </button>
+                  </div>
                   <select
+                    id="req-area"
                     className="gk-input"
                     value={areaId}
                     onChange={(e) => setAreaId(e.target.value)}
@@ -462,16 +544,17 @@ export function RequirementModal({
 
               <div className="grid sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
-                    Mode
+                  <label htmlFor="req-mode" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                    Class Mode
                   </label>
                   <select
+                    id="req-mode"
                     className="gk-input"
                     value={mode}
                     onChange={(e) => setMode(e.target.value as TeachingMode)}
                   >
-                    <option value="BOTH">Both</option>
-                    <option value="OFFLINE">Offline</option>
+                    <option value="BOTH">Home &amp; Online</option>
+                    <option value="OFFLINE">At Home / In-Person</option>
                     <option value="ONLINE">Online</option>
                   </select>
                 </div>
@@ -499,15 +582,33 @@ export function RequirementModal({
                 </div>
               </div>
 
-              <div>
-                <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
-                  Preferred Timing
-                </label>
-                <input
-                  className="gk-input"
-                  value={timing}
-                  onChange={(e) => setTiming(e.target.value)}
-                />
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                    Preferred Timing
+                  </label>
+                  <input
+                    className="gk-input"
+                    value={timing}
+                    onChange={(e) => setTiming(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                    Class Frequency
+                  </label>
+                  <select
+                    className="gk-input"
+                    value={classFrequency}
+                    onChange={(e) => setClassFrequency(e.target.value)}
+                  >
+                    <option value="2 classes / week">2 classes / week</option>
+                    <option value="3 classes / week">3 classes / week</option>
+                    <option value="5 classes / week">5 classes / week</option>
+                    <option value="Daily (Mon–Sat)">Daily (Mon–Sat)</option>
+                    <option value="Weekends only">Weekends only</option>
+                  </select>
+                </div>
               </div>
 
               <label className="flex items-start gap-2.5 text-xs text-[var(--dark3)] bg-[var(--surface)] border border-[var(--border)] rounded-lg p-3 cursor-pointer">
@@ -559,18 +660,21 @@ export function RequirementModal({
                   )}
                 </div>
               </div>
-              <div>
-                <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
-                  {otpLength}-Digit Verification Code
-                </label>
-                <input
-                  className="gk-input text-center text-lg font-mono tracking-[0.4em]"
-                  maxLength={otpLength}
-                  value={otp}
-                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
-                  placeholder={"0".repeat(otpLength)}
-                />
-              </div>
+                <div>
+                  <label htmlFor="req-otp" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                    {otpLength}-Digit Verification Code
+                  </label>
+                  <input
+                    id="req-otp"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    className="gk-input text-center text-lg font-mono tracking-[0.4em]"
+                    maxLength={otpLength}
+                    value={otp}
+                    onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
+                    placeholder={"0".repeat(otpLength)}
+                  />
+                </div>
               {isMinor && (
                 <div>
                   <label className="text-xs font-semibold text-[var(--amber)] block mb-1">

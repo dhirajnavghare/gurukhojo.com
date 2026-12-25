@@ -11,6 +11,8 @@ import {
   generateSalt,
   hashOtp,
   hmacSha256Hex,
+  maskEmail,
+  maskMobile,
   safeEqual,
   sanitizeRedirectPath,
   sha256Hex,
@@ -22,6 +24,8 @@ export {
   generateSalt,
   hashOtp,
   hmacSha256Hex,
+  maskEmail,
+  maskMobile,
   safeEqual,
   sanitizeRedirectPath,
   sha256Hex,
@@ -268,6 +272,18 @@ export async function requireStaffPermission(
     };
   }
   return auth;
+}
+
+/** Return true if a STAFF user is scoped to an agency (`AGENCY:<id>` permission row). */
+export async function isAgencyScopedStaff(
+  pool: NonNullable<ReturnType<typeof getMysqlPool>>,
+  userId: string
+): Promise<boolean> {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    "SELECT 1 FROM staff_permissions WHERE user_id = ? AND module_key LIKE 'AGENCY:%' LIMIT 1",
+    [userId]
+  );
+  return rows.length > 0;
 }
 
 /**

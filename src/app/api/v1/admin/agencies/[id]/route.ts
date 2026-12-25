@@ -96,6 +96,12 @@ export async function DELETE(
       return apiError("NOT_FOUND", "Agency not found.", 404);
     }
     const userId = rows[0].user_id;
+    const [[leadHist]] = await conn.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS total_leads_processed,
+              COALESCE(SUM(IF(status = 'CONVERTED', 1, 0)), 0) AS converted_leads
+       FROM leads WHERE assigned_to_agency_id = ?`,
+      [id]
+    );
 
     const [tutorsRes] = await conn.query<import("mysql2/promise").ResultSetHeader>(
       "UPDATE tutor_profiles SET agency_id = NULL WHERE agency_id = ?",
@@ -115,6 +121,12 @@ export async function DELETE(
       action: "AGENCY_DELETED_TUTORS_RECLASSIFIED",
       entityType: "agency_profiles",
       entityId: id,
+      oldValue: {
+        agency_name: String(rows[0].agency_name || ""),
+        tutors_onboarded: tutorsRes.affectedRows,
+        total_leads_processed: Number(leadHist?.total_leads_processed ?? 0),
+        converted_leads: Number(leadHist?.converted_leads ?? 0),
+      },
       newValue: {
         reclassified_tutors: tutorsRes.affectedRows,
         escalated_leads: leadsRes.affectedRows,

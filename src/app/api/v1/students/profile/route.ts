@@ -13,7 +13,11 @@ export async function GET(req: NextRequest) {
   }
 
   const [rows] = await pool.query<RowDataPacket[]>(
-    "SELECT id, full_name, area_id, updated_at FROM student_profiles WHERE user_id = ? LIMIT 1",
+    `SELECT sp.id, COALESCE(sp.full_name, u.full_name) AS full_name, sp.area_id, sp.updated_at,
+            u.email, u.mobile
+     FROM users u
+     LEFT JOIN student_profiles sp ON sp.user_id = u.id
+     WHERE u.id = ? LIMIT 1`,
     [auth.user.sub]
   );
   return NextResponse.json(rows[0] ?? null);

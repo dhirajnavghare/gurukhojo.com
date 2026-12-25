@@ -430,9 +430,11 @@ export default function AuthPage() {
         {authView === "PASSWORD" && (
           <form onSubmit={handlePasswordLogin} noValidate className="space-y-4">
             <div>
-              <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Email Address</label>
+              <label htmlFor="auth-pwd-email" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Email Address</label>
               <input
+                id="auth-pwd-email"
                 type="email"
+                autoComplete="email"
                 className="gk-input"
                 placeholder="you@example.com"
                 value={email}
@@ -440,9 +442,11 @@ export default function AuthPage() {
               />
             </div>
             <div>
-              <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Password</label>
+              <label htmlFor="auth-pwd-input" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Password</label>
               <input
+                id="auth-pwd-input"
                 type="password"
+                autoComplete="current-password"
                 className="gk-input"
                 placeholder="Enter your password"
                 value={password}
@@ -474,9 +478,11 @@ export default function AuthPage() {
               Enter your registered email address and we will send a 30-minute one-time reset link if email recovery is enabled.
             </p>
             <div>
-              <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Email Address</label>
+              <label htmlFor="auth-forgot-email" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Email Address</label>
               <input
+                id="auth-forgot-email"
                 type="email"
+                autoComplete="email"
                 className="gk-input"
                 placeholder="you@example.com"
                 value={email}
@@ -504,9 +510,11 @@ export default function AuthPage() {
         {authView === "RESET" && (
           <form onSubmit={handleResetPassword} noValidate className="space-y-4">
             <div>
-              <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">New Password</label>
+              <label htmlFor="auth-new-pwd" className="text-xs font-semibold text-[var(--dark3)] block mb-1">New Password</label>
               <input
+                id="auth-new-pwd"
                 type="password"
+                autoComplete="new-password"
                 className="gk-input"
                 placeholder="Min 10 chars, letters + number/symbol"
                 value={newPassword}
@@ -545,19 +553,20 @@ export default function AuthPage() {
             )}
 
             <div>
-              <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
-                Purpose
+              <label htmlFor="auth-purpose" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                What would you like to do?
               </label>
               <select
+                id="auth-purpose"
                 className="gk-input"
                 value={purpose}
                 onChange={(e) => setPurpose(e.target.value as OtpPurpose)}
               >
                 {studentRegEnabled && (
-                  <option value="LEAD_SUBMIT">Student — Submit Requirement</option>
+                  <option value="LEAD_SUBMIT">Student / Parent — Find a Tutor</option>
                 )}
                 {tutorRegEnabled && (
-                  <option value="REGISTRATION">Tutor — Self-Registration</option>
+                  <option value="REGISTRATION">Tutor — Join GuruKhojo</option>
                 )}
                 <option value="LOGIN">Existing Account — Login</option>
               </select>

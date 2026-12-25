@@ -1,12 +1,27 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { computeCompositeScore, GSTIN_REGEX } from "../src/lib/types.ts";
+import {
+  computeCompositeScore,
+  formatClassType,
+  formatTeachingMode,
+  GSTIN_REGEX,
+} from "../src/lib/types.ts";
 import {
   cacheGet,
   cacheSet,
   cacheInvalidatePrefix,
   cacheStats,
+  resetCacheStats,
 } from "../src/lib/server/cache.ts";
+import {
+  getApiLatencyStats,
+  getDbLatencyStats,
+  getOtpDeliveryStats,
+  recordApiLatency,
+  recordDbLatency,
+  recordOtpDelivery,
+  resetRuntimeMetrics,
+} from "../src/lib/server/metrics.ts";
 import { checkRateLimit } from "../src/lib/server/rate-limit.ts";
 import {
   safeEqual,
@@ -16,9 +31,15 @@ import {
   generateOtpCode,
   b64urlEncode,
   b64urlDecode,
+  maskEmail,
+  maskMobile,
   sha256Hex,
   VALID_ROLES,
 } from "../src/lib/server/auth-crypto.ts";
+import {
+  decryptObjectBuffer,
+  encryptObjectBuffer,
+} from "../src/lib/server/storage.ts";
 import {
   applyExplorationSlot,
   calculateCompletenessScore,
@@ -40,6 +61,11 @@ test("src/lib/types.ts: GSTIN_REGEX and computeCompositeScore", () => {
   assert.equal(computeCompositeScore(100, 100, 100, 0, true), 50);
   assert.equal(computeCompositeScore(100, 100, 100, null, false), 92.5);
   assert.equal(computeCompositeScore(0, 0, 0, 99, false), 0.2);
+  assert.equal(formatTeachingMode("OFFLINE"), "At Home / In-Person");
+  assert.equal(formatTeachingMode("BOTH"), "Home & Online");
+  assert.equal(formatTeachingMode("ONLINE"), "Online");
+  assert.equal(formatClassType("SINGLE"), "One-on-One");
+  assert.equal(formatClassType("GROUP"), "Small Group");
 });
 
 test("src/lib/server/cache.ts: set, get, hit/LRU, expiry, prefix invalidation", async () => {
@@ -55,6 +81,73 @@ test("src/lib/server/cache.ts: set, get, hit/LRU, expiry, prefix invalidation", 
   cacheSet("ut:exp", "temp", 10);
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(cacheGet("ut:exp"), null);
+
+  resetCacheStats();
+  assert.equal(cacheGet("search:tutors:miss"), null);
+  cacheSet("search:tutors:hit", { tutors: [] }, 5000);
+  assert.deepEqual(cacheGet("search:tutors:hit"), { tutors: [] });
+  assert.deepEqual(cacheGet("search:tutors:hit"), { tutors: [] });
+  assert.deepEqual(cacheGet("search:tutors:hit"), { tutors: [] });
+  const stats = cacheStats();
+  assert.equal(stats.search_hits, 3);
+  assert.equal(stats.search_misses, 1);
+  assert.equal(stats.search_hit_rate_pct, 75);
+  assert.equal(stats.hits, 3);
+  assert.equal(stats.misses, 1);
+  assert.equal(stats.hit_rate_pct, 75);
+  cacheInvalidatePrefix("search:tutors:hit");
+});
+
+test("src/lib/server/metrics.ts: latency ring buffer percentiles and OTP delivery stats", () => {
+  resetRuntimeMetrics();
+  assert.equal(getApiLatencyStats().p95_ms, null);
+  assert.equal(getOtpDeliveryStats().success_rate_pct, null);
+
+  for (let i = 1; i <= 20; i += 1) recordApiLatency(i * 10);
+  const api = getApiLatencyStats();
+  assert.equal(api.samples, 20);
+  assert.equal(api.p95_ms, 190);
+  assert.equal(api.max_ms, 200);
+  assert.equal(api.avg_ms, 105);
+
+  recordDbLatency(12.34);
+  recordDbLatency(45.67);
+  const db = getDbLatencyStats();
+  assert.equal(db.samples, 2);
+  assert.equal(db.max_ms, 45.7);
+
+  recordOtpDelivery(true);
+  recordOtpDelivery(true);
+  recordOtpDelivery(true);
+  recordOtpDelivery(false);
+  const otp = getOtpDeliveryStats();
+  assert.equal(otp.attempts, 4);
+  assert.equal(otp.delivered, 3);
+  assert.equal(otp.failed, 1);
+  assert.equal(otp.success_rate_pct, 75);
+  resetRuntimeMetrics();
+});
+
+test("§16.1 security helpers: maskEmail, maskMobile, AES-256-GCM storage encryption", () => {
+  assert.equal(maskEmail("dhiraj@gmail.com"), "dh***@gmail.com");
+  assert.equal(maskEmail("a@b.co"), "a***@b.co");
+  assert.equal(maskEmail(null), null);
+  assert.equal(maskMobile("9876543210"), "98****3210");
+  assert.equal(maskMobile("+919876543210"), "91******3210");
+  assert.equal(maskMobile(null), null);
+
+  const key = Buffer.alloc(32, 7);
+  const plain = Buffer.from("sensitive-aadhaar-pdf-bytes");
+  const enc = encryptObjectBuffer(plain, key);
+  assert.equal(enc.subarray(0, 4).toString("ascii"), "GKE1");
+  assert.equal(enc.equals(plain), false);
+  assert.deepEqual(decryptObjectBuffer(enc, key), plain);
+  // Legacy plaintext passthrough
+  assert.deepEqual(decryptObjectBuffer(plain, key), plain);
+  // Tampered ciphertext must throw GCM auth error
+  const tampered = Buffer.from(enc);
+  tampered[tampered.length - 1] ^= 0xff;
+  assert.throws(() => decryptObjectBuffer(tampered, key));
 });
 
 test("src/lib/server/rate-limit.ts: allows within limit, blocks overflow, resets window", async () => {

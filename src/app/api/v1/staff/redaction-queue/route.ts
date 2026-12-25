@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
-import { apiError, isDemoModeAllowed, requireStaffPermission } from "@/lib/server/auth";
+import {
+  apiError,
+  isAgencyScopedStaff,
+  isDemoModeAllowed,
+  requireStaffPermission,
+} from "@/lib/server/auth";
 
 export async function GET(req: NextRequest) {
   const auth = await requireStaffPermission(req, "DOC_VERIFICATION");
@@ -10,6 +15,13 @@ export async function GET(req: NextRequest) {
   if (!pool) {
     if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
     return NextResponse.json({ documents: [] });
+  }
+  if (auth.user.role === "STAFF" && (await isAgencyScopedStaff(pool, auth.user.sub))) {
+    return apiError(
+      "FORBIDDEN",
+      "Tutor ID and verification documents are restricted to platform administrators and platform staff.",
+      403
+    );
   }
 
   const [rows] = await pool.query<RowDataPacket[]>(

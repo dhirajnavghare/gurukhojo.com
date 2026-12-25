@@ -16,6 +16,7 @@ import {
   LayoutDashboard,
   Layers,
   Lock,
+  LogOut,
   Menu,
   Moon,
   Search,
@@ -124,13 +125,13 @@ const PUBLIC_LINKS = [
   { label: "Find Tutors", href: "/search" },
   { label: "Become a Tutor", href: "/auth?next=/tutor/wizard" },
   { label: "How It Works", href: "/#how-it-works" },
-  { label: "About & FAQ", href: "/#faq" },
+  { label: "About", href: "/about" },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { role, setRole, notifications, markAllRead } = useRole();
+  const { role, setRole, userName, signOut, notifications, markAllRead } = useRole();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [roleOpen, setRoleOpen] = useState(false);
@@ -182,6 +183,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     router.push(ROLE_META[nextRole].homePath);
   };
 
+  const handleSignOut = async () => {
+    await signOut();
+    setSidebarOpen(false);
+    router.push("/auth");
+  };
+
+  const displayName = showRoleSwitcher ? meta.userName : userName || meta.label;
+  const displayInitials = showRoleSwitcher
+    ? meta.initials
+    : (userName || meta.label)
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((part) => part[0]?.toUpperCase() ?? "")
+        .join("") || "U";
+
   // Public consumer shell (clean top bar + generous full-width canvas + dark 3-col footer)
   if (!inWorkspace) {
     return (
@@ -208,7 +225,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span className="text-[16px] font-bold tracking-tight text-[var(--dark)]">
                   Guru<span className="text-[var(--brand)]">Khojo</span>
                 </span>
-                <span className="text-[10px] font-medium text-[var(--mid)]">
+                <span className="text-xs font-medium text-[var(--mid)]">
                   Nagpur &amp; Amravati
                 </span>
               </div>
@@ -272,24 +289,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={toggleTheme}
-                className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-[var(--surface2)] text-[var(--dark3)] cursor-pointer"
+                className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-[var(--surface2)] text-[var(--dark3)] cursor-pointer"
                 aria-label={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
               >
                 {theme === "light" ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
               </button>
 
               <Link
-                href="/auth"
+                href={role === "PUBLIC" ? "/auth" : meta.homePath}
                 className="px-4 py-1.5 rounded-full border border-[var(--brand)]/40 text-[var(--brand)] text-xs sm:text-sm font-semibold hover:bg-[var(--brand-pale)] transition-colors"
               >
-                Sign In
+                {role === "PUBLIC" ? "Sign In" : meta.label}
               </Link>
 
               <button
                 type="button"
                 aria-expanded={mobileMenuOpen}
                 onClick={() => setMobileMenuOpen((v) => !v)}
-                className="md:hidden p-2 rounded-lg hover:bg-[var(--surface2)] text-[var(--dark3)]"
+                className="md:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-[var(--surface2)] text-[var(--dark3)]"
                 aria-label="Toggle menu"
               >
                 {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -341,6 +358,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <p className="text-xs text-[#a8a29e] leading-relaxed max-w-xs">
                   Privacy-first local tutor discovery for Nagpur and Amravati. Browse without logging in; contact details are shared only after tutor acceptance.
                 </p>
+                {(process.env.NEXT_PUBLIC_CONTACT_EMAIL || process.env.NEXT_PUBLIC_CONTACT_PHONE) && (
+                  <div className="space-y-1 text-xs text-[#e7e0d8]">
+                    {process.env.NEXT_PUBLIC_CONTACT_EMAIL && (
+                      <div>
+                        <a
+                          href={`mailto:${process.env.NEXT_PUBLIC_CONTACT_EMAIL}`}
+                          className="hover:underline text-[#f5f2ee]"
+                        >
+                          {process.env.NEXT_PUBLIC_CONTACT_EMAIL}
+                        </a>
+                      </div>
+                    )}
+                    {process.env.NEXT_PUBLIC_CONTACT_PHONE && (
+                      <div>
+                        <a
+                          href={`tel:${process.env.NEXT_PUBLIC_CONTACT_PHONE}`}
+                          className="hover:underline text-[#f5f2ee]"
+                        >
+                          {process.env.NEXT_PUBLIC_CONTACT_PHONE}
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="space-y-2.5 text-xs">
@@ -364,6 +405,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div className="space-y-2.5 text-xs">
                 <div className="font-bold text-white tracking-wide">Trust &amp; Legal</div>
                 <ul className="space-y-2 text-[#a8a29e]">
+                  <li><Link href="/about" className="hover:text-white transition-colors">About GuruKhojo</Link></li>
                   <li><Link href="/privacy" className="hover:text-white transition-colors">Privacy Policy</Link></li>
                   <li><Link href="/terms" className="hover:text-white transition-colors">Terms of Use</Link></li>
                   <li><Link href="/disclaimer" className="hover:text-white transition-colors">Disclaimer</Link></li>
@@ -480,14 +522,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             )}
           </div>
-        ) : (
+        ) : role === "PUBLIC" ? (
           <Link
             href="/auth"
-            title={role === "PUBLIC" ? "Sign In" : "Account & Session"}
+            title="Sign In"
             className="px-3 py-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] hover:border-[var(--brand)] text-xs font-semibold text-[var(--dark3)] transition-colors"
           >
-            {role === "PUBLIC" ? "Sign In" : meta.label}
+            Sign In
           </Link>
+        ) : (
+          <div className="flex items-center gap-1.5">
+            <span
+              title={displayName}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] text-xs font-semibold text-[var(--dark3)]"
+            >
+              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: meta.color }} />
+              {meta.label}
+            </span>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              title="Sign Out"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full border border-[var(--border)] bg-[var(--white)] hover:border-[var(--brand)] hover:text-[var(--brand)] text-xs font-semibold text-[var(--dark3)] transition-colors cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Sign Out</span>
+            </button>
+          </div>
         )}
 
         <button
@@ -557,9 +618,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div
             className="w-8 h-8 rounded-full text-white text-xs font-bold flex items-center justify-center shrink-0"
             style={{ backgroundColor: meta.color }}
-            title={showRoleSwitcher ? meta.userName : meta.label}
+            title={displayName}
           >
-            {showRoleSwitcher ? meta.initials : meta.label.slice(0, 1)}
+            {displayInitials}
           </div>
         )}
       </header>

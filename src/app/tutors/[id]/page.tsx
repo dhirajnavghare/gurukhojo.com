@@ -11,7 +11,7 @@ import {
   Send,
 } from "lucide-react";
 import { fetchTutorProfile } from "@/lib/api";
-import type { TutorCard } from "@/lib/types";
+import { formatClassType, formatTeachingMode, type TutorCard } from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
 import { RequirementModal } from "@/components/RequirementModal";
 
@@ -77,9 +77,11 @@ export default function TutorProfilePage() {
           <div className="flex items-start gap-4">
             <div className="w-16 h-16 rounded-2xl bg-[var(--brand)] text-white text-xl font-bold flex items-center justify-center shrink-0">
               {tutor.full_name
-                .split(" ")
-                .map((n) => n[0])
-                .join("")}
+                .split(/\s+/)
+                .filter(Boolean)
+                .slice(0, 2)
+                .map((n) => n[0]?.toUpperCase() ?? "")
+                .join("") || "T"}
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
@@ -93,9 +95,9 @@ export default function TutorProfilePage() {
                   <StatusBadge variant="amber">Currently Busy</StatusBadge>
                 )}
               </div>
-              <p className="text-xs text-[var(--mid)] mt-1">
-                {tutor.stream} · {tutor.years_experience} years experience · Mode:{" "}
-                {tutor.teaching_mode} · Class Type: {tutor.class_type}
+              <p className="text-sm text-[var(--mid)] mt-1">
+                {tutor.stream} · {tutor.years_experience} years experience ·{" "}
+                {formatTeachingMode(tutor.teaching_mode)} · {formatClassType(tutor.class_type)}
               </p>
             </div>
           </div>
@@ -112,37 +114,37 @@ export default function TutorProfilePage() {
 
         <p className="text-sm text-[var(--dark3)] leading-relaxed">{tutor.bio}</p>
 
-        <div className="grid sm:grid-cols-4 gap-3 pt-4 border-t border-[var(--border)]">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-[var(--border)]">
           <div className="rounded-lg bg-[var(--surface)] border border-[var(--border)] p-3 text-center">
             <div className="text-xl font-extrabold text-[var(--brand)]">
               {tutor.composite_score.toFixed(1)}
             </div>
-            <div className="text-[10px] font-semibold uppercase text-[var(--mid)]">
-              Composite Score
+            <div className="text-xs font-semibold text-[var(--mid)]">
+              Match Score
             </div>
           </div>
           <div className="rounded-lg bg-[var(--surface)] border border-[var(--border)] p-3 text-center">
             <div className="text-xl font-bold text-[var(--dark)]">
               {tutor.response_rate}%
             </div>
-            <div className="text-[10px] font-semibold uppercase text-[var(--mid)]">
-              Response Rate (40%)
+            <div className="text-xs font-semibold text-[var(--mid)]">
+              Replies on Time
             </div>
           </div>
           <div className="rounded-lg bg-[var(--surface)] border border-[var(--border)] p-3 text-center">
             <div className="text-xl font-bold text-[var(--dark)]">
               {tutor.acceptance_rate}%
             </div>
-            <div className="text-[10px] font-semibold uppercase text-[var(--mid)]">
-              Acceptance Rate (30%)
+            <div className="text-xs font-semibold text-[var(--mid)]">
+              Requests Accepted
             </div>
           </div>
           <div className="rounded-lg bg-[var(--surface)] border border-[var(--border)] p-3 text-center">
             <div className="text-xl font-bold text-[var(--dark)]">
               {tutor.profile_completeness}%
             </div>
-            <div className="text-[10px] font-semibold uppercase text-[var(--mid)]">
-              Completeness (15%)
+            <div className="text-xs font-semibold text-[var(--mid)]">
+              Profile Complete
             </div>
           </div>
         </div>
@@ -150,7 +152,7 @@ export default function TutorProfilePage() {
         <div className="grid sm:grid-cols-2 gap-4 pt-2">
           <div className="space-y-2">
             <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--dark3)]">
-              Subjects &amp; Levels (Locked Post-Approval)
+              Subjects &amp; Classes Taught
             </h2>
             <div className="flex flex-wrap gap-2">
               {tutor.subjects.map((s, idx) => (
@@ -166,7 +168,7 @@ export default function TutorProfilePage() {
 
           <div className="space-y-2">
             <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--dark3)]">
-              Service Areas (Names Only — No Coordinates)
+              Areas Covered
             </h2>
             <div className="flex flex-wrap gap-2">
               {tutor.service_areas.map((area) => (
@@ -182,9 +184,9 @@ export default function TutorProfilePage() {
           </div>
         </div>
 
-        <div className="rounded-xl bg-[var(--surface)] border border-[var(--border)] p-3.5 text-xs text-[var(--mid)] flex items-center gap-2">
-          <Lock className="w-4 h-4 text-[var(--brand)] shrink-0" />
-          Tutor phone number and email are intentionally hidden until you submit an OTP-verified requirement and the tutor accepts the lead (Blueprint §10, Invariant #10).
+        <div className="rounded-xl bg-[var(--surface)] border border-[var(--border)] p-3.5 text-sm text-[var(--mid)] flex items-start gap-2.5">
+          <Lock className="w-4 h-4 text-[var(--brand)] shrink-0 mt-0.5" />
+          For your safety and to stop spam calls, this tutor&apos;s phone number and email are kept private until you send a tuition request and they accept it.
         </div>
       </div>
 

@@ -95,6 +95,135 @@ test("Static OWASP regressions: role check, Sec-Fetch-Site CSRF, honest notifica
     tutorDocsSrc.indexOf("fileSizeBytes > preMaxBytes") < tutorDocsSrc.indexOf("file.arrayBuffer()"),
     "Must enforce file size limit before reading buffer into RAM"
   );
+  assert.match(tutorDocsSrc, /DOC_VIRUS_REJECTED/);
+  assert.match(tutorDocsSrc, /scan\.scanner === "clamav" && scan\.clean \? 1 : 0/);
+  assert.match(tutorDocsSrc, /multipart\/form-data with a real file/);
+
+  const docDownloadSrc = fs.readFileSync(
+    path.join(root, "src/app/api/v1/tutor/documents/[id]/download/route.ts"),
+    "utf8"
+  );
+  assert.match(docDownloadSrc, /isAgencyScopedStaff/);
+  assert.match(docDownloadSrc, /DOC_ACCESSED/);
+  assert.match(docDownloadSrc, /safeEqual\(signedSig, expectedSig\)/);
+
+  const redactionQueueSrc = fs.readFileSync(
+    path.join(root, "src/app/api/v1/staff/redaction-queue/route.ts"),
+    "utf8"
+  );
+  assert.match(redactionQueueSrc, /isAgencyScopedStaff/);
+
+  const staffDocsSrc = fs.readFileSync(
+    path.join(root, "src/app/api/v1/staff/documents/[id]/route.ts"),
+    "utf8"
+  );
+  assert.match(staffDocsSrc, /isAgencyScopedStaff/);
+
+  const verQueueSrc = fs.readFileSync(
+    path.join(root, "src/app/api/v1/admin/verification-queue/route.ts"),
+    "utf8"
+  );
+  assert.match(verQueueSrc, /requireStaffPermission\(req, "DOC_VERIFICATION"\)/);
+  assert.match(verQueueSrc, /isAgencyScopedStaff/);
+
+  assert.match(tutorProfileSrc, /validPhotoKey/);
+  const studentsListSrc = fs.readFileSync(
+    path.join(root, "src/app/api/v1/admin/students/route.ts"),
+    "utf8"
+  );
+  assert.match(studentsListSrc, /maskEmail\(/);
+  assert.match(studentsListSrc, /maskMobile\(/);
+
+  // §16.2 / §16.3 regression guards
+  const pwdLoginSrc = fs.readFileSync(
+    path.join(root, "src/app/api/v1/auth/password/login/route.ts"),
+    "utf8"
+  );
+  assert.match(pwdLoginSrc, /is_inactive = 0, last_login_at = NOW\(3\)/);
+
+  const jobsSrc = fs.readFileSync(path.join(root, "src/lib/server/jobs.ts"), "utf8");
+  assert.equal(jobsSrc.includes("OR response_rate >= 60"), false, "Penalty must not clear early while response_rate >= 60");
+  assert.match(jobsSrc, /auth\?next=\/tutor/);
+  assert.match(jobsSrc, /LEAD_ESCALATED/);
+  assert.match(jobsSrc, /LEAD_CLOSED_EXPIRED/);
+
+  const suspendSrc = fs.readFileSync(
+    path.join(root, "src/app/api/v1/admin/tutors/[id]/suspend/route.ts"),
+    "utf8"
+  );
+  assert.match(suspendSrc, /RESET_PENALTY/);
+  assert.match(suspendSrc, /TUTOR_PENALTY_RESET/);
+
+  const agencyDelSrc = fs.readFileSync(
+    path.join(root, "src/app/api/v1/admin/agencies/[id]/route.ts"),
+    "utf8"
+  );
+  assert.match(agencyDelSrc, /total_leads_processed/);
+  assert.match(agencyDelSrc, /tutors_onboarded/);
+
+  const complaintsSrc = fs.readFileSync(path.join(root, "src/app/api/v1/complaints/route.ts"), "utf8");
+  assert.match(complaintsSrc, /COMPLAINT_FILED/);
+  const leadsSrc = fs.readFileSync(path.join(root, "src/app/api/v1/leads/route.ts"), "utf8");
+  assert.match(leadsSrc, /LEAD_CREATED/);
+  const leadEngineSrc = fs.readFileSync(path.join(root, "src/lib/server/lead-engine.ts"), "utf8");
+  assert.match(leadEngineSrc, /LEAD_ASSIGNED/);
+  assert.match(leadEngineSrc, /LEAD_REJECTED/);
+  assert.match(tutorProfileSrc, /TUTOR_PROFILE_UPDATED/);
+  const submitVerSrc = fs.readFileSync(
+    path.join(root, "src/app/api/v1/tutor/submit-for-verification/route.ts"),
+    "utf8"
+  );
+  assert.match(submitVerSrc, /TUTOR_PROFILE_SUBMITTED/);
+  const updateReqSrc = fs.readFileSync(
+    path.join(root, "src/app/api/v1/tutor/update-request/route.ts"),
+    "utf8"
+  );
+  assert.match(updateReqSrc, /UPDATE_REQUEST_SUBMITTED/);
+
+  // §16.7 / §16.8 rate limiting & OTP invalidation regression guards
+  assert.match(tutorProfileSrc, /tutor_profile_upd:\$\{auth\.user\.sub\}`?, 10, 60 \* 60 \* 1000/);
+  assert.match(tutorProfileSrc, /PROFILE_UPDATE_RATE_LIMIT/);
+  assert.match(leadsSrc, /LEAD_HOURLY_RATE_LIMIT/);
+  const otpReqSrc = fs.readFileSync(
+    path.join(root, "src/app/api/v1/auth/otp/request/route.ts"),
+    "utf8"
+  );
+  assert.match(otpReqSrc, /isMobileAbuseBlocked\(destination\)/);
+  assert.match(otpReqSrc, /OTP_HOURLY_RATE_LIMIT/);
+  const otpVerSrc = fs.readFileSync(
+    path.join(root, "src/app/api/v1/auth/otp/verify/route.ts"),
+    "utf8"
+  );
+  assert.match(otpVerSrc, /expires_at = IF\(\? = 1, NOW\(3\), expires_at\)/);
+  assert.match(otpVerSrc, /checkOtpFailureStreak\(destination\)/);
+  const fraudSrc = fs.readFileSync(path.join(root, "src/lib/server/fraud.ts"), "utf8");
+  assert.match(fraudSrc, /COALESCE\(destination, mobile\) = \?/);
+
+  // §17.4: SQL NOT EXISTS check for tutor_busy_slots (never app-layer loop)
+  assert.match(leadEngineSrc, /AND NOT EXISTS \(\s*SELECT 1 FROM tutor_busy_slots tbs/);
+  assert.equal(leadEngineSrc.includes("WHERE tutor_id IN (?)"), true); // only used for lead_assignments exploration counts
+  assert.equal(leadEngineSrc.includes("FROM tutor_busy_slots WHERE tutor_id IN"), false);
+
+  // §17.5: POST /api/v1/leads validates JWT BEFORE body parsing / consent / feature flag checks
+  const postStart = leadsSrc.indexOf("export async function POST");
+  assert.ok(postStart >= 0);
+  const authIdx = leadsSrc.indexOf("getAuthUser(req)", postStart);
+  const jsonIdx = leadsSrc.indexOf("req.json()", postStart);
+  const featureIdx = leadsSrc.indexOf('requireFeatureEnabled("lead_generation")', postStart);
+  assert.ok(authIdx > postStart && authIdx < jsonIdx && authIdx < featureIdx, "JWT must be validated first in POST /api/v1/leads");
+
+  // §19.3: undeclared declared_age on LEAD_SUBMIT must fail closed as minor (require parental consent)
+  assert.match(otpVerSrc, /typeof body\.declared_age !== "number"/);
+
+  // Full audit regression guards: cron job allowlist + tutor detail rate limit
+  const cronSrc = fs.readFileSync(path.join(root, "src/app/api/v1/cron/run/route.ts"), "utf8");
+  assert.match(cronSrc, /VALID_JOBS\.has/);
+  const tutorDetailSrc = fs.readFileSync(
+    path.join(root, "src/app/api/v1/search/tutors/[id]/route.ts"),
+    "utf8"
+  );
+  assert.match(tutorDetailSrc, /checkRateLimit\(/);
+  assert.match(tutorDetailSrc, /Cache-Control/);
 
   const privacyResolveSrc = fs.readFileSync(
     path.join(root, "src/app/api/v1/admin/privacy-requests/[id]/resolve/route.ts"),
@@ -102,6 +231,9 @@ test("Static OWASP regressions: role check, Sec-Fetch-Site CSRF, honest notifica
   );
   assert.match(privacyResolveSrc, /u\.mobile \|\| u\.email \|\| u\.id/);
   assert.match(privacyResolveSrc, /contact_email = IF/);
+  assert.match(privacyResolveSrc, /mobile = NULL/);
+  assert.match(privacyResolveSrc, /password_hash = NULL/);
+  assert.match(privacyResolveSrc, /DELETE FROM staff_permissions/);
 
   const adminStaffSrc = fs.readFileSync(
     path.join(root, "src/app/api/v1/admin/staff/route.ts"),

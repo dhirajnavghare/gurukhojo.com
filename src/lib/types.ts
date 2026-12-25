@@ -339,3 +339,18 @@ export function computeCompositeScore(
   const adjusted = penaltyActive ? raw * 0.5 : raw;
   return Math.round(adjusted * 1000) / 10; // percentage 0-100
 }
+
+/** Human-friendly display label for teaching mode (avoid raw enum codes in UI). */
+export function formatTeachingMode(mode: string): string {
+  if (mode === "ONLINE") return "Online";
+  if (mode === "OFFLINE") return "At Home / In-Person";
+  if (mode === "BOTH") return "Home & Online";
+  return mode;
+}
+
+/** Human-friendly display label for class format (avoid raw enum codes in UI). */
+export function formatClassType(classType: string): string {
+  if (classType === "SINGLE") return "One-on-One";
+  if (classType === "GROUP") return "Small Group";
+  return classType;
+}

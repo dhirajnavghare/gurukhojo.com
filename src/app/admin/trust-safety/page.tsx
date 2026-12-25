@@ -6,13 +6,54 @@ import { accountStatusVariant, StatusBadge } from "@/components/StatusBadge";
 import { useRole } from "@/lib/role-context";
 import type { AccountStatus } from "@/lib/types";
 
-type Tab = "COMPLAINTS" | "BLACKLIST" | "AGENCIES" | "STAFF" | "AUDIT";
+type Tab = "COMPLAINTS" | "BLACKLIST" | "AGENCIES" | "STAFF" | "TUTORS" | "STUDENTS" | "AUDIT";
+
+interface StudentAdminRow {
+  id: string;
+  full_name: string | null;
+  email: string | null;
+  mobile: string | null;
+  account_status: AccountStatus;
+  area_name: string | null;
+  requirements_count: number;
+  last_login_at: string | null;
+}
+
+const STAFF_MODULES = [
+  "DOC_VERIFICATION",
+  "COMPLAINT_MGMT",
+  "STUDENT_LEADS",
+  "TUTOR_LEADS",
+  "FEEDBACK_MGMT",
+] as const;
+
+interface CityOption {
+  id: string;
+  name: string;
+}
+
+interface TutorAdminRow {
+  id: string;
+  user_id: string;
+  full_name: string | null;
+  account_status: AccountStatus;
+  availability_status?: "AVAILABLE" | "BUSY";
+  city_name: string | null;
+  is_verified: number | boolean;
+  profile_completeness: number;
+  consecutive_ignores?: number;
+  response_penalty_active?: number | boolean;
+}
 
 interface ComplaintRow {
   id: string;
+  against_tutor_id?: string;
   tutor_name: string;
   category: string | null;
   description: string;
+  tutor_response?: string | null;
+  is_verified?: number | boolean;
+  resolution_note?: string | null;
   status: string;
   created_at: string;
 }
@@ -29,6 +70,8 @@ interface AgencyRow {
   user_id?: string;
   agency_name: string;
   contact_person: string | null;
+  email?: string | null;
+  mobile?: string | null;
   city_name: string | null;
   gst_number: string | null;
   tutors_count: number;
@@ -40,7 +83,8 @@ interface AgencyRow {
 interface StaffRow {
   id: string;
   full_name: string;
-  mobile: string;
+  mobile: string | null;
+  email?: string | null;
   account_status: string;
   modules: string[];
 }
@@ -60,9 +104,33 @@ export default function AdminTrustSafetyPage() {
   const [blacklist, setBlacklist] = useState<BlacklistRow[]>([]);
   const [agencies, setAgencies] = useState<AgencyRow[]>([]);
   const [staff, setStaff] = useState<StaffRow[]>([]);
+  const [tutors, setTutors] = useState<TutorAdminRow[]>([]);
+  const [students, setStudents] = useState<StudentAdminRow[]>([]);
+  const [cities, setCities] = useState<CityOption[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditRow[]>([]);
   const [blMobile, setBlMobile] = useState("");
   const [blReason, setBlReason] = useState("");
+  const [agName, setAgName] = useState("");
+  const [agContact, setAgContact] = useState("");
+  const [agEmail, setAgEmail] = useState("");
+  const [agMobile, setAgMobile] = useState("");
+  const [agCityId, setAgCityId] = useState("");
+  const [agStaffLimit, setAgStaffLimit] = useState(5);
+  const [agTutorLimit, setAgTutorLimit] = useState(20);
+  const [agCommission, setAgCommission] = useState("");
+  const [agGstin, setAgGstin] = useState("");
+  const [complaintVerified, setComplaintVerified] = useState<Record<string, boolean>>({});
+  const [complaintNotes, setComplaintNotes] = useState<Record<string, string>>({});
+  const [stName, setStName] = useState("");
+  const [stEmail, setStEmail] = useState("");
+  const [stMobile, setStMobile] = useState("");
+  const [stModules, setStModules] = useState<string[]>(["DOC_VERIFICATION"]);
+  const [tuName, setTuName] = useState("");
+  const [tuEmail, setTuEmail] = useState("");
+  const [tuMobile, setTuMobile] = useState("");
+  const [tuCityId, setTuCityId] = useState("");
+  const [tuAgencyId, setTuAgencyId] = useState("");
+  const [tuDirectAccess, setTuDirectAccess] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -70,11 +138,14 @@ export default function AdminTrustSafetyPage() {
     setLoading(true);
     setError(null);
     try {
-      const [cRes, bRes, aRes, sRes, lRes] = await Promise.all([
+      const [cRes, bRes, aRes, sRes, tRes, stRes, gRes, lRes] = await Promise.all([
         fetch("/api/v1/admin/complaints", { credentials: "same-origin" }),
         fetch("/api/v1/admin/blacklist", { credentials: "same-origin" }),
         fetch("/api/v1/admin/agencies", { credentials: "same-origin" }),
         fetch("/api/v1/admin/staff", { credentials: "same-origin" }),
+        fetch("/api/v1/admin/tutors?limit=100", { credentials: "same-origin" }),
+        fetch("/api/v1/admin/students", { credentials: "same-origin" }),
+        fetch("/api/v1/admin/governance", { credentials: "same-origin" }),
         fetch("/api/v1/admin/audit-logs", { credentials: "same-origin" }),
       ]);
       if (cRes.ok) {
@@ -92,6 +163,21 @@ export default function AdminTrustSafetyPage() {
       if (sRes.ok) {
         const d = await sRes.json();
         setStaff(Array.isArray(d.staff) ? d.staff : []);
+      }
+      if (tRes.ok) {
+        const d = await tRes.json();
+        setTutors(Array.isArray(d.data) ? d.data : []);
+      }
+      if (stRes.ok) {
+        const d = await stRes.json();
+        setStudents(Array.isArray(d.students) ? d.students : []);
+      }
+      if (gRes.ok) {
+        const d = await gRes.json();
+        const cityList = Array.isArray(d.cities) ? d.cities : [];
+        setCities(cityList);
+        setAgCityId((prev) => prev || cityList[0]?.id || "");
+        setTuCityId((prev) => prev || cityList[0]?.id || "");
       }
       if (lRes.ok) {
         const d = await lRes.json();
@@ -130,6 +216,8 @@ export default function AdminTrustSafetyPage() {
     status: "WARNING_ISSUED" | "RESOLVED_NO_ACTION" | "SUSPENDED"
   ) => {
     setError(null);
+    const verified = Boolean(complaintVerified[id]);
+    const note = (complaintNotes[id] || "").trim();
     try {
       const res = await fetch(`/api/v1/admin/complaints/${encodeURIComponent(id)}/resolve`, {
         method: "POST",
@@ -137,7 +225,8 @@ export default function AdminTrustSafetyPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           status,
-          is_verified: status === "WARNING_ISSUED" || status === "SUSPENDED",
+          is_verified: verified,
+          resolution_note: note || undefined,
         }),
       });
       const body = await res.json().catch(() => null);
@@ -145,7 +234,11 @@ export default function AdminTrustSafetyPage() {
         setError(body?.message || "Could not resolve complaint.");
         return;
       }
-      setComplaints((prev) => prev.map((x) => (x.id === id ? { ...x, status } : x)));
+      setComplaints((prev) =>
+        prev.map((x) =>
+          x.id === id ? { ...x, status, is_verified: verified, resolution_note: note || x.resolution_note } : x
+        )
+      );
       showToast(
         body?.auto_suspended
           ? `Complaint resolved — tutor auto-suspended after reaching threshold.`
@@ -153,6 +246,24 @@ export default function AdminTrustSafetyPage() {
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Network error.");
+    }
+  };
+
+  const regenerateAgencyLink = async (agencyId: string, name: string) => {
+    setError(null);
+    try {
+      const res = await fetch(`/api/v1/admin/agencies/${encodeURIComponent(agencyId)}`, {
+        method: "POST",
+        credentials: "same-origin",
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(body?.message || "Could not regenerate setup link.");
+        return;
+      }
+      showToast(`Regenerated 48h setup link for ${name} (old link invalidated).`);
+    } catch {
+      setError("Network error regenerating setup link.");
     }
   };
 
@@ -254,6 +365,216 @@ export default function AdminTrustSafetyPage() {
     }
   };
 
+  const toggleUserSuspension = async (userId: string, currentlySuspended: boolean, label: string) => {
+    setError(null);
+    const action = currentlySuspended ? "REINSTATE" : "SUSPEND";
+    try {
+      const res = await fetch(`/api/v1/admin/users/${encodeURIComponent(userId)}`, {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(body?.message || `Failed to ${action.toLowerCase()} ${label}.`);
+        return;
+      }
+      showToast(`${label} ${action === "SUSPEND" ? "suspended" : "reinstated"}.`);
+      await loadAll();
+    } catch {
+      setError("Network error updating account status.");
+    }
+  };
+
+  const createAgency = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      const res = await fetch("/api/v1/admin/agencies", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          agency_name: agName.trim(),
+          contact_person: agContact.trim(),
+          email: agEmail.trim(),
+          mobile: agMobile.trim() || undefined,
+          city_id: agCityId,
+          staff_limit: agStaffLimit,
+          tutor_limit: agTutorLimit,
+          commission_rate: agCommission.trim() ? Number(agCommission) : undefined,
+          gst_number: agGstin.trim() || undefined,
+        }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(body?.message || "Could not create agency.");
+        return;
+      }
+      setAgName("");
+      setAgContact("");
+      setAgEmail("");
+      setAgMobile("");
+      setAgCommission("");
+      setAgGstin("");
+      showToast("Agency created and 48h setup link dispatched.");
+      await loadAll();
+    } catch {
+      setError("Network error creating agency.");
+    }
+  };
+
+  const createStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      const res = await fetch("/api/v1/admin/staff", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          full_name: stName.trim(),
+          email: stEmail.trim() || undefined,
+          mobile: stMobile.trim() || undefined,
+          modules: stModules,
+        }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(body?.message || "Could not create staff account.");
+        return;
+      }
+      setStName("");
+      setStEmail("");
+      setStMobile("");
+      showToast("Platform staff account created.");
+      await loadAll();
+    } catch {
+      setError("Network error creating staff account.");
+    }
+  };
+
+  const updateStaffModules = async (userId: string, modules: string[]) => {
+    setError(null);
+    try {
+      const res = await fetch("/api/v1/admin/staff", {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: userId, modules }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(body?.message || "Could not update staff permissions.");
+        return;
+      }
+      showToast("Staff module permissions updated.");
+      await loadAll();
+    } catch {
+      setError("Network error updating staff permissions.");
+    }
+  };
+
+  const createTutor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      const res = await fetch("/api/v1/tutors", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          full_name: tuName.trim(),
+          email: tuEmail.trim() || undefined,
+          mobile: tuMobile.trim() || undefined,
+          city_id: tuCityId || null,
+          agency_id: tuAgencyId || null,
+          direct_access: tuDirectAccess,
+        }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(body?.message || "Could not create tutor account.");
+        return;
+      }
+      setTuName("");
+      setTuEmail("");
+      setTuMobile("");
+      setTuAgencyId("");
+      setTuDirectAccess(false);
+      showToast("Tutor account created.");
+      await loadAll();
+    } catch {
+      setError("Network error creating tutor account.");
+    }
+  };
+
+  const suspendTutor = async (tutorId: string, currentlySuspended: boolean, name: string) => {
+    setError(null);
+    const action = currentlySuspended ? "REINSTATE" : "SUSPEND";
+    try {
+      const res = await fetch(`/api/v1/admin/tutors/${encodeURIComponent(tutorId)}/suspend`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(body?.message || `Failed to ${action.toLowerCase()} tutor.`);
+        return;
+      }
+      showToast(`${name} ${action === "SUSPEND" ? "suspended" : "reinstated"}.`);
+      await loadAll();
+    } catch {
+      setError("Network error updating tutor status.");
+    }
+  };
+
+  const toggleTutorBusy = async (tutorId: string, current: "AVAILABLE" | "BUSY" | undefined, name: string) => {
+    setError(null);
+    const action = current === "BUSY" ? "MARK_AVAILABLE" : "MARK_BUSY";
+    try {
+      const res = await fetch(`/api/v1/admin/tutors/${encodeURIComponent(tutorId)}/suspend`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(body?.message || "Failed to update tutor availability.");
+        return;
+      }
+      showToast(`${name} marked ${action === "MARK_BUSY" ? "BUSY" : "AVAILABLE"}.`);
+      await loadAll();
+    } catch {
+      setError("Network error updating tutor availability.");
+    }
+  };
+
+  const resetTutorPenalty = async (tutorId: string, name: string) => {
+    setError(null);
+    try {
+      const res = await fetch(`/api/v1/admin/tutors/${encodeURIComponent(tutorId)}/suspend`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "RESET_PENALTY" }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(body?.message || "Failed to clear response penalty.");
+        return;
+      }
+      showToast(`Response penalty cleared for ${name}.`);
+      await loadAll();
+    } catch {
+      setError("Network error clearing response penalty.");
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div>
@@ -278,6 +599,8 @@ export default function AdminTrustSafetyPage() {
             ["BLACKLIST", `Blacklist (${blacklist.length})`],
             ["AGENCIES", `Agencies (${agencies.length})`],
             ["STAFF", `Staff (${staff.length})`],
+            ["TUTORS", `Tutors (${tutors.length})`],
+            ["STUDENTS", `Students (${students.length})`],
             ["AUDIT", `Audit Log (${auditLogs.length})`],
           ] as Array<[Tab, string]>
         ).map(([key, label]) => (
@@ -334,13 +657,38 @@ export default function AdminTrustSafetyPage() {
                       </span>
                     </div>
                     <p className="text-xs text-[var(--dark3)]">{c.description}</p>
+                    {c.tutor_response && (
+                      <div className="rounded-lg bg-[var(--surface)] border border-[var(--border)] px-3 py-2 text-xs text-[var(--dark3)]">
+                        <strong>Tutor response:</strong> {c.tutor_response}
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center gap-3 pt-1">
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--dark3)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={complaintVerified[c.id] ?? Boolean(c.is_verified)}
+                          onChange={(e) =>
+                            setComplaintVerified((prev) => ({ ...prev, [c.id]: e.target.checked }))
+                          }
+                        />
+                        Verified (counts toward auto-suspension threshold)
+                      </label>
+                      <input
+                        className="gk-input text-xs py-1 flex-1 min-w-[180px]"
+                        placeholder="Resolution note / warning text (optional)"
+                        value={complaintNotes[c.id] ?? ""}
+                        onChange={(e) =>
+                          setComplaintNotes((prev) => ({ ...prev, [c.id]: e.target.value }))
+                        }
+                      />
+                    </div>
                     <div className="flex flex-wrap gap-2 pt-1">
                       <button
                         type="button"
                         onClick={() => resolveComplaint(c.id, "WARNING_ISSUED")}
                         className="gk-btn-primary text-xs py-1"
                       >
-                        Issue Warning &amp; Verify
+                        Issue Warning
                       </button>
                       <button
                         type="button"
@@ -354,8 +702,20 @@ export default function AdminTrustSafetyPage() {
                         onClick={() => resolveComplaint(c.id, "RESOLVED_NO_ACTION")}
                         className="gk-btn-outline text-xs py-1"
                       >
-                        Dismiss
+                        Dismiss (No Action)
                       </button>
+                      {c.against_tutor_id && (() => {
+                        const matchedTutor = tutors.find((t) => t.id === c.against_tutor_id);
+                        return matchedTutor ? (
+                          <button
+                            type="button"
+                            onClick={() => deleteAccount(matchedTutor.user_id, `tutor "${matchedTutor.full_name || matchedTutor.id}"`)}
+                            className="gk-btn-outline text-xs py-1 border-[var(--red)]/40 text-[var(--red)]"
+                          >
+                            Remove Tutor Permanently
+                          </button>
+                        ) : null;
+                      })()}
                     </div>
                   </div>
                 ))
@@ -428,11 +788,55 @@ export default function AdminTrustSafetyPage() {
           )}
 
           {tab === "AGENCIES" && (
-            <div className="gk-card overflow-x-auto">
-              {agencies.length === 0 ? (
-                <div className="p-6 text-center text-xs text-[var(--mid)]">No agencies registered.</div>
-              ) : (
-                <table className="w-full text-xs text-left">
+            <div className="space-y-4">
+              <form onSubmit={createAgency} className="gk-card p-4 grid sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+                <div>
+                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Agency Name *</label>
+                  <input className="gk-input text-xs" required value={agName} onChange={(e) => setAgName(e.target.value)} placeholder="Bright Minds Academy" />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Contact Person *</label>
+                  <input className="gk-input text-xs" required value={agContact} onChange={(e) => setAgContact(e.target.value)} placeholder="Owner name" />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Email *</label>
+                  <input className="gk-input text-xs" type="email" required value={agEmail} onChange={(e) => setAgEmail(e.target.value)} placeholder="agency@example.com" />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Mobile (optional)</label>
+                  <input className="gk-input text-xs font-mono" maxLength={10} value={agMobile} onChange={(e) => setAgMobile(e.target.value.replace(/\D/g, ""))} placeholder="9XXXXXXXXX" />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">City *</label>
+                  <select className="gk-input text-xs" required value={agCityId} onChange={(e) => setAgCityId(e.target.value)}>
+                    <option value="">Select city</option>
+                    {cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Staff / Tutor Limit</label>
+                  <div className="flex gap-2">
+                    <input type="number" min={1} max={500} className="gk-input text-xs" value={agStaffLimit} onChange={(e) => setAgStaffLimit(Number(e.target.value))} aria-label="New agency staff limit" />
+                    <input type="number" min={1} max={2000} className="gk-input text-xs" value={agTutorLimit} onChange={(e) => setAgTutorLimit(Number(e.target.value))} aria-label="New agency tutor limit" />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">GSTIN / Comm. % (opt.)</label>
+                  <div className="flex gap-2">
+                    <input className="gk-input text-xs font-mono uppercase flex-1" maxLength={15} value={agGstin} onChange={(e) => setAgGstin(e.target.value.toUpperCase())} placeholder="GSTIN" />
+                    <input type="number" min={0} max={100} step="0.5" className="gk-input text-xs w-20" value={agCommission} onChange={(e) => setAgCommission(e.target.value)} placeholder="%" aria-label="Commission rate percent" />
+                  </div>
+                </div>
+                <button type="submit" className="gk-btn-primary text-xs py-2">
+                  <Plus className="w-3.5 h-3.5" /> Create Agency
+                </button>
+              </form>
+
+              <div className="gk-card overflow-x-auto">
+                {agencies.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-[var(--mid)]">No agencies registered.</div>
+                ) : (
+                  <table className="w-full text-xs text-left">
                     <thead className="bg-[var(--surface)] text-[var(--mid)] border-b border-[var(--border)]">
                       <tr>
                         <th className="py-2.5 px-4">Agency</th>
@@ -449,6 +853,9 @@ export default function AdminTrustSafetyPage() {
                           <td className="py-3 px-4">
                             <div className="font-semibold">{a.agency_name}</div>
                             <div className="text-[var(--mid)]">{a.contact_person || "—"}</div>
+                            {(a.email || a.mobile) && (
+                              <div className="text-[11px] font-mono text-[var(--mid)]">{a.email || a.mobile}</div>
+                            )}
                           </td>
                           <td className="py-3 px-4">
                             <div>{a.city_name || "—"}</div>
@@ -495,7 +902,14 @@ export default function AdminTrustSafetyPage() {
                             </StatusBadge>
                           </td>
                           <td className="py-3 px-4">
-                            <div className="flex gap-1.5">
+                            <div className="flex flex-wrap gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => regenerateAgencyLink(a.id, a.agency_name)}
+                                className="gk-btn-outline text-[11px] py-1 px-2"
+                              >
+                                Resend Link
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => updateAgencyLimits(a.id, a.staff_limit, a.tutor_limit ?? 20)}
@@ -504,30 +918,77 @@ export default function AdminTrustSafetyPage() {
                                 Save Limits
                               </button>
                               {a.user_id && (
-                                <button
-                                  type="button"
-                                  onClick={() => deleteAccount(a.user_id!, `agency "${a.agency_name}"`)}
-                                  className="gk-btn-outline text-[11px] py-1 px-2 border-[var(--red)]/30 text-[var(--red)]"
-                                >
-                                  Delete
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleUserSuspension(a.user_id!, a.account_status === "SUSPENDED", `agency "${a.agency_name}"`)}
+                                    className="gk-btn-outline text-[11px] py-1 px-2"
+                                  >
+                                    {a.account_status === "SUSPENDED" ? "Reinstate" : "Suspend"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => deleteAccount(a.user_id!, `agency "${a.agency_name}"`)}
+                                    className="gk-btn-outline text-[11px] py-1 px-2 border-[var(--red)]/30 text-[var(--red)]"
+                                  >
+                                    Delete
+                                  </button>
+                                </>
                               )}
                             </div>
                           </td>
                         </tr>
                       ))}
                     </tbody>
-                </table>
-              )}
+                  </table>
+                )}
+              </div>
             </div>
           )}
 
           {tab === "STAFF" && (
-            <div className="gk-card overflow-x-auto">
-              {staff.length === 0 ? (
-                <div className="p-6 text-center text-xs text-[var(--mid)]">No staff accounts found.</div>
-              ) : (
-                <table className="w-full text-xs text-left">
+            <div className="space-y-4">
+              <form onSubmit={createStaff} className="gk-card p-4 space-y-3">
+                <div className="grid sm:grid-cols-4 gap-3 items-end">
+                  <div>
+                    <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Full Name *</label>
+                    <input className="gk-input text-xs" required value={stName} onChange={(e) => setStName(e.target.value)} placeholder="Staff member name" />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Email</label>
+                    <input className="gk-input text-xs" type="email" value={stEmail} onChange={(e) => setStEmail(e.target.value)} placeholder="staff@example.com" />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Mobile</label>
+                    <input className="gk-input text-xs font-mono" maxLength={10} value={stMobile} onChange={(e) => setStMobile(e.target.value.replace(/\D/g, ""))} placeholder="9XXXXXXXXX" />
+                  </div>
+                  <button type="submit" className="gk-btn-primary text-xs py-2">
+                    <Plus className="w-3.5 h-3.5" /> Create Staff
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-3 text-xs">
+                  {STAFF_MODULES.map((mod) => (
+                    <label key={mod} className="inline-flex items-center gap-1.5 text-[var(--dark3)]">
+                      <input
+                        type="checkbox"
+                        checked={stModules.includes(mod)}
+                        onChange={(e) =>
+                          setStModules((prev) =>
+                            e.target.checked ? [...prev, mod] : prev.filter((m) => m !== mod)
+                          )
+                        }
+                      />
+                      {mod.replace(/_/g, " ")}
+                    </label>
+                  ))}
+                </div>
+              </form>
+
+              <div className="gk-card overflow-x-auto">
+                {staff.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-[var(--mid)]">No staff accounts found.</div>
+                ) : (
+                  <table className="w-full text-xs text-left">
                     <thead className="bg-[var(--surface)] text-[var(--mid)] border-b border-[var(--border)]">
                       <tr>
                         <th className="py-2.5 px-4">Staff</th>
@@ -541,12 +1002,29 @@ export default function AdminTrustSafetyPage() {
                         <tr key={s.id}>
                           <td className="py-3 px-4">
                             <div className="font-semibold">{s.full_name}</div>
-                            <div className="font-mono text-[11px] text-[var(--mid)]">{s.mobile}</div>
+                            <div className="font-mono text-[11px] text-[var(--mid)]">{s.email || s.mobile || "—"}</div>
                           </td>
                           <td className="py-3 px-4">
-                            {Array.isArray(s.modules) && s.modules.length > 0
-                              ? s.modules.join(", ")
-                              : "—"}
+                            <div className="flex flex-wrap gap-2">
+                              {STAFF_MODULES.map((mod) => {
+                                const has = Array.isArray(s.modules) && s.modules.includes(mod);
+                                return (
+                                  <label key={mod} className="inline-flex items-center gap-1 text-[11px]">
+                                    <input
+                                      type="checkbox"
+                                      checked={has}
+                                      onChange={(e) => {
+                                        const next = e.target.checked
+                                          ? Array.from(new Set([...(s.modules || []), mod]))
+                                          : (s.modules || []).filter((m) => m !== mod);
+                                        setStaff((prev) => prev.map((row) => (row.id === s.id ? { ...row, modules: next } : row)));
+                                      }}
+                                    />
+                                    {mod.replace(/_/g, " ")}
+                                  </label>
+                                );
+                              })}
+                            </div>
                           </td>
                           <td className="py-3 px-4">
                             <StatusBadge variant={s.account_status === "ACTIVE" ? "green" : "amber"}>
@@ -554,17 +1032,196 @@ export default function AdminTrustSafetyPage() {
                             </StatusBadge>
                           </td>
                           <td className="py-3 px-4">
-                            <button
-                              type="button"
-                              onClick={() => deleteAccount(s.id, `staff "${s.full_name}"`)}
-                              className="gk-btn-outline text-[11px] py-1 px-2 border-[var(--red)]/30 text-[var(--red)]"
-                            >
-                              Delete
-                            </button>
+                            <div className="flex flex-wrap gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => updateStaffModules(s.id, s.modules.filter((m) => !m.startsWith("AGENCY:")))}
+                                className="gk-btn-outline text-[11px] py-1 px-2"
+                              >
+                                Save Modules
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => toggleUserSuspension(s.id, s.account_status === "SUSPENDED", `staff "${s.full_name}"`)}
+                                className="gk-btn-outline text-[11px] py-1 px-2"
+                              >
+                                {s.account_status === "SUSPENDED" ? "Reinstate" : "Suspend"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteAccount(s.id, `staff "${s.full_name}"`)}
+                                className="gk-btn-outline text-[11px] py-1 px-2 border-[var(--red)]/30 text-[var(--red)]"
+                              >
+                                Delete
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       ))}
                     </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+          )}
+
+          {tab === "TUTORS" && (
+            <div className="space-y-4">
+              <form onSubmit={createTutor} className="gk-card p-4 grid sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end">
+                <div>
+                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Full Name *</label>
+                  <input className="gk-input text-xs" required value={tuName} onChange={(e) => setTuName(e.target.value)} placeholder="Tutor name" />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Email</label>
+                  <input className="gk-input text-xs" type="email" value={tuEmail} onChange={(e) => setTuEmail(e.target.value)} placeholder="tutor@example.com" />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Mobile</label>
+                  <input className="gk-input text-xs font-mono" maxLength={10} value={tuMobile} onChange={(e) => setTuMobile(e.target.value.replace(/\D/g, ""))} placeholder="9XXXXXXXXX" />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">City</label>
+                  <select className="gk-input text-xs" value={tuCityId} onChange={(e) => setTuCityId(e.target.value)}>
+                    <option value="">Unassigned</option>
+                    {cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Agency (optional)</label>
+                  <select className="gk-input text-xs" value={tuAgencyId} onChange={(e) => setTuAgencyId(e.target.value)}>
+                    <option value="">Independent</option>
+                    {agencies.map((a) => <option key={a.id} value={a.id}>{a.agency_name}</option>)}
+                  </select>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-xs text-[var(--dark3)]">
+                    <input type="checkbox" checked={tuDirectAccess} onChange={(e) => setTuDirectAccess(e.target.checked)} />
+                    Direct Access
+                  </label>
+                  <button type="submit" className="gk-btn-primary text-xs py-2">
+                    <Plus className="w-3.5 h-3.5" /> Create Tutor
+                  </button>
+                </div>
+              </form>
+
+              <div className="gk-card overflow-x-auto">
+                {tutors.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-[var(--mid)]">No tutors registered yet.</div>
+                ) : (
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-[var(--surface)] text-[var(--mid)] border-b border-[var(--border)]">
+                      <tr>
+                        <th className="py-2.5 px-4">Tutor</th>
+                        <th className="py-2.5 px-4">City</th>
+                        <th className="py-2.5 px-4">Completeness</th>
+                        <th className="py-2.5 px-4">Status</th>
+                        <th className="py-2.5 px-4">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)]">
+                      {tutors.map((t) => (
+                        <tr key={t.id}>
+                          <td className="py-3 px-4 font-semibold">{t.full_name || "Unnamed Tutor"}</td>
+                          <td className="py-3 px-4">{t.city_name || "—"}</td>
+                          <td className="py-3 px-4">{t.profile_completeness}%</td>
+                          <td className="py-3 px-4">
+                            <StatusBadge variant={accountStatusVariant(t.account_status)}>
+                              {t.account_status}
+                            </StatusBadge>
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="flex flex-wrap gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => toggleTutorBusy(t.id, t.availability_status, t.full_name || "Tutor")}
+                                className="gk-btn-outline text-[11px] py-1 px-2"
+                              >
+                                {t.availability_status === "BUSY" ? "Set Available" : "Mark Busy"}
+                              </button>
+                              {(Boolean(t.response_penalty_active) || Number(t.consecutive_ignores ?? 0) > 0) && (
+                                <button
+                                  type="button"
+                                  onClick={() => resetTutorPenalty(t.id, t.full_name || "Tutor")}
+                                  className="gk-btn-outline text-[11px] py-1 px-2 border-[var(--amber)]/40 text-[var(--amber)]"
+                                >
+                                  Clear Penalty ({Number(t.consecutive_ignores ?? 0)})
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => suspendTutor(t.id, t.account_status === "SUSPENDED", t.full_name || "Tutor")}
+                                className="gk-btn-outline text-[11px] py-1 px-2"
+                              >
+                                {t.account_status === "SUSPENDED" ? "Reinstate" : "Suspend"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteAccount(t.user_id, `tutor "${t.full_name || t.id}"`)}
+                                className="gk-btn-outline text-[11px] py-1 px-2 border-[var(--red)]/30 text-[var(--red)]"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+          )}
+
+          {tab === "STUDENTS" && (
+            <div className="gk-card overflow-x-auto">
+              {students.length === 0 ? (
+                <div className="p-6 text-center text-xs text-[var(--mid)]">No student accounts yet.</div>
+              ) : (
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-[var(--surface)] text-[var(--mid)] border-b border-[var(--border)]">
+                    <tr>
+                      <th className="py-2.5 px-4">Student</th>
+                      <th className="py-2.5 px-4">Contact</th>
+                      <th className="py-2.5 px-4">Area</th>
+                      <th className="py-2.5 px-4">Requirements</th>
+                      <th className="py-2.5 px-4">Status</th>
+                      <th className="py-2.5 px-4">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {students.map((st) => (
+                      <tr key={st.id}>
+                        <td className="py-3 px-4 font-semibold">{st.full_name || "Unnamed Student"}</td>
+                        <td className="py-3 px-4 font-mono text-[11px]">{st.email || st.mobile || "—"}</td>
+                        <td className="py-3 px-4">{st.area_name || "—"}</td>
+                        <td className="py-3 px-4">{st.requirements_count}</td>
+                        <td className="py-3 px-4">
+                          <StatusBadge variant={accountStatusVariant(st.account_status)}>
+                            {st.account_status}
+                          </StatusBadge>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex flex-wrap gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => toggleUserSuspension(st.id, st.account_status === "SUSPENDED", `student "${st.full_name || st.id}"`)}
+                              className="gk-btn-outline text-[11px] py-1 px-2"
+                            >
+                              {st.account_status === "SUSPENDED" ? "Reinstate" : "Suspend"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteAccount(st.id, `student "${st.full_name || st.id}"`)}
+                              className="gk-btn-outline text-[11px] py-1 px-2 border-[var(--red)]/30 text-[var(--red)]"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
                 </table>
               )}
             </div>

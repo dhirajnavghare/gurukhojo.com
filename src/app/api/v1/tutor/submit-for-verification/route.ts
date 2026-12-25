@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
-import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth } from "@/lib/server/auth";
+import {
+  apiError,
+  getClientIp,
+  isDemoModeAllowed,
+  isSameOriginRequest,
+  requireAuth,
+  writeAuditLog,
+} from "@/lib/server/auth";
 import { requireFeatureEnabled } from "@/lib/server/config-service";
 import { checkTutorRejectionLock } from "@/lib/server/fraud";
 import { isTutorAtDensityCap, notifyMainAdmins } from "@/lib/server/governance";
@@ -49,6 +56,14 @@ export async function POST(req: NextRequest) {
   const atCap = await isTutorAtDensityCap(pool, tutorId);
   const nextStatus = atCap ? "WAITLIST" : "UNDER_REVIEW";
   await pool.query("UPDATE users SET account_status = ? WHERE id = ?", [nextStatus, auth.user.sub]);
+  await writeAuditLog({
+    actorId: auth.user.sub,
+    action: "TUTOR_PROFILE_SUBMITTED",
+    entityType: "tutor_profiles",
+    entityId: tutorId,
+    newValue: { account_status: nextStatus, at_density_cap: atCap },
+    ipAddress: getClientIp(req),
+  });
   await notifyMainAdmins(
     pool,
     atCap ? "Tutor Placed on Waitlist" : "New Tutor Verification Submission",

@@ -62,3 +62,23 @@ export function sanitizeRedirectPath(nextPath: string | null | undefined, fallba
   }
   return nextPath;
 }
+
+/** Mask an email address for API list responses (Blueprint §16.1). */
+export function maskEmail(email: string | null | undefined): string | null {
+  if (!email) return null;
+  const trimmed = String(email).trim();
+  const at = trimmed.indexOf("@");
+  if (at <= 0 || at === trimmed.length - 1) return "***";
+  const local = trimmed.slice(0, at);
+  const domain = trimmed.slice(at + 1);
+  const prefix = local.slice(0, Math.min(2, local.length));
+  return `${prefix}***@${domain}`;
+}
+
+/** Mask an Indian/generic phone number for API list responses (Blueprint §16.1). */
+export function maskMobile(mobile: string | null | undefined): string | null {
+  if (!mobile) return null;
+  const digits = String(mobile).replace(/\D/g, "");
+  if (digits.length < 6) return "****";
+  return `${digits.slice(0, 2)}${"*".repeat(Math.max(2, digits.length - 6))}${digits.slice(-4)}`;
+}

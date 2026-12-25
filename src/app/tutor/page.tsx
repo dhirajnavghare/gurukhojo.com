@@ -21,6 +21,7 @@ interface TutorAssignmentRow {
   assigned_at: string;
   contact_name: string | null;
   contact_mobile: string | null;
+  contact_email?: string | null;
 }
 
 interface TutorProfileData {
@@ -34,27 +35,57 @@ interface TutorProfileData {
   lead_count_window?: number;
 }
 
+interface TutorComplaintRow {
+  id: string;
+  category: string | null;
+  description: string;
+  tutor_response: string | null;
+  status: string;
+  created_at: string;
+}
+
+interface TutorWarningRow {
+  id: string;
+  note: string | null;
+  issued_at: string;
+}
+
 export default function TutorDashboardPage() {
   const { showToast } = useRole();
   const [profile, setProfile] = useState<TutorProfileData | null>(null);
   const [assignments, setAssignments] = useState<TutorAssignmentRow[]>([]);
+  const [complaints, setComplaints] = useState<TutorComplaintRow[]>([]);
+  const [warnings, setWarnings] = useState<TutorWarningRow[]>([]);
+  const [complaintDrafts, setComplaintDrafts] = useState<Record<string, string>>({});
+  const [flagLeadId, setFlagLeadId] = useState<string | null>(null);
+  const [flagCategory, setFlagCategory] = useState<"FAKE_CONTACT" | "SPAM_PRANK" | "ABUSIVE_COMMUNICATION">("FAKE_CONTACT");
+  const [flagNote, setFlagNote] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busySaving, setBusySaving] = useState(false);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
-  const [acceptedContact, setAcceptedContact] = useState<Record<string, { name: string; mobile: string }>>({});
+  const [acceptedContact, setAcceptedContact] = useState<Record<string, { name: string; mobile: string; email?: string | null }>>({});
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [profRes, leadsRes] = await Promise.all([
+      const [profRes, leadsRes, compRes] = await Promise.all([
         fetch("/api/v1/tutor/profile", { credentials: "same-origin" }),
         fetch("/api/v1/tutor/leads", { credentials: "same-origin" }),
+        fetch("/api/v1/tutor/complaints", { credentials: "same-origin" }),
       ]);
       if (profRes.ok) {
         setProfile((await profRes.json()) as TutorProfileData);
+      }
+      if (compRes.ok) {
+        const cd = (await compRes.json()) as {
+          complaints?: TutorComplaintRow[];
+          warnings?: TutorWarningRow[];
+        };
+        setComplaints(Array.isArray(cd.complaints) ? cd.complaints : []);
+        setWarnings(Array.isArray(cd.warnings) ? cd.warnings : []);
       }
       if (!leadsRes.ok) {
         const errData = (await leadsRes.json().catch(() => ({}))) as { message?: string };
@@ -116,7 +147,7 @@ export default function TutorDashboardPage() {
       });
       const data = (await res.json().catch(() => ({}))) as {
         message?: string;
-        contact?: { name: string; mobile: string };
+        contact?: { name: string; mobile: string; email?: string | null };
       };
       if (!res.ok) {
         showToast(data.message || "Could not accept assignment.");
@@ -153,6 +184,87 @@ export default function TutorDashboardPage() {
       await loadData();
     } catch {
       showToast("Network error rejecting assignment.");
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleUpdateLeadStatus = async (
+    leadId: string,
+    status: "DEMO_SCHEDULED" | "CONVERTED" | "CLOSED"
+  ) => {
+    setActionLoadingId(leadId);
+    try {
+      const res = await fetch(`/api/v1/leads/${encodeURIComponent(leadId)}/status`, {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status,
+          close_reason: status === "CLOSED" ? "Closed by tutor from dashboard" : undefined,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { message?: string };
+      if (!res.ok) {
+        showToast(data.message || "Could not update lead status.");
+        return;
+      }
+      showToast(`Lead updated to ${status.replace(/_/g, " ")}.`);
+      await loadData();
+    } catch {
+      showToast("Network error updating lead status.");
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleRespondComplaint = async (complaintId: string) => {
+    const text = (complaintDrafts[complaintId] || "").trim();
+    if (!text) return;
+    setActionLoadingId(complaintId);
+    try {
+      const res = await fetch("/api/v1/tutor/complaints", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ complaint_id: complaintId, response: text }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { message?: string };
+      if (!res.ok) {
+        showToast(data.message || "Could not submit response.");
+        return;
+      }
+      setComplaintDrafts((prev) => ({ ...prev, [complaintId]: "" }));
+      showToast("Response submitted for Admin review.");
+      await loadData();
+    } catch {
+      showToast("Network error submitting response.");
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleFlagLead = async () => {
+    if (!flagLeadId) return;
+    setActionLoadingId(flagLeadId);
+    try {
+      const res = await fetch(`/api/v1/tutor/leads/${encodeURIComponent(flagLeadId)}/flag`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ category: flagCategory, note: flagNote.trim() }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { message?: string };
+      if (!res.ok) {
+        showToast(data.message || "Could not flag lead.");
+        return;
+      }
+      setFlagLeadId(null);
+      setFlagNote("");
+      showToast("Lead flagged & paused for Main Admin review.");
+      await loadData();
+    } catch {
+      showToast("Network error flagging lead.");
     } finally {
       setActionLoadingId(null);
     }
@@ -290,17 +402,22 @@ export default function TutorDashboardPage() {
                   <th className="py-2 px-3">Budget</th>
                   <th className="py-2 px-3">Status</th>
                   <th className="py-2 px-3">Contact</th>
+                  <th className="py-2 px-3">Progress</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]">
                 {assignments.map((item) => {
                   const localContact = acceptedContact[item.assignment_id];
+                  const revealMobile = item.contact_mobile || localContact?.mobile || "";
+                  const revealEmail = item.contact_email || localContact?.email || "";
+                  const revealName = item.contact_name || localContact?.name || "";
                   const contactLabel =
-                    item.contact_mobile
-                      ? `${item.contact_name ?? ""} · ${item.contact_mobile}`
-                      : localContact
-                      ? `${localContact.name} · ${localContact.mobile}`
+                    revealMobile || revealEmail
+                      ? `${revealName}${revealName ? " · " : ""}${revealMobile || revealEmail}`
                       : "Hidden until accepted";
+                  const canDemo = item.status === "ACCEPTED" && item.lead_status === "ACCEPTED";
+                  const canConvert = item.status === "ACCEPTED" && (item.lead_status === "ACCEPTED" || item.lead_status === "DEMO_SCHEDULED");
+                  const canClose = item.status === "ACCEPTED" && (item.lead_status === "ACCEPTED" || item.lead_status === "DEMO_SCHEDULED");
                   return (
                     <tr key={item.assignment_id}>
                       <td className="py-2.5 px-3 font-medium">
@@ -313,11 +430,66 @@ export default function TutorDashboardPage() {
                           : "—"}
                       </td>
                       <td className="py-2.5 px-3">
-                        <StatusBadge variant={leadStatusVariant(item.status)}>
-                          {item.status}
+                        <StatusBadge variant={leadStatusVariant(item.lead_status || item.status)}>
+                          {(item.lead_status || item.status).replace(/_/g, " ")}
                         </StatusBadge>
                       </td>
                       <td className="py-2.5 px-3 text-[var(--mid)]">{contactLabel}</td>
+                      <td className="py-2.5 px-3">
+                        {canDemo || canConvert || canClose ? (
+                          <div className="flex flex-wrap gap-1.5">
+                            {canDemo && (
+                              <button
+                                type="button"
+                                disabled={actionLoadingId === item.lead_id}
+                                onClick={() => void handleUpdateLeadStatus(item.lead_id, "DEMO_SCHEDULED")}
+                                className="gk-btn-outline text-[11px] py-1 px-2"
+                              >
+                                Demo
+                              </button>
+                            )}
+                            {canConvert && (
+                              <button
+                                type="button"
+                                disabled={actionLoadingId === item.lead_id}
+                                onClick={() => void handleUpdateLeadStatus(item.lead_id, "CONVERTED")}
+                                className="gk-btn-primary text-[11px] py-1 px-2"
+                              >
+                                Convert
+                              </button>
+                            )}
+                            {canClose && (
+                              <button
+                                type="button"
+                                disabled={actionLoadingId === item.lead_id}
+                                onClick={() => void handleUpdateLeadStatus(item.lead_id, "CLOSED")}
+                                className="gk-btn-outline text-[11px] py-1 px-2 border-[var(--red)]/30 text-[var(--red)]"
+                              >
+                                Close
+                              </button>
+                            )}
+                            {(item.status === "ASSIGNED" || item.status === "ACCEPTED") && (
+                              <button
+                                type="button"
+                                onClick={() => setFlagLeadId(item.lead_id)}
+                                className="gk-btn-outline text-[11px] py-1 px-2 border-[var(--amber)]/40 text-[var(--amber)]"
+                              >
+                                Flag Abuse
+                              </button>
+                            )}
+                          </div>
+                        ) : item.status === "ASSIGNED" ? (
+                          <button
+                            type="button"
+                            onClick={() => setFlagLeadId(item.lead_id)}
+                            className="gk-btn-outline text-[11px] py-1 px-2 border-[var(--amber)]/40 text-[var(--amber)]"
+                          >
+                            Flag Abuse
+                          </button>
+                        ) : (
+                          <span className="text-[var(--mid)]">—</span>
+                        )}
+                      </td>
                     </tr>
                   );
                 })}
@@ -326,6 +498,101 @@ export default function TutorDashboardPage() {
           </div>
         )}
       </div>
+
+      {(warnings.length > 0 || complaints.length > 0) && (
+        <div className="gk-card p-5 space-y-4">
+          <h2 className="text-sm font-bold text-[var(--dark)]">
+            Warnings &amp; Complaints ({warnings.length} warning{warnings.length === 1 ? "" : "s"}, {complaints.length} complaint{complaints.length === 1 ? "" : "s"})
+          </h2>
+          {warnings.length > 0 && (
+            <div className="space-y-2">
+              {warnings.map((w) => (
+                <div key={w.id} className="rounded-lg bg-[var(--amber-light)]/70 border border-[var(--amber)]/25 p-3 text-xs">
+                  <strong>Warning ({String(w.issued_at).slice(0, 10)}):</strong> {w.note || "Platform warning issued."}
+                </div>
+              ))}
+            </div>
+          )}
+          {complaints.map((c) => (
+            <div key={c.id} className="rounded-lg border border-[var(--border)] p-3 text-xs space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-[var(--dark)]">{c.category || "Complaint"}</span>
+                <StatusBadge variant={c.status === "OPEN" || c.status === "UNDER_REVIEW" ? "amber" : "green"}>
+                  {c.status.replace(/_/g, " ")}
+                </StatusBadge>
+              </div>
+              <p className="text-[var(--dark3)]">{c.description}</p>
+              {c.tutor_response ? (
+                <div className="rounded bg-[var(--surface)] px-2.5 py-1.5 text-[var(--mid)]">
+                  <strong>Your response:</strong> {c.tutor_response}
+                </div>
+              ) : (
+                <div className="flex gap-2">
+                  <input
+                    className="gk-input text-xs flex-1"
+                    placeholder="Write your response for Admin review…"
+                    value={complaintDrafts[c.id] || ""}
+                    onChange={(e) => setComplaintDrafts((prev) => ({ ...prev, [c.id]: e.target.value }))}
+                  />
+                  <button
+                    type="button"
+                    disabled={actionLoadingId === c.id || !(complaintDrafts[c.id] || "").trim()}
+                    onClick={() => void handleRespondComplaint(c.id)}
+                    className="gk-btn-primary text-[11px] py-1 px-3 disabled:opacity-50"
+                  >
+                    Respond
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {flagLeadId && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="flag-lead-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+        >
+          <div className="gk-card w-full max-w-md p-5 space-y-3">
+            <h2 id="flag-lead-title" className="text-base font-bold text-[var(--dark)]">
+              Flag Fraudulent or Abusive Lead
+            </h2>
+            <p className="text-xs text-[var(--mid)]">
+              This pauses the lead and sends it immediately to Main Admin review.
+            </p>
+            <select
+              className="gk-input text-xs"
+              value={flagCategory}
+              onChange={(e) => setFlagCategory(e.target.value as "FAKE_CONTACT" | "SPAM_PRANK" | "ABUSIVE_COMMUNICATION")}
+            >
+              <option value="FAKE_CONTACT">Fake or unreachable contact info</option>
+              <option value="SPAM_PRANK">Spam or prank submission</option>
+              <option value="ABUSIVE_COMMUNICATION">Abusive or threatening communication</option>
+            </select>
+            <textarea
+              className="gk-input min-h-[80px] text-xs"
+              placeholder="Brief details for Main Admin (optional)"
+              value={flagNote}
+              onChange={(e) => setFlagNote(e.target.value)}
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setFlagLeadId(null)} className="gk-btn-outline text-xs">
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={actionLoadingId === flagLeadId}
+                onClick={() => void handleFlagLead()}
+                className="gk-btn-primary text-xs"
+              >
+                Flag &amp; Pause Lead
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

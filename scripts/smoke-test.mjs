@@ -238,8 +238,11 @@ async function main() {
     ["POST", "/api/v1/admin/privacy-requests/p-1/resolve"],
     ["POST", "/api/v1/agency/staff"],
     ["POST", "/api/v1/agency/tutors"],
+    ["PATCH", "/api/v1/admin/users/u-1"],
     ["DELETE", "/api/v1/admin/users/u-1"],
     ["POST", "/api/v1/tutors"],
+    ["POST", "/api/v1/tutor/complaints"],
+    ["POST", "/api/v1/tutor/leads/l-1/flag"],
     ["POST", "/api/v1/complaints"],
     ["POST", "/api/v1/privacy/grievances"],
   ]) {
@@ -328,13 +331,13 @@ async function main() {
       });
       assert.equal(res.status, 503);
     });
-    await check("POST /api/v1/leads fails closed when lead_generation disabled -> 503", async () => {
+    await check("POST /api/v1/leads validates JWT first -> 401", async () => {
       const res = await fetch(`${BASE}/api/v1/leads`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ consent_accepted: false }),
       });
-      assert.equal(res.status, 503);
+      assert.equal(res.status, 401);
     });
   } else {
     await check(
@@ -384,15 +387,15 @@ async function main() {
       assert.equal(json.error_code, "PARENTAL_CONSENT_REQUIRED");
     });
 
-    await check("POST /api/v1/leads rejects missing consent -> 400", async () => {
+    await check("POST /api/v1/leads validates JWT first -> 401", async () => {
       const res = await fetch(`${BASE}/api/v1/leads`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ consent_accepted: false }),
       });
-      assert.equal(res.status, 400);
+      assert.equal(res.status, 401);
       const json = await res.json();
-      assert.equal(json.error_code, "CONSENT_REQUIRED");
+      assert.equal(json.error_code, "UNAUTHORIZED");
     });
   }
 

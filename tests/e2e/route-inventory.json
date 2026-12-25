@@ -2,6 +2,7 @@
   "routes": [
     { "route": "/", "role": "PUBLIC", "classification": "READ", "specFile": "tests/e2e/public-read.spec.ts" },
     { "route": "/search", "role": "PUBLIC", "classification": "READ", "specFile": "tests/e2e/public-read.spec.ts" },
+    { "route": "/about", "role": "PUBLIC", "classification": "READ", "specFile": "tests/e2e/public-read.spec.ts" },
     { "route": "/tutors/[id]", "role": "PUBLIC", "classification": "READ", "specFile": "tests/e2e/public-read.spec.ts" },
     { "route": "/auth", "role": "PUBLIC", "classification": "READ", "specFile": "tests/e2e/public-read.spec.ts" },
     { "route": "/privacy", "role": "PUBLIC", "classification": "READ", "specFile": "tests/e2e/public-read.spec.ts" },

@@ -90,6 +90,23 @@ test("Schema manifest captures all tables, altered columns, nullability, views, 
   assert.equal(schema.tables.get("areas").columns.get("created_by").nullable, true);
   // Migration 010 tracks one-time reference seeds
   assert.equal(schema.tables.has("schema_seeds"), true);
+  // Migration 011 adds tutor complaint response columns
+  assert.equal(schema.tables.get("complaints").columns.get("tutor_response").nullable, true);
+  assert.equal(schema.tables.get("complaints").columns.get("tutor_responded_at").nullable, true);
+  // Migration 012 enforces single ACCEPTED assignment per lead
+  assert.equal(schema.tables.get("lead_assignments").columns.get("accepted_lead_id").nullable, true);
+  assert.equal(schema.tables.get("lead_assignments").indexes.has("uq_lead_single_accepted"), true);
+  // Migration 013 reserves §16.6 tutor rating data model (post-MVP)
+  assert.equal(schema.tables.has("tutor_ratings"), true);
+  assert.equal(schema.tables.get("tutor_ratings").indexes.has("uq_tr_lead_student"), true);
+  assert.equal(schema.tables.get("tutor_ratings").columns.has("teaching_clarity"), true);
+  assert.equal(schema.tables.get("tutor_ratings").columns.has("punctuality"), true);
+  assert.equal(schema.tables.get("tutor_ratings").columns.has("communication"), true);
+  assert.equal(schema.tables.get("tutor_ratings").columns.has("overall_satisfaction"), true);
+  assert.equal(schema.tables.get("tutor_metrics").columns.get("avg_rating").nullable, true);
+  assert.equal(schema.tables.get("tutor_metrics").columns.has("rating_count"), true);
+  // Migration 014 adds composite index (tutor_id, day_of_week) for §17.4 NOT EXISTS check
+  assert.equal(schema.tables.get("tutor_busy_slots").indexes.has("idx_tbs_tutor_day"), true);
   // Generated columns with `IS NOT NULL` inside AS(...) remain nullable
   assert.equal(schema.tables.get("users").columns.get("active_mobile").nullable, true);
   assert.equal(schema.tables.get("users").columns.get("active_email").nullable, true);

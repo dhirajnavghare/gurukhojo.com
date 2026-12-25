@@ -1,13 +1,19 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Lock, Save, Send } from "lucide-react";
+import { FileUp, Lock, Save, Send } from "lucide-react";
+import { fetchSearchData } from "@/lib/api";
 import { useRole } from "@/lib/role-context";
 import { StatusBadge } from "@/components/StatusBadge";
+import type { AreaPublic } from "@/lib/types";
 
 export default function TutorEditProfilePage() {
   const { showToast } = useRole();
   const [bio, setBio] = useState("");
+  const [photoKey, setPhotoKey] = useState("");
+  const [areas, setAreas] = useState<AreaPublic[]>([]);
+  const [selectedAreas, setSelectedAreas] = useState<string[]>([]);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -17,15 +23,83 @@ export default function TutorEditProfilePage() {
   const [submittingReq, setSubmittingReq] = useState(false);
 
   useEffect(() => {
-    fetch("/api/v1/tutor/profile", { credentials: "same-origin" })
-      .then(async (r) => {
+    Promise.all([
+      fetchSearchData().catch(() => ({ data: { areas: [] as AreaPublic[], categories: [] } })),
+      fetch("/api/v1/tutor/profile", { credentials: "same-origin" }),
+    ])
+      .then(async ([searchRes, r]) => {
+        setAreas(searchRes.data.areas);
         if (!r.ok) return;
-        const data = (await r.json()) as { bio?: string | null };
+        const data = (await r.json()) as {
+          bio?: string | null;
+          photo_s3_key?: string | null;
+          service_area_ids?: string[];
+        };
         if (typeof data.bio === "string") setBio(data.bio);
+        if (typeof data.photo_s3_key === "string") setPhotoKey(data.photo_s3_key);
+        if (Array.isArray(data.service_area_ids)) {
+          setSelectedAreas(data.service_area_ids.map(String));
+        }
       })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, []);
+
+  const toggleArea = (id: string) => {
+    const area = areas.find((a) => a.id === id);
+    if (!area) return;
+    if (selectedAreas.includes(id)) {
+      setSelectedAreas((prev) => prev.filter((x) => x !== id));
+      return;
+    }
+    if (selectedAreas.length >= 5) {
+      showToast("SERVICE_AREA_LIMIT_REACHED: Max 5 service areas allowed.");
+      return;
+    }
+    const existingCity = areas.find((a) => a.id === selectedAreas[0])?.city_id;
+    if (existingCity && existingCity !== area.city_id) {
+      showToast("Single-city constraint: all service areas must be within the same city.");
+      return;
+    }
+    setSelectedAreas((prev) => [...prev, id]);
+  };
+
+  const handlePhotoUpload = async (file: File) => {
+    setError(null);
+    setUploadingPhoto(true);
+    try {
+      const form = new FormData();
+      form.append("doc_type", "OTHER");
+      form.append("file", file);
+      const res = await fetch("/api/v1/tutor/documents", {
+        method: "POST",
+        credentials: "same-origin",
+        body: form,
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok || !body?.s3_key) {
+        setError(body?.message || "Profile photo upload failed.");
+        return;
+      }
+      setPhotoKey(String(body.s3_key));
+      const saveRes = await fetch("/api/v1/tutor/profile", {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ photo_s3_key: body.s3_key }),
+      });
+      if (!saveRes.ok) {
+        const errBody = await saveRes.json().catch(() => null);
+        setError(errBody?.message || "Could not save uploaded photo.");
+        return;
+      }
+      showToast("Profile photo updated.");
+    } catch {
+      setError("Network error uploading photo.");
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
 
   const handleSaveBio = async () => {
     setError(null);
@@ -35,7 +109,11 @@ export default function TutorEditProfilePage() {
         method: "PUT",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ bio }),
+        body: JSON.stringify({
+          bio,
+          service_area_ids: selectedAreas,
+          ...(photoKey ? { photo_s3_key: photoKey } : {}),
+        }),
       });
       if (!res.ok) {
         const errData = (await res.json().catch(() => ({}))) as { message?: string };
@@ -110,6 +188,53 @@ export default function TutorEditProfilePage() {
             value={bio}
             onChange={(e) => setBio(e.target.value)}
           />
+        </div>
+        <div>
+          <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+            Profile Photo (JPEG / PNG)
+          </label>
+          <label className="gk-btn-outline inline-flex items-center gap-2 text-xs cursor-pointer">
+            <FileUp className="w-3.5 h-3.5" />
+            {uploadingPhoto ? "Uploading…" : photoKey ? "Replace Profile Photo" : "Upload Profile Photo"}
+            <input
+              type="file"
+              accept="image/jpeg,image/png"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void handlePhotoUpload(f);
+                e.target.value = "";
+              }}
+            />
+          </label>
+        </div>
+        <div>
+          <label className="text-xs font-semibold text-[var(--dark3)] block mb-2">
+            Service Areas (Max 5 · Single-city constraint · {selectedAreas.length}/5)
+          </label>
+          {areas.length === 0 ? (
+            <div className="text-xs text-[var(--mid)]">No active localities loaded.</div>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {areas.map((area) => {
+                const active = selectedAreas.includes(area.id);
+                return (
+                  <button
+                    key={area.id}
+                    type="button"
+                    onClick={() => toggleArea(area.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                      active
+                        ? "bg-[var(--brand-light)] text-[var(--brand)] border-[var(--brand)]"
+                        : "bg-white text-[var(--dark3)] border-[var(--border)]"
+                    }`}
+                  >
+                    {area.name} ({area.city_name})
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
         <button
           type="button"

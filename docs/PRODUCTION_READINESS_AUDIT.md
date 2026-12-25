@@ -1,107 +1,91 @@
-# GuruKhojo — Master Production Readiness Audit & Verification Checklist
+# GuruKhojo — Production Readiness Audit
 
 **Project:** GuruKhojo (`https://gurukhojo.com` | Staging: `https://qa.gurukhojo.com`)  
 **Repository:** `https://github.com/dhirajnavghare/gurukhojo.com`  
-**Hosting Target:** Hostinger Premium Web Hosting (Node.js 20+, MySQL / MariaDB 10.6+, no VPS/Docker/root required)  
+**Hosting Target:** Hostinger Premium Web Hosting (Node.js 20/22, MySQL 8.0 / MariaDB 10.6+, no VPS/Docker/root)  
+**Branch Audited:** `test` (uncommitted working tree prior to PR `test` → `qa` → `main`)  
 **Audit Date:** 2026-12-25
 
 ---
 
-## 1. Architecture & Module Dependency Summary
+## 1. Architecture & Complete Repository Inventory
 
-- **Frontend:** Next.js `16.5.3` (App Router, React `19.3.1`, TypeScript `5.7`, Tailwind CSS `4.1`), **27 page routes**, 0 broken internal links, 0 `href="#"` placeholders, 0 `MOCK_*` imports inside portal screens.
-- **API Layer:** **67 route handlers** under `src/app/api/**` covering Public Search, Capabilities, Adaptive OTP & Optional `scrypt` Password Auth, Student Leads, Tutor Onboarding/Documents/Schedule, Agency Management, Staff Redaction, Admin Governance/Verification/Config/Rollback/Diagnostics, Complaints, DPDP Privacy Rights, Notifications, Health/Readiness, and `CRON_SECRET`-protected Background Jobs.
-- **Security Gate:** `src/proxy.ts` enforces HS256 JWT + role-to-portal RBAC on `/admin`, `/staff`, `/agency`, `/tutor`, `/student`; API handlers additionally enforce `requireAuth()` / `requireStaffPermission()`, live MySQL `sessions` revocation, live `users.role === claims.role` verification, `isSameOriginRequest()` (`Origin` + `Sec-Fetch-Site: cross-site`), parameterized SQL everywhere, and security headers (`CSP`, `HSTS`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`).
-- **Database:** MySQL / MariaDB with deploy-time idempotent migrations (`001`, `003`–`010`), one-time tracked reference seed `database/mysql/seeds/reference_data.sql` (`npm run db:seed`, tracked in `schema_seeds`), and env-driven initial admin bootstrap (`scripts/bootstrap-admin.mjs`). Zero schema mutations run at request time.
-- **Adaptive Capabilities & Config:** `src/lib/config-schema.ts` + `src/lib/server/config-service.ts` + `platform_settings` (30s TTL cache invalidated immediately on save, audit logged with rollback).
+- **Frontend:** Next.js `16.5.3` (App Router, React `19.3.1`, TypeScript `5.7`, Tailwind CSS `4.1`), **27 page routes**, **7 reusable components** under `src/components/`, **0 `dangerouslySetInnerHTML`/`eval`/TS `any` sinks**, **0 tracked `.env`/key/secret files**.
+- **Backend API:** **73 route handlers** under `src/app/api/**` covering Health/Readiness, Capabilities, Adaptive OTP & Optional `scrypt` Password Auth, Public Search + Nearest-Area Haversine GPS, Student Leads/Profile, Tutor Onboarding/Documents/Schedule/Leads/Complaints/Flag Abuse, Agency Onboarding/Leads/Tutors/Staff/Complaints, Staff Redaction Queue, Admin KPI/Monitoring/Verification/Leads/Governance/Config/Rollback/Providers/Complaints/Blacklist/Users/Students/Audit, DPDP Privacy Rights, Notifications, and `CRON_SECRET`-protected Background Jobs.
+- **Database:** MySQL / MariaDB with **13 sequential deploy-time migrations** (`001`, `003`–`014`; `002` is demo-only seed) totaling **42 tables, 2 views, 8 triggers**, plus one-time reference seed `database/mysql/seeds/reference_data.sql` (`reference_data_v1`, 22 statements, zero fake accounts/tutors) and env-driven initial admin bootstrap (`scripts/bootstrap-admin.mjs`).
+- **Route & API Security Gate:** `src/proxy.ts` enforces HS256 JWT signature/expiry + role-to-portal RBAC on `/admin`, `/staff`, `/agency`, `/tutor`, `/student`; API handlers additionally enforce `requireAuth()` / `requireStaffPermission()` / `resolveAgencyScope()`, live DB session revocation, live `users.role === claims.role`, `isSameOriginRequest()` (`Origin` + `Sec-Fetch-Site: cross-site`), parameterized SQL, and security headers in `next.config.ts`.
+- **Dependencies:** `lucide-react`, `mysql2`, `next`, `nodemailer`, `react`, `react-dom` (lean footprint; `npm audit --audit-level=high`: **0 vulnerabilities** across all severities).
+- **Exclusions:** `node_modules/`, `.next/`, `.git/`, and local runtime artifacts (`.private-uploads/`, `qa-results/`) are excluded from source audit.
 
 ```
-Browser UI (27 pages)
-   │  HttpOnly SameSite=Lax Secure cookie (`gk_jwt`)
+Browser (27 pages, AppShell + RoleProvider hydrated via /api/v1/auth/session)
+   │  HttpOnly, SameSite=Lax, Secure cookie (`gk_jwt`)
    ▼
-src/proxy.ts (JWT + RBAC page guard)
+src/proxy.ts (JWT + role-to-portal RBAC guard)
    ▼
-Next.js API Handlers (67 routes)
-   ├── Adaptive Config & Capabilities (`config-service.ts` -> `platform_settings` + env)
-   ├── Auth & Sessions (`auth.ts`, `password.ts` -> `users`, `otp_verifications`, `password_reset_tokens`, `sessions`)
-   ├── Lead Matching Engine (`lead-engine.ts`, `matching-utils.ts` -> `leads`, `lead_assignments`, `lead_events`)
-   ├── Governance & Notifications (`governance.ts`, `integrations.ts`, `providers.ts` -> `notifications`, `notification_deliveries`)
-   └── Private Storage (`storage.ts` -> `.private-uploads/` outside `public/` or S3)
+73 Next.js App Router API Handlers
+   ├── config-service.ts   -> platform_settings (30s LRU cache + rollback)
+   ├── auth.ts / auth-crypto.ts / password.ts -> users, sessions, otp_verifications, password_reset_tokens
+   ├── lead-engine.ts / jobs.ts -> leads, lead_assignments (1 ASSIGNED + 1 ACCEPTED), lead_events, tutor_metrics
+   ├── governance.ts / integrations.ts / providers.ts -> notifications, notification_deliveries, SMTP/MSG91
+   ├── fraud.ts / rate-limit.ts / metrics.ts / cache.ts -> abuse_flags, bounded in-process state
+   └── storage.ts -> .private-uploads/ outside public_html (optional AES-256-GCM via DOC_ENCRYPTION_KEY)
 ```
 
 ---
 
-## 2. Security Audit & Remediations Applied
+## 2. Findings & Remediations (Cumulative Through This Audit)
 
-| Area | Finding | Fix Applied | File(s) |
-| :--- | :--- | :--- | :--- |
-| RBAC / Stale Role | Demoted users retained old JWT role until expiry | Verify `u.role === claims.role` on every DB-backed session check | `src/lib/server/auth.ts` |
-| CSRF | `Origin`-less cross-site requests ignored Fetch Metadata | Reject `Sec-Fetch-Site: cross-site` | `src/lib/server/auth.ts` |
-| Cookie Hygiene | `proxy.ts` cleared `gk_jwt` without matching `sameSite`/`secure` | Aligned clear flags with login/logout cookies | `src/proxy.ts` |
-| Notifications | Unconfigured `sendSms`/`sendEmail` returned `{ delivered: true, provider: "log" }` & logged SMS bodies (risk of leaking OTP/setup tokens) | Return `delivered: false`; omit SMS body from logs; only insert `notification_deliveries` when provider env exists | `src/lib/server/integrations.ts`, `src/lib/server/governance.ts` |
-| File Upload DoS | `file.arrayBuffer()` buffered uploads before checking size cap | Validate `doc_type` and `file.size <= maxBytes` **before** buffering into RAM | `src/app/api/v1/tutor/documents/route.ts` |
-| Density Cap Integrity | Saving tutor service areas inserted empty string `''` for `pincode` | Lookup real `pincode` from active `areas` row; reject invalid/inactive areas | `src/app/api/v1/tutor/profile/route.ts` |
-| DPDP Erasure (Email-Only) | `sha256Hex(u.mobile)` threw `TypeError` for email-only users (`mobile = NULL`); `contact_email` was not redacted | Null-safe hash `u.mobile \|\| u.email \|\| u.id`; redact both `contact_mobile` and `contact_email` | `src/app/api/v1/admin/privacy-requests/[id]/resolve/route.ts` |
-| Tenant Isolation | `admin/staff` `PUT` wiped `AGENCY:<id>` scope rows on module update | Scope `DELETE` with `AND module_key NOT LIKE 'AGENCY:%'`; verify `STAFF` row exists | `src/app/api/v1/admin/staff/route.ts` |
-| Timing Side-Channel | Agency setup token used `!==` instead of constant-time compare; response returned random `uuidv7()` | Switched to `safeEqual()`; return actual `agency_profiles.id` | `src/app/api/v1/agency/setup/complete/route.ts` |
-| Optional Password Auth | No password login / reset option for environments desiring it | Added zero-dependency Node `scrypt` (`N=16384, r=8, p=1`), policy check, CSPRNG SHA-256 reset tokens (30m TTL, single-use), session revocation, behind `auth_password_enabled=false` | `src/lib/server/password.ts`, `007_optional_password_auth.sql`, `src/app/api/v1/auth/password/*` |
-| Validation & Audit Gaps | Unbounded inputs / missing `affectedRows` / missing `audit_logs` / filtered `total_count` bugs | Fixed across `admin/feedback`, `admin/complaints`, `complaints`, `admin/complaints/[id]/resolve`, `staff/documents/[id]`, `admin/tutors/[id]/verify`, `agency/tutors`, `leads/[id]`, `students/profile`, `admin/leads`, `admin/leads/[id]/reassign`, `admin/blacklist`, `admin/areas`, `admin/governance`, `tutor/busy-slots`, `auth/session`, `privacy/[type]` | Multiple routes under `src/app/api/v1/` |
-
-> **Why `scrypt` instead of native `argon2`:** Node.js built-in `crypto.scrypt` is OWASP-aligned, requires **zero** new dependencies, and compiles cleanly on Hostinger shared hosting (where native `argon2` C++ bindings frequently fail).
-
----
-
-## 3. Master Functionality Verification Checklist
-
-Status legend: **Fully Implemented & Tested** | **Implemented but Needs Testing** (requires live MySQL / SMTP / MSG91 / CI run) | **Partially Implemented** | **Not Implemented**
-
-| Feature | Role | Frontend | API Endpoint(s) | DB Dependencies | Permissions / Guard | Status |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| Public homepage & legal policies (7 pages) | PUBLIC | `/`, `/privacy`, `/terms`, `/disclaimer`, `/acceptable-use`, `/intellectual-property`, `/contact` | — | None | Public (noindex on non-prod) | Fully Implemented & Tested |
-| Anonymous tutor search & profile | PUBLIC | `/search`, `/tutors/[id]` | `GET /api/v1/search/{data,tutors,tutors/[id]}` | `cities`, `areas`, `subjects`, `tutor_profiles` | Public (`guest_browsing` flag) | Fully Implemented & Tested |
-| Adaptive capability discovery | PUBLIC | `/auth`, `RequirementModal` | `GET /api/v1/capabilities` | `platform_settings` | Public (zero secrets) | Fully Implemented & Tested |
-| Adaptive OTP auth (`EMAIL`/`SMS`/`EITHER`/`DISABLED`) | ALL | `/auth` | `POST /api/v1/auth/otp/{request,verify}` | `users`, `otp_verifications`, `sessions`, `consent_logs` | CSRF + Rate limit + Fail-closed | Fully Implemented & Tested *(live SMS/email send needs MySQL + SMTP/MSG91)* |
-| Optional `scrypt` password login, set/change & email reset | ALL | `/auth` (when enabled), `/admin/settings` toggle | `POST /api/v1/auth/password/{login,set,forgot,reset}` | `users.password_hash`, `password_reset_tokens`, `sessions` | CSRF + Rate limit + `auth_password_enabled` + Session revocation | Implemented but Needs Testing *(unit + fail-closed `503` verified; full MySQL 8.0 + SMTP E2E pending Migration `007` deploy)* |
-| Dual-channel `BOTH` simultaneous verification | ALL | `/auth` | `POST /api/v1/auth/otp/verify` | `otp_verifications` | Enforces both providers active | Partially Implemented *(single channel per verify call; multi-step pending state not yet built)* |
-| Session inspection & logout revocation | ALL | `AppShell` | `GET /api/v1/auth/session`, `POST /api/v1/auth/logout` | `sessions`, `users` | JWT + live DB check + role match | Fully Implemented & Tested *(revocation needs live MySQL check)* |
-| Student lead submission, view, cancel | STUDENT | `RequirementModal`, `/student` | `GET/POST /api/v1/leads`, `GET/DELETE /api/v1/leads/[id]` | `student_requirements`, `leads`, `lead_events` | Auth + Consent + Owner-only | Implemented but Needs Testing *(consent/CSRF/auth tested; live DB E2E needs MySQL)* |
-| Student profile save | STUDENT | `/student` | `GET/PUT /api/v1/students/profile` | `student_profiles`, `areas` | `STUDENT` | Implemented but Needs Testing |
-| Tutor onboarding wizard & real pincode areas | TUTOR | `/tutor/wizard`, `/tutor/profile` | `GET/PUT /api/v1/tutor/profile`, `POST /api/v1/tutor/submit-for-verification` | `tutor_profiles`, `tutor_subjects`, `tutor_service_areas`, `areas` | `TUTOR` + Density Cap | Implemented but Needs Testing |
-| Tutor document upload, magic-byte & download | TUTOR, STAFF, MAIN_ADMIN | `/tutor/wizard`, `/staff` | `GET/POST /api/v1/tutor/documents`, `GET .../download` | `tutor_documents`, `.private-uploads/` | Owner / `DOC_VERIFICATION` | Implemented but Needs Testing |
-| Tutor schedule & availability | TUTOR | `/tutor/schedule`, `/tutor` | `PATCH /api/v1/tutor/availability`, `GET/PUT /api/v1/tutor/busy-slots` | `tutor_profiles`, `tutor_busy_slots` | `TUTOR` | Implemented but Needs Testing |
-| Lead accept/reject rotation & status updates | TUTOR, AGENCY_ADMIN, MAIN_ADMIN | `/tutor`, `/agency`, `/admin/leads` | `POST /api/v1/lead-assignments/[id]/{accept,reject}`, `PATCH /api/v1/leads/[id]/status` | `leads`, `lead_assignments`, `lead_events` | Owner + state machine | Implemented but Needs Testing |
-| Agency console, setup link, tutors, scoped staff | AGENCY_ADMIN | `/agency`, `/agency/staff`, `/agency/onboarding` | `/api/v1/agency/{leads,tutors,staff,setup/complete}` | `agency_profiles`, `users`, `staff_permissions` | `AGENCY_ADMIN` + `AGENCY:<id>` scope | Implemented but Needs Testing |
-| Staff manual redaction queue & lock takeover | STAFF, MAIN_ADMIN | `/staff` | `GET /api/v1/staff/redaction-queue`, `POST /api/v1/staff/documents/[id]` | `tutor_documents`, `audit_logs` | `DOC_VERIFICATION` | Implemented but Needs Testing |
-| Admin KPI, verification, leads override, governance, trust/safety, feedback | MAIN_ADMIN, STAFF | `/admin/*` | `/api/v1/admin/*` | All core tables + `audit_logs` | `MAIN_ADMIN` / module perms | Implemented but Needs Testing |
-| Adaptive Configuration Center, Audit & Rollback, Provider Test | MAIN_ADMIN | `/admin/settings` | `GET/PUT /api/v1/admin/config`, `POST .../rollback`, `POST .../providers/test` | `platform_settings`, `audit_logs` | `MAIN_ADMIN` + CSRF | Fully Implemented & Tested *(config matrix + auth/CSRF verified; live DB rollback pending)* |
-| Complaints filing & auto-suspension threshold | STUDENT, TUTOR, MAIN_ADMIN | `/student`, `/tutor`, `/admin/trust-safety` | `POST /api/v1/complaints`, `GET /api/v1/admin/complaints`, `POST .../resolve` | `complaints`, `tutor_warnings`, `sessions` | Role + `COMPLAINT_MGMT` | Implemented but Needs Testing |
-| DPDP access/erasure/grievance requests & consent log | PUBLIC (grievance), AUTH (access/erasure) | `/data-rights` | `POST /api/v1/privacy/[type]`, `GET /api/v1/privacy/consents`, `POST .../resolve` | `privacy_requests`, `consent_logs`, `users` | Rate limit + Auth + `MAIN_ADMIN` | Implemented but Needs Testing |
-| Background cron jobs (expiry, retention, waitlist) | SYSTEM | — | `POST /api/v1/cron/run` | All operational tables | `CRON_SECRET` (`safeEqual`) | Implemented but Needs Testing |
-| WhatsApp / Payment Gateway / TOTP MFA / CAPTCHA | — | Flags in `/admin/settings` | Interfaces only | `platform_settings` | Default `false`/disabled | Not Implemented *(optional future integrations)* |
+| Severity | Area | Root Cause | Fix Applied | File(s) |
+|---|---|---|---|---|
+| **Critical** | Auth / OTP Expiry | `mysql2` pool used `timezone: "+05:30"` while comparing UTC timestamps, causing fresh OTPs to appear expired | Switched pools/scripts to `timezone: "Z"`; evaluated expiry inside MySQL (`<= NOW(3)`) | `src/lib/db.ts`, `scripts/*.mjs`, `otp/verify`, `password/reset`, `agency/setup/complete` |
+| **Critical** | Session Hydration | `RoleProvider` did not call `/api/v1/auth/session`, causing logged-in workspaces to appear signed out | Hydrate `role`, `full_name`/`email`, and notifications from `/api/v1/auth/session` + `/api/v1/notifications` with `signOut()` wiring | `src/lib/role-context.tsx`, `src/components/AppShell.tsx` |
+| **Critical** | Document Access Control (§16.1) | Agency-scoped `STAFF` (`AGENCY:<id>`) could access `download`, `redaction-queue`, `staff/documents/[id]`, and `verification-queue` (which only checked `STAFF` role) | Added `isAgencyScopedStaff()` and blocked `AGENCY:<id>` staff (`403`) across all 4 routes; enforced `DOC_VERIFICATION` on `verification-queue` | `src/lib/server/auth.ts`, `tutor/documents/[id]/download`, `staff/redaction-queue`, `staff/documents/[id]`, `admin/verification-queue` |
+| **Critical** | Concurrency / Lead Engine (§11.4, §12.4) | Single `ACCEPTED` assignment lacked DB-level unique guard; admin reassign could collide | Added Migration `012` (`accepted_lead_id`, `uq_lead_single_accepted`, updated triggers) + reassign cleanup | `012_one_accepted_assignment.sql`, `admin/leads/[id]/reassign/route.ts` |
+| **High** | DPDP Erasure (§18.7) | `admin/privacy-requests/[id]/resolve` cleared `full_name`/`email` but left `mobile`, `password_hash`, `password_updated_at`, `staff_permissions`, and agency linkage intact | Cleared `mobile = NULL`, `password_hash = NULL`, `password_updated_at = NULL`, deleted `staff_permissions`, and handled `AGENCY_ADMIN` teardown | `src/app/api/v1/admin/privacy-requests/[id]/resolve/route.ts` |
+| **High** | Minor Parental Consent (§19.3) | Omitting or passing non-numeric `declared_age` on `LEAD_SUBMIT` bypassed guardian OTP check | Failed closed: missing, non-finite, or `< 18` `declared_age` requires guardian OTP | `src/app/api/v1/auth/otp/verify/route.ts` |
+| **High** | Upload Validation & Virus Scan (§16.1) | JSON metadata bypass skipped real file bytes; skipped ClamAV scans wrote `virus_scan_ok = 1`; failed virus scans did not notify tutor or log audit event | Require `multipart/form-data` bytes when DB configured/non-demo; set `virus_scan_ok = 1` only when ClamAV ran & passed; notify + log `DOC_VIRUS_REJECTED` | `src/app/api/v1/tutor/documents/route.ts` |
+| **High** | `photo_s3_key` Tampering | `PUT /api/v1/tutor/profile` accepted arbitrary strings/URLs | Reject keys containing `://`, `..`, `\`, or outside `tutors/<tutorId>/` | `src/app/api/v1/tutor/profile/route.ts` |
+| **High** | Signed Download URLs & Audit (§16.1) | Downloads lacked expiring signed URLs and access audit logs | Added `?mode=url` (5-min HMAC-SHA256 bound to `doc_id`+`uid`+`exp`, DB revocation re-check) + `DOC_ACCESSED` audit log | `src/app/api/v1/tutor/documents/[id]/download/route.ts` |
+| **High** | PII in List APIs (§16.1) | List routes returned raw `email`/`mobile` | Added `maskEmail`/`maskMobile` in `auth-crypto.ts` and masked `admin/students`, `admin/agencies`, `admin/staff`, `agency/staff` | `src/lib/server/auth-crypto.ts`, list routes |
+| **High** | Lead Submit Auth Order (§17.5) | `POST /api/v1/leads` validated feature flag/body/consent before JWT | Validate JWT first (`401 UNAUTHORIZED`) before `req.json()` or feature/consent checks; synced `smoke-test.mjs` and `ci.yml` | `src/app/api/v1/leads/route.ts`, `scripts/smoke-test.mjs`, `.github/workflows/ci.yml` |
+| **High** | Password Login Inactivity (§16.3) | `password/login` did not clear `tutor_profiles.is_inactive = 0` or update `tutor_profiles.last_login_at` | Updated `tutor_profiles` on `TUTOR` password login | `src/app/api/v1/auth/password/login/route.ts` |
+| **High** | Rate Limits & OTP Lockout (§16.7) | `PUT /api/v1/tutor/profile` had no rate limit; `EMAIL_ONLY` OTP skipped lockout streak; 3rd failed attempt did not immediately set `expires_at = NOW(3)`; rate-limit hits did not log `abuse_flags` | Enforced `10/hr` on profile updates, extended lockout streak to `COALESCE(destination, mobile)` for both SMS & Email, invalidated OTP on 3rd failure, logged `abuse_flags` | `tutor/profile`, `otp/request`, `otp/verify`, `leads`, `fraud.ts` |
+| **Medium** | Response Penalty Early Clear (§16.3) | `penalty_reset` cleared active 7-day penalties early when `response_rate >= 60` | Removed `OR response_rate >= 60`; added manual `RESET_PENALTY` action + **Clear Penalty** button | `src/lib/server/jobs.ts`, `admin/tutors/[id]/suspend`, `admin/tutors`, `admin/trust-safety/page.tsx` |
+| **Medium** | Metric Formula (§15.5) | `metric_recalculation` counted late responses past 30m and left aged-out tutors stale; KPI lacked city/agency conversion rates | Enforced `TIMESTAMPDIFF <= window*60`, added `aged_out_reset`, added true `open_leads` + City/Agency `conversion_rate` | `src/lib/server/jobs.ts`, `admin/kpi/route.ts`, `admin/page.tsx` |
+| **Medium** | Platform Monitoring (§15.6) | No cache hit/miss counters, latency p95, DB ping, assignment speed, delivery rates, or queue depths on `/admin` | Added bounded `metrics.ts`, `cache.ts` hit/miss counters, `/api/v1/ready` + `/api/v1/admin/kpi` `system_health`, and `/admin` card | `metrics.ts`, `cache.ts`, `ready`, `search/tutors`, `otp/request`, `admin/kpi`, `admin/page.tsx` |
+| **Medium** | Busy-Slot Query (§17.4) | `lead-engine.ts` filtered `tutor_busy_slots` in JS loop; missing `(tutor_id, day_of_week)` composite index | Added Migration `014` (`idx_tbs_tutor_day`) + SQL `NOT EXISTS` subquery inside Stage 1 query | `014_busy_slots_composite_index.sql`, `src/lib/server/lead-engine.ts` |
+| **Medium** | Cron Job Allowlist & Tutor Detail Limit | `cron/run` accepted unknown job strings silently; `search/tutors/[id]` lacked rate limit, `guest_browsing` check, and `Cache-Control` | Added `VALID_JOBS` allowlist (`400`); added `120/min/IP` rate limit, `guest_browsing` guard, and `Cache-Control` | `cron/run/route.ts`, `search/tutors/[id]/route.ts` |
+| **Medium** | Audit Trail & Backup (§16.2, §16.5) | Missing `writeAuditLog` on profile/lead/complaint events and agency deletion snapshot; no runnable Hostinger backup script; missing `tutor_ratings` future schema (§16.6) | Added audit events, historical agency snapshot, `scripts/backup.sh`, updated `DEPLOYMENT_HOSTINGER.md`, added Migration `013`, updated `.gitignore` | Multiple routes, `scripts/backup.sh`, `013_tutor_ratings_schema.sql`, `.gitignore` |
+| **Low** | Storage Encryption Option (§16.1) | Hostinger local uploads stored unencrypted on disk (outside `public_html`) | Added optional transparent AES-256-GCM (`GKE1` header) via `DOC_ENCRYPTION_KEY` env var | `src/lib/server/storage.ts`, `.env.example` |
 
 ---
 
-## 4. Test Verification Summary (This Session)
+## 3. Executed Verification Evidence
 
-- `npm run quality-gate`: **PASS**
-  - `npm audit --audit-level=high`: **0 vulnerabilities**
-  - `tsc --noEmit` (typecheck & lint): **0 errors**
-  - `npm run test:unit`: **37/37 PASS** (`unit-test.mjs`, `real-modules.test.mts`, `config-matrix.test.mts`, `security-audit.test.mts`)
-  - `npm run test:coverage`: **94.98% line coverage** (`password.ts`: `92.52%`, `config-schema.ts`: `93.88%`, `provider-retry.ts`: `100%`)
-  - `npm run test:e2e:coverage`: **27/27 routes covered**
-  - `npm run db:migrate:dry`: **6 migration files** (`001`, `003`, `004`, `005`, `006`, `007`)
-  - `next build`: **PASS**
-- Live `smoke-test.mjs` (`127.0.0.1:3099`, `verify`-equivalent env): **112/112 PASS** (including CSRF `403` on all 4 password routes + `Sec-Fetch-Site: cross-site` `403`).
-- Password endpoints with `auth_password_enabled=false`: **4/4 fail closed (`503`)**.
+Executed locally on **2026-12-25** (no local MySQL/Docker/SMTP/MSG91/ClamAV available):
+- `npm audit --audit-level=high`: **0 vulnerabilities** (`info: 0, low: 0, moderate: 0, high: 0, critical: 0`).
+- `npm run typecheck` & `npm run lint` (`tsc --noEmit`): **PASS** (0 errors).
+- `npm run test:unit`: **45/45 PASS** (`fail 0`, `duration_ms ~319`).
+- `npm run test:coverage`: **91.71% line coverage**, `85.71%` function coverage (`auth-crypto.ts`: `97.62%`, `matching-utils.ts`: `98.33%`, `metrics.ts`: `96.84%`, `cache.ts`: `96.63%`, `config-schema.ts`: `93.88%`, `password.ts`: `92.52%`, `storage.ts`: `41.60%` — disk I/O helpers unexercised by pure unit tests).
+- `npm run test:e2e:coverage`: **27/27 routes covered**.
+- `npm run db:migrate:dry`: **PASS** — 13 migration files (`001`, `003`–`014`).
+- `npm run db:verify:static`: **PASS** — expected `v014`: **42 tables, 2 views, 8 triggers**.
+- `npm run db:seed:dry`: **PASS** — `reference_data_v1` (22 statements).
+- `npm run build`: **PASS** — **89/89 static pages** generated.
+- `bash -n scripts/backup.sh`: **PASS**.
+- Local ephemeral `smoke-test.mjs` (`127.0.0.1:3099`, `NEXT_PUBLIC_USE_MOCK_FALLBACK=false`, no MySQL, ephemeral `JWT_SECRET`, `EXPECT_AUTH_DISABLED=true`): **113 passed**, **4 search-data checks failed closed with `503`** (expected without MySQL or mock fallback).
+
+**NOT VERIFIED locally** (must run via CI / live staging before production sign-off):
+1. Live MySQL 8.0 / MariaDB execution of migrations `009`–`014` (`mysql-integration` CI job).
+2. Live authenticated Playwright E2E flows across all roles (`post-deploy-qa.yml` on `https://qa.gurukhojo.com`).
+3. Live SMTP / MSG91 / ClamAV / off-host backup sync & quarterly restore drill.
+4. Load testing (k6/Locust) and 1,000-iteration MySQL concurrency harnesses (§18.12).
 
 ---
 
-## 5. Remaining Risks, Blockers & Deployment Notes
+## 4. Production Readiness Verdict
 
-1. **Uncommitted local changes on branch `enforce`:** Commit changes on a fresh branch off `origin/qa`, open PR → **`qa`** (auto-deploys to `https://qa.gurukhojo.com` and runs Migration `007`), verify CI `mysql-integration` + `post-deploy-qa.yml`, then open PR **`qa` → `main`**.
-2. **External credentials not configured yet (optional):** `MSG91_AUTH_KEY` (SMS OTP), `CLAMAV_HOST` (malware scanning daemon), `S3_BUCKET_*` (external object storage), `PAYMENT_GATEWAY_*`, `WHATSAPP_API_TOKEN`, `CAPTCHA_SECRET_KEY`.
-3. **Seed data needed for public launch:** Reference cities/areas/subjects now seed automatically on deploy via `npm run db:seed` (`database/mysql/seeds/reference_data.sql`); real verified tutors still need to be onboarded in launch cities (`Nagpur`, `Amravati`) before driving student traffic. (`npm run db:seed:demo` is dev/CI only.)
-4. **CSP note:** `next.config.ts` retains `script-src 'self' 'unsafe-inline'` so all static pages stay pre-rendered efficiently on Hostinger shared hosting (switching to per-request nonces forces dynamic SSR on every page).
-5. **In-memory rate limiting & cache:** `src/lib/server/rate-limit.ts` and `src/lib/server/cache.ts` are bounded per Node.js process — appropriate for single-instance Hostinger shared hosting; move to Redis/Upstash if horizontally scaling across multiple instances.
-6. **Backups & recovery:** Documented in `DEPLOYMENT_HOSTINGER.md` — schedule automated daily `mysqldump` backups via hPanel before schema changes and keep `.private-uploads/` backed up outside `public/`.
-7. **Live MySQL verification:** Local environment has no MySQL/Docker; full CRUD/transaction/migration verification of `007_optional_password_auth.sql` runs automatically in GitHub Actions `mysql-integration` on PR.
+**Status: Code-Ready for Staging PR (`test` → `qa`), NOT YET Final-Signed for Production** until:
+1. Changes are committed and pushed on `test`, PR `test` → `qa` passes GitHub Actions `verify`, `mysql-integration`, and `post-deploy-qa.yml` on `https://qa.gurukhojo.com`.
+2. Operator launch items in [KNOWN_ISSUES.md](./KNOWN_ISSUES.md) and [PRODUCTION_DEPLOYMENT.md](./PRODUCTION_DEPLOYMENT.md) are completed (`NEXT_PUBLIC_CONTACT_EMAIL`, `DOC_ENCRYPTION_KEY`, backup cron, DPO/legal notices, real verified tutors).

@@ -21,13 +21,34 @@ export async function GET(req: NextRequest) {
 
   const where = ["c.deleted_at IS NULL"];
   const params: Array<string | number> = [];
+  const countWhere = ["c.deleted_at IS NULL"];
+  const countParams: string[] = [];
+
+  // Enforce AGENCY:<id> tenant scoping so agency staff cannot view platform-wide complaints (§13.7)
+  if (auth.user.role === "STAFF") {
+    const [scopeRows] = await pool.query<RowDataPacket[]>(
+      "SELECT module_key FROM staff_permissions WHERE user_id = ? AND module_key LIKE 'AGENCY:%' LIMIT 1",
+      [auth.user.sub]
+    );
+    if (scopeRows.length > 0) {
+      const agencyId = String(scopeRows[0].module_key).slice("AGENCY:".length);
+      where.push("tp.agency_id = ?");
+      params.push(agencyId);
+      countWhere.push("tp.agency_id = ?");
+      countParams.push(agencyId);
+    }
+  }
   if (status) {
     where.push("c.status = ?");
     params.push(status);
+    countWhere.push("c.status = ?");
+    countParams.push(status);
   }
   if (tutorId) {
     where.push("c.against_tutor_id = ?");
     params.push(tutorId);
+    countWhere.push("c.against_tutor_id = ?");
+    countParams.push(tutorId);
   }
   if (cursor) {
     where.push("c.id < ?");
@@ -37,8 +58,8 @@ export async function GET(req: NextRequest) {
   const [rows] = await pool.query<Array<RowDataPacket & { id: string }>>(
     `SELECT c.id, c.against_tutor_id, tu.full_name AS tutor_name,
             c.filed_by, fu.full_name AS filed_by_name, c.lead_id,
-            c.category, c.description, c.status, c.is_verified,
-            c.resolution_note, c.created_at
+            c.category, c.description, c.tutor_response, c.tutor_responded_at,
+            c.status, c.is_verified, c.resolution_note, c.created_at
      FROM complaints c
      JOIN tutor_profiles tp ON tp.id = c.against_tutor_id
      JOIN users tu ON tu.id = tp.user_id
@@ -49,18 +70,8 @@ export async function GET(req: NextRequest) {
     [...params, limit + 1]
   );
 
-  const countWhere = ["deleted_at IS NULL"];
-  const countParams: string[] = [];
-  if (status) {
-    countWhere.push("status = ?");
-    countParams.push(status);
-  }
-  if (tutorId) {
-    countWhere.push("against_tutor_id = ?");
-    countParams.push(tutorId);
-  }
   const [[cnt]] = await pool.query<RowDataPacket[]>(
-    `SELECT COUNT(*) AS cnt FROM complaints WHERE ${countWhere.join(" AND ")}`,
+    `SELECT COUNT(*) AS cnt FROM complaints c JOIN tutor_profiles tp ON tp.id = c.against_tutor_id WHERE ${countWhere.join(" AND ")}`,
     countParams
   );
   return NextResponse.json(buildCursorEnvelope(rows, limit, Number(cnt?.cnt ?? 0)));

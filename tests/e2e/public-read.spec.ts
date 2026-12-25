@@ -39,6 +39,12 @@ test.describe("PUBLIC — Read-Only UI, Flows, Validation & Responsive Layouts",
     await expect(page.getByRole("heading", { name: /Find the Right Tutor/i })).toBeVisible();
   });
 
+  test("About page renders clearly without overflow @route:/about", async ({ page }) => {
+    await page.goto("/about");
+    await expect(page.getByRole("heading", { name: /About GuruKhojo/i })).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+  });
+
   test("Homepage mobile menu and theme switch persist across reload", async ({ page }, testInfo) => {
     await page.goto("/");
     const themeBtn = page.getByRole("button", { name: /Switch to dark mode/i });

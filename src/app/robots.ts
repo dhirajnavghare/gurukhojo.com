@@ -10,6 +10,9 @@ export default function robots(): MetadataRoute.Robots {
       rules: {
         userAgent: "*",
         disallow: "/",
+        other: {
+          "Content-Signal": "search=no, ai-train=no",
+        },
       },
     };
   }
@@ -20,6 +23,7 @@ export default function robots(): MetadataRoute.Robots {
       allow: [
         "/",
         "/search",
+        "/about",
         "/privacy",
         "/terms",
         "/disclaimer",
@@ -27,8 +31,14 @@ export default function robots(): MetadataRoute.Robots {
         "/intellectual-property",
         "/contact",
         "/data-rights",
+        "/llms.txt",
+        "/index.md",
+        "/.well-known/mcp/server-card.json",
       ],
       disallow: ["/admin", "/staff", "/agency", "/tutor", "/student", "/api/"],
+      other: {
+        "Content-Signal": "search=yes, ai-train=no",
+      },
     },
     sitemap: `${siteUrl}/sitemap.xml`,
   };

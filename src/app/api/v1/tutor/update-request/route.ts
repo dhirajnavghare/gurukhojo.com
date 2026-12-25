@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
-import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth } from "@/lib/server/auth";
+import {
+  apiError,
+  getClientIp,
+  isDemoModeAllowed,
+  isSameOriginRequest,
+  requireAuth,
+  writeAuditLog,
+} from "@/lib/server/auth";
 
 export async function POST(req: NextRequest) {
   if (!isSameOriginRequest(req)) return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
@@ -30,5 +37,13 @@ export async function POST(req: NextRequest) {
      VALUES (?, ?, ?, ?, ?, 'PENDING')`,
     [id, tp[0].id, field_name, JSON.stringify(new_value), reason]
   );
+  await writeAuditLog({
+    actorId: auth.user.sub,
+    action: "UPDATE_REQUEST_SUBMITTED",
+    entityType: "profile_change_requests",
+    entityId: id,
+    newValue: { field_name, reason },
+    ipAddress: getClientIp(req),
+  });
   return NextResponse.json({ id, status: "PENDING" }, { status: 201 });
 }

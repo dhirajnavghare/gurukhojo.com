@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Lock, XCircle } from "lucide-react";
+import { Download, Lock, XCircle } from "lucide-react";
 import { KpiCard } from "@/components/KpiCard";
 import { StatusBadge } from "@/components/StatusBadge";
 import { RedactionCanvas } from "@/components/RedactionCanvas";
@@ -195,13 +195,23 @@ export default function StaffRedactionPage() {
                     Drag rectangles on the canvas below to confirm sensitive digits are masked before approval.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void handleReject(activeDoc.id)}
-                  className="gk-btn-outline text-xs border-[var(--red)]/30 text-[var(--red)]"
-                >
-                  <XCircle className="w-3.5 h-3.5" /> Reject Doc
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <a
+                    href={`/api/v1/tutor/documents/${encodeURIComponent(activeDoc.id)}/download`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="gk-btn-outline text-xs"
+                  >
+                    <Download className="w-3.5 h-3.5" /> View / Download Original
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => void handleReject(activeDoc.id)}
+                    className="gk-btn-outline text-xs border-[var(--red)]/30 text-[var(--red)]"
+                  >
+                    <XCircle className="w-3.5 h-3.5" /> Reject Doc
+                  </button>
+                </div>
               </div>
               <RedactionCanvas
                 docName={activeDoc.original_name || activeDoc.doc_type}

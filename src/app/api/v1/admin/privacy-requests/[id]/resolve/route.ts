@@ -105,11 +105,29 @@ export async function POST(
             [u.id]
           );
           await conn.query("UPDATE student_profiles SET full_name = NULL, area_id = NULL WHERE user_id = ?", [u.id]);
+        } else if (u.role === "AGENCY_ADMIN") {
+          const [agRows] = await conn.query<RowDataPacket[]>(
+            "SELECT id FROM agency_profiles WHERE user_id = ? AND deleted_at IS NULL LIMIT 1",
+            [u.id]
+          );
+          if (agRows.length > 0) {
+            const agencyId = String(agRows[0].id);
+            await conn.query("UPDATE tutor_profiles SET agency_id = NULL WHERE agency_id = ?", [agencyId]);
+            await conn.query(
+              "UPDATE leads SET assigned_to_agency_id = NULL, agency_routed_at = NULL WHERE assigned_to_agency_id = ? AND status IN ('UNASSIGNED','ASSIGNED')",
+              [agencyId]
+            );
+            await conn.query("UPDATE agency_profiles SET deleted_at = NOW(3) WHERE id = ?", [agencyId]);
+          }
+        } else if (u.role === "STAFF") {
+          await conn.query("DELETE FROM staff_permissions WHERE user_id = ?", [u.id]);
         }
 
         await conn.query(
           `UPDATE users
-           SET full_name = NULL, email = NULL, account_status = 'DELETED', deleted_at = NOW(3)
+           SET full_name = NULL, email = NULL, mobile = NULL,
+               password_hash = NULL, password_updated_at = NULL,
+               account_status = 'DELETED', deleted_at = NOW(3)
            WHERE id = ?`,
           [u.id]
         );

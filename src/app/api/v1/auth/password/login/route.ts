@@ -111,6 +111,12 @@ export async function POST(req: NextRequest) {
     ]
   );
   await pool.query("UPDATE users SET last_login_at = NOW(3) WHERE id = ?", [user.id]);
+  if (user.role === "TUTOR") {
+    await pool.query(
+      "UPDATE tutor_profiles SET is_inactive = 0, last_login_at = NOW(3) WHERE user_id = ?",
+      [user.id]
+    );
+  }
   await writeAuditLog({
     actorId: String(user.id),
     action: "PASSWORD_LOGIN_SUCCESS",

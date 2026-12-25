@@ -260,6 +260,14 @@ test("System design guards: bounded cache, rate limiter, SMS timeout, perf index
   );
   assert.match(searchData, /Cache-Control/);
   assert.match(searchData, /X-Cache/);
+  const jobs = fs.readFileSync(path.join(root, "src/lib/server/jobs.ts"), "utf8");
+  assert.match(jobs, /TIMESTAMPDIFF\(SECOND, assigned_at, responded_at\) <= \? \* 60/);
+  assert.match(jobs, /aged_out_reset/);
+  const kpi = fs.readFileSync(path.join(root, "src/app/api/v1/admin/kpi/route.ts"), "utf8");
+  assert.match(kpi, /conversion_rate/);
+  assert.match(kpi, /system_health/);
+  assert.match(kpi, /clamav_queue/);
+  assert.match(kpi, /lead_assignment/);
 });
 
 test("Synchronization: TS enums match MySQL schema enums exactly", () => {
@@ -367,7 +375,7 @@ test("Production readiness regression: no as-never casts, no hardcoded search ID
   assert.match(leadStatus, /close_reason\.length > 500/);
 
   const appShell = fs.readFileSync(path.join(root, "src/components/AppShell.tsx"), "utf8");
-  assert.match(appShell, /showRoleSwitcher \? meta\.userName : meta\.label/);
+  assert.match(appShell, /showRoleSwitcher \? meta\.userName : userName \|\| meta\.label/);
 
   assert.equal(fs.existsSync(path.join(root, "src/app/loading.tsx")), true);
 

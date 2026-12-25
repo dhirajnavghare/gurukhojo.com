@@ -1,9 +1,17 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Check, Clock, X } from "lucide-react";
+import { Check, Clock, Download, X } from "lucide-react";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useRole } from "@/lib/role-context";
+
+interface VerificationDocItem {
+  id: string;
+  doc_type: string;
+  original_name: string;
+  status: string;
+  subject_id: string | null;
+}
 
 interface VerificationQueueItem {
   id: string;
@@ -15,6 +23,7 @@ interface VerificationQueueItem {
   city_name: string | null;
   submitted_at: string;
   documents_count?: number;
+  documents?: VerificationDocItem[];
   ocr_status?: string;
   subjects?: string[];
   service_areas?: string[];
@@ -57,6 +66,11 @@ export default function AdminVerificationPage() {
     action: "APPROVE" | "WAITLIST" | "REJECT",
     name: string
   ) => {
+    const trimmedReason = reasons[id]?.trim() || "";
+    if (action === "REJECT" && !trimmedReason) {
+      setError("Enter a rejection reason before rejecting a tutor profile.");
+      return;
+    }
     setBusyId(id);
     setError(null);
     try {
@@ -66,7 +80,7 @@ export default function AdminVerificationPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           decision: action,
-          reason: reasons[id]?.trim() || undefined,
+          reason: trimmedReason || undefined,
         }),
       });
       const body = await res.json().catch(() => null);
@@ -144,9 +158,34 @@ export default function AdminVerificationPage() {
                   </div>
                 </div>
 
+                {Array.isArray(t.documents) && t.documents.length > 0 && (
+                  <div className="rounded-lg bg-[var(--surface)] border border-[var(--border)] p-3 space-y-2">
+                    <div className="text-xs font-semibold text-[var(--dark3)]">
+                      Uploaded ID &amp; Educational Documents
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {t.documents.map((doc) => (
+                        <a
+                          key={doc.id}
+                          href={`/api/v1/tutor/documents/${encodeURIComponent(doc.id)}/download`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-white px-2.5 py-1.5 text-[11px] font-medium text-[var(--dark)] hover:border-[var(--brand)] hover:text-[var(--brand)]"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>{doc.doc_type.replace(/_/g, " ")}: {doc.original_name}</span>
+                          <StatusBadge variant={doc.status === "MANUAL_REDACTION_REQUIRED" ? "amber" : "green"}>
+                            {doc.status.replace(/_/g, " ")}
+                          </StatusBadge>
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <input
                   className="gk-input text-xs"
-                  placeholder="Optional note / rejection reason"
+                  placeholder="Note (mandatory when rejecting)"
                   value={reasons[t.id] || ""}
                   onChange={(e) => setReasons((prev) => ({ ...prev, [t.id]: e.target.value }))}
                 />

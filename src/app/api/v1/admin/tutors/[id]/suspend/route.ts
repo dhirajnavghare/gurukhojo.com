@@ -23,26 +23,94 @@ export async function POST(
 
   const { id } = await context.params;
   const { action = "SUSPEND", reason } = (await req.json().catch(() => ({}))) as {
-    action?: "SUSPEND" | "REINSTATE";
+    action?: "SUSPEND" | "REINSTATE" | "MARK_BUSY" | "MARK_AVAILABLE" | "RESET_PENALTY";
     reason?: string;
   };
-  if (action !== "SUSPEND" && action !== "REINSTATE") {
-    return apiError("VALIDATION_ERROR", "action must be SUSPEND or REINSTATE.", 400);
+  if (
+    action !== "SUSPEND" &&
+    action !== "REINSTATE" &&
+    action !== "MARK_BUSY" &&
+    action !== "MARK_AVAILABLE" &&
+    action !== "RESET_PENALTY"
+  ) {
+    return apiError(
+      "VALIDATION_ERROR",
+      "action must be SUSPEND, REINSTATE, MARK_BUSY, MARK_AVAILABLE, or RESET_PENALTY.",
+      400
+    );
   }
 
   const pool = getMysqlPool();
   if (!pool) {
     if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
-    return NextResponse.json({ tutor_id: id, account_status: action === "SUSPEND" ? "SUSPENDED" : "ACTIVE" });
+    return NextResponse.json({
+      tutor_id: id,
+      ...(action === "RESET_PENALTY"
+        ? { response_penalty_active: false, consecutive_ignores: 0 }
+        : action === "MARK_BUSY" || action === "MARK_AVAILABLE"
+        ? { availability_status: action === "MARK_BUSY" ? "BUSY" : "AVAILABLE" }
+        : { account_status: action === "SUSPEND" ? "SUSPENDED" : "ACTIVE" }),
+    });
   }
 
   const [tp] = await pool.query<RowDataPacket[]>(
-    `SELECT tp.user_id, u.mobile, u.email
+    `SELECT tp.user_id, tp.availability_status, tp.consecutive_ignores, tp.response_penalty_active,
+            u.account_status, u.mobile, u.email
      FROM tutor_profiles tp JOIN users u ON u.id = tp.user_id
      WHERE tp.id = ? AND tp.deleted_at IS NULL LIMIT 1`,
     [id]
   );
   if (tp.length === 0) return apiError("TUTOR_NOT_FOUND", "Tutor not found.", 404);
+
+  if (action === "RESET_PENALTY") {
+    await pool.query(
+      `UPDATE tutor_profiles
+       SET consecutive_ignores = 0, penalty_expires_at = NULL, response_penalty_active = 0
+       WHERE id = ?`,
+      [id]
+    );
+    await pool.query(
+      "UPDATE tutor_metrics SET response_penalty_active = 0 WHERE tutor_id = ?",
+      [id]
+    );
+    cacheInvalidatePrefix("search:tutors:");
+    await writeAuditLog({
+      actorId: auth.user.sub,
+      action: "TUTOR_PENALTY_RESET",
+      entityType: "tutor_profiles",
+      entityId: id,
+      oldValue: {
+        consecutive_ignores: Number(tp[0].consecutive_ignores ?? 0),
+        response_penalty_active: Boolean(tp[0].response_penalty_active),
+      },
+      newValue: { consecutive_ignores: 0, response_penalty_active: false, reason: reason ?? null },
+      ipAddress: getClientIp(req),
+    });
+    return NextResponse.json({
+      tutor_id: id,
+      consecutive_ignores: 0,
+      response_penalty_active: false,
+    });
+  }
+
+  if (action === "MARK_BUSY" || action === "MARK_AVAILABLE") {
+    const nextAvail = action === "MARK_BUSY" ? "BUSY" : "AVAILABLE";
+    await pool.query(
+      "UPDATE tutor_profiles SET availability_status = ?, busy_since = IF(? = 'BUSY', NOW(3), NULL) WHERE id = ?",
+      [nextAvail, nextAvail, id]
+    );
+    cacheInvalidatePrefix("search:tutors:");
+    await writeAuditLog({
+      actorId: auth.user.sub,
+      action: nextAvail === "BUSY" ? "ADMIN_MARKED_TUTOR_BUSY" : "ADMIN_MARKED_TUTOR_AVAILABLE",
+      entityType: "tutor_profiles",
+      entityId: id,
+      oldValue: { availability_status: tp[0].availability_status },
+      newValue: { availability_status: nextAvail, reason: reason ?? null },
+      ipAddress: getClientIp(req),
+    });
+    return NextResponse.json({ tutor_id: id, availability_status: nextAvail });
+  }
 
   const nextStatus = action === "SUSPEND" ? "SUSPENDED" : "ACTIVE";
   await pool.query("UPDATE users SET account_status = ? WHERE id = ?", [nextStatus, tp[0].user_id]);
@@ -56,6 +124,7 @@ export async function POST(
     action: action === "SUSPEND" ? "TUTOR_SUSPENDED" : "TUTOR_REINSTATED",
     entityType: "tutor_profiles",
     entityId: id,
+    oldValue: { account_status: tp[0].account_status },
     newValue: { account_status: nextStatus, reason: reason ?? null },
     ipAddress: getClientIp(req),
   });

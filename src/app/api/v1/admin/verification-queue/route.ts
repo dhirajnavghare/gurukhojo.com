@@ -1,15 +1,27 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
-import { apiError, isDemoModeAllowed, requireAuth } from "@/lib/server/auth";
+import {
+  apiError,
+  isAgencyScopedStaff,
+  isDemoModeAllowed,
+  requireStaffPermission,
+} from "@/lib/server/auth";
 
 export async function GET(req: NextRequest) {
-  const auth = await requireAuth(req, ["MAIN_ADMIN", "STAFF"]);
+  const auth = await requireStaffPermission(req, "DOC_VERIFICATION");
   if ("error" in auth) return auth.error;
   const pool = getMysqlPool();
   if (!pool) {
     if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
     return NextResponse.json({ queue: [] });
+  }
+  if (auth.user.role === "STAFF" && (await isAgencyScopedStaff(pool, auth.user.sub))) {
+    return apiError(
+      "FORBIDDEN",
+      "Tutor verification queue and documents are restricted to platform administrators and platform staff.",
+      403
+    );
   }
 
   const [rows] = await pool.query<RowDataPacket[]>(
@@ -43,12 +55,10 @@ export async function GET(req: NextRequest) {
     [tutorIds]
   );
   const [docRows] = await pool.query<RowDataPacket[]>(
-    `SELECT tutor_id,
-            COUNT(*) AS documents_count,
-            SUM(CASE WHEN status = 'MANUAL_REDACTION_REQUIRED' THEN 1 ELSE 0 END) AS pending_redaction
+    `SELECT id, tutor_id, doc_type, original_name, status, subject_id
      FROM tutor_documents
      WHERE tutor_id IN (?)
-     GROUP BY tutor_id`,
+     ORDER BY created_at ASC`,
     [tutorIds]
   );
 
@@ -66,21 +76,32 @@ export async function GET(req: NextRequest) {
     list.push(String(a.name));
     areaMap.set(k, list);
   }
-  const docMap = new Map<string, { count: number; pendingRedaction: number }>();
+  const docListMap = new Map<
+    string,
+    Array<{ id: string; doc_type: string; original_name: string; status: string; subject_id: string | null }>
+  >();
   for (const d of docRows) {
-    docMap.set(String(d.tutor_id), {
-      count: Number(d.documents_count ?? 0),
-      pendingRedaction: Number(d.pending_redaction ?? 0),
+    const k = String(d.tutor_id);
+    const list = docListMap.get(k) ?? [];
+    list.push({
+      id: String(d.id),
+      doc_type: String(d.doc_type),
+      original_name: String(d.original_name || d.doc_type),
+      status: String(d.status),
+      subject_id: d.subject_id ? String(d.subject_id) : null,
     });
+    docListMap.set(k, list);
   }
 
   const queue = rows.map((r) => {
     const tid = String(r.id);
-    const docs = docMap.get(tid) ?? { count: 0, pendingRedaction: 0 };
+    const docs = docListMap.get(tid) ?? [];
+    const pendingRedaction = docs.filter((d) => d.status === "MANUAL_REDACTION_REQUIRED").length;
     return {
       ...r,
-      documents_count: docs.count,
-      ocr_status: docs.pendingRedaction > 0 ? "MANUAL_REDACTION_REQUIRED" : "VIRUS_SCAN_OK",
+      documents_count: docs.length,
+      documents: docs,
+      ocr_status: pendingRedaction > 0 ? "MANUAL_REDACTION_REQUIRED" : "VIRUS_SCAN_OK",
       subjects: subjMap.get(tid) ?? [],
       service_areas: areaMap.get(tid) ?? [],
     };

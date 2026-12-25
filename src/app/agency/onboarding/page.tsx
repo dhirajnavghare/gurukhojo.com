@@ -13,6 +13,7 @@ export default function AgencyOnboardingPage() {
   const [contactPerson, setContactPerson] = useState("");
   const [areas, setAreas] = useState<AreaPublic[]>([]);
   const [cityId, setCityId] = useState("");
+  const [address, setAddress] = useState("");
   const [gstin, setGstin] = useState("");
   const [setupToken, setSetupToken] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -42,7 +43,8 @@ export default function AgencyOnboardingPage() {
     return Array.from(seen.entries()).map(([id, name]) => ({ id, name }));
   }, [areas]);
 
-  const validGstin = GSTIN_REGEX.test(gstin.trim().toUpperCase());
+  const cleanGstin = gstin.trim().toUpperCase();
+  const validGstin = !cleanGstin || GSTIN_REGEX.test(cleanGstin);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -52,7 +54,7 @@ export default function AgencyOnboardingPage() {
       return;
     }
     if (!validGstin) {
-      setError("Enter a valid 15-character GSTIN.");
+      setError("Enter a valid 15-character GSTIN or leave it blank.");
       return;
     }
     setSubmitting(true);
@@ -64,8 +66,9 @@ export default function AgencyOnboardingPage() {
         body: JSON.stringify({
           agency_name: agencyName.trim(),
           contact_person: contactPerson.trim(),
+          address: address.trim() || undefined,
           city_id: cityId || undefined,
-          gst_number: gstin.trim().toUpperCase(),
+          gst_number: cleanGstin || undefined,
           setup_token: setupToken || undefined,
         }),
       });
@@ -153,7 +156,18 @@ export default function AgencyOnboardingPage() {
           </div>
           <div>
             <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
-              GSTIN (15-character format)
+              Business Address (admin-only record, not shown publicly)
+            </label>
+            <textarea
+              className="gk-input min-h-[64px]"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              placeholder="Office / coaching centre address"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+              GSTIN (optional for MVP — 15-character format)
             </label>
             <input
               className="gk-input font-mono uppercase"

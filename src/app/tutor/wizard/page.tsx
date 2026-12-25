@@ -21,6 +21,7 @@ interface SubjectOption {
 interface TutorDocRow {
   id: string;
   doc_type: string;
+  subject_id?: string | null;
   original_name: string;
   status: string;
 }
@@ -71,6 +72,36 @@ export default function TutorWizardPage() {
   // Step 2 (max 20 subjects)
   const [stream, setStream] = useState("Science");
   const [selectedSubjectKeys, setSelectedSubjectKeys] = useState<string[]>([]);
+  const [reqSubjName, setReqSubjName] = useState("");
+  const [reqSubjReason, setReqSubjReason] = useState("");
+  const [reqSubjBusy, setReqSubjBusy] = useState(false);
+
+  const handleRequestSubject = async () => {
+    const clean = reqSubjName.trim();
+    if (!clean) return;
+    setReqSubjBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/v1/tutor/subjects/request", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ requested_name: clean, reason: reqSubjReason.trim() || undefined }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(body?.message || "Could not submit subject addition request.");
+        return;
+      }
+      setReqSubjName("");
+      setReqSubjReason("");
+      showToast("Subject addition request sent to Main Admin for review.");
+    } catch {
+      setError("Network error submitting subject request.");
+    } finally {
+      setReqSubjBusy(false);
+    }
+  };
 
   // Step 3 (max 5 single-city service areas)
   const [teachingMode, setTeachingMode] = useState<TeachingMode>("BOTH");
@@ -144,9 +175,26 @@ export default function TutorWizardPage() {
     );
     const govId = valid.filter((d) => ["AADHAAR", "PASSPORT", "VOTER_ID"].includes(d.doc_type)).length;
     const edu = valid.filter((d) => ["DEGREE_CERTIFICATE", "MARKSHEET"].includes(d.doc_type)).length;
-    const subj = valid.filter((d) => d.doc_type === "SUBJECT_QUALIFICATION").length;
-    return { govId, edu, subj };
-  }, [docs]);
+    const subjDocs = valid.filter((d) => d.doc_type === "SUBJECT_QUALIFICATION");
+    const mappedSubjectIds = new Set(
+      subjDocs.map((d) => d.subject_id).filter((id): id is string => Boolean(id))
+    );
+    const selectedSubjectIds = Array.from(new Set(selectedSubjectKeys.map((k) => k.split("|")[0])));
+    const coveredByMap = selectedSubjectIds.filter((sid) => mappedSubjectIds.has(sid)).length;
+    const missingSubjects = selectedSubjectIds.filter((sid) => !mappedSubjectIds.has(sid));
+    const hasPerSubjectProof =
+      selectedSubjectIds.length > 0 &&
+      (coveredByMap === selectedSubjectIds.length || subjDocs.length >= selectedSubjectIds.length);
+    return {
+      govId,
+      edu,
+      subj: subjDocs.length,
+      selectedSubjectCount: selectedSubjectIds.length,
+      coveredByMap,
+      missingSubjects,
+      hasPerSubjectProof,
+    };
+  }, [docs, selectedSubjectKeys]);
 
   const step1Complete = Boolean(bio.trim() && yearsExp !== "" && photoKey);
   const step2Complete = Boolean(stream && selectedSubjectKeys.length > 0);
@@ -154,8 +202,7 @@ export default function TutorWizardPage() {
   const step4Complete =
     docCounts.govId >= 1 &&
     docCounts.edu >= 1 &&
-    selectedSubjectKeys.length > 0 &&
-    docCounts.subj >= selectedSubjectKeys.length;
+    docCounts.hasPerSubjectProof;
 
   const computedCompleteness =
     (step1Complete ? 25 : 0) +
@@ -241,6 +288,7 @@ export default function TutorWizardPage() {
           {
             id: String(body?.document_id || Date.now()),
             doc_type: docType,
+            subject_id: docType === "SUBJECT_QUALIFICATION" && qualSubjectId ? qualSubjectId : null,
             original_name: file.name,
             status: String(body?.status || "VIRUS_SCAN_OK"),
           },
@@ -513,6 +561,33 @@ export default function TutorWizardPage() {
                   </div>
                 )}
               </div>
+              <div className="rounded-lg bg-[var(--surface)] border border-[var(--border)] p-3.5 space-y-2">
+                <div className="text-xs font-semibold text-[var(--dark3)]">
+                  Missing a subject? Request it for Admin approval
+                </div>
+                <div className="grid sm:grid-cols-3 gap-2">
+                  <input
+                    className="gk-input text-xs bg-white"
+                    placeholder="e.g. Vedic Mathematics"
+                    value={reqSubjName}
+                    onChange={(e) => setReqSubjName(e.target.value)}
+                  />
+                  <input
+                    className="gk-input text-xs bg-white"
+                    placeholder="Board / level note (optional)"
+                    value={reqSubjReason}
+                    onChange={(e) => setReqSubjReason(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    disabled={reqSubjBusy || !reqSubjName.trim()}
+                    onClick={() => void handleRequestSubject()}
+                    className="gk-btn-outline text-xs py-1.5 bg-white disabled:opacity-50"
+                  >
+                    {reqSubjBusy ? "Submitting…" : "Request New Subject"}
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 
@@ -619,7 +694,7 @@ export default function TutorWizardPage() {
                     {uploading === govDocType
                       ? "Uploading…"
                       : docCounts.govId >= 1
-                      ? `✓ ${docCounts.govId} uploaded (routed for redaction)`
+                      ? `✓ ${docCounts.govId} uploaded (queued for safety review)`
                       : "Choose JPEG / PNG / PDF"}
                     <input
                       type="file"
@@ -669,7 +744,7 @@ export default function TutorWizardPage() {
                 </label>
                 <label
                   className={`p-4 rounded-xl border text-left space-y-1 cursor-pointer block ${
-                    selectedSubjectKeys.length > 0 && docCounts.subj >= selectedSubjectKeys.length
+                    docCounts.hasPerSubjectProof
                       ? "bg-[var(--green-light)]/60 border-[var(--green)]/30"
                       : "bg-[var(--surface)] border-[var(--border)]"
                   }`}
@@ -680,7 +755,7 @@ export default function TutorWizardPage() {
                   <div className="text-[11px] text-[var(--mid)]">
                     {uploading === "SUBJECT_QUALIFICATION"
                       ? "Uploading…"
-                      : `${docCounts.subj} / ${selectedSubjectKeys.length || 1} uploaded (1 per selected subject)`}
+                      : `${docCounts.subj} / ${docCounts.selectedSubjectCount || 1} uploaded (${docCounts.coveredByMap} linked to specific subject)`}
                   </div>
                   {selectedSubjectKeys.length > 0 && (
                     <select

@@ -25,22 +25,71 @@ function resolveContainedPath(key: string): string {
   return resolved;
 }
 
+const ENC_MAGIC = Buffer.from("GKE1", "ascii");
+
+/**
+ * Optional AES-256-GCM encryption at rest for Hostinger disk storage.
+ * Enable by setting DOC_ENCRYPTION_KEY to a 64-character hex string (32 random bytes).
+ * Legacy unencrypted blobs remain readable transparently (checked via GKE1 magic header).
+ */
+function getEncryptionKey(): Buffer | null {
+  const raw = process.env.DOC_ENCRYPTION_KEY?.trim() || "";
+  if (!/^[0-9a-fA-F]{64}$/.test(raw)) return null;
+  return Buffer.from(raw, "hex");
+}
+
+export function isDocEncryptionConfigured(): boolean {
+  return getEncryptionKey() !== null;
+}
+
+export function encryptObjectBuffer(plaintext: Buffer, key: Buffer): Buffer {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+  const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return Buffer.concat([ENC_MAGIC, iv, tag, ciphertext]);
+}
+
+export function decryptObjectBuffer(payload: Buffer, key: Buffer): Buffer {
+  if (payload.length < 32 || !payload.subarray(0, 4).equals(ENC_MAGIC)) {
+    return payload;
+  }
+  const iv = payload.subarray(4, 16);
+  const tag = payload.subarray(16, 32);
+  const ciphertext = payload.subarray(32);
+  const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+}
+
 export async function savePrivateObject(key: string, buffer: Buffer): Promise<{
   storageKey: string;
   sha256: string;
   bytes: number;
+  encrypted: boolean;
 }> {
   const filePath = resolveContainedPath(key);
+  const encKey = getEncryptionKey();
+  const payload = encKey ? encryptObjectBuffer(buffer, encKey) : buffer;
   await fs.mkdir(/* turbopackIgnore: true */ path.dirname(filePath), { recursive: true, mode: 0o700 });
-  await fs.writeFile(/* turbopackIgnore: true */ filePath, buffer, { mode: 0o600 });
+  await fs.writeFile(/* turbopackIgnore: true */ filePath, payload, { mode: 0o600 });
   const sha256 = crypto.createHash("sha256").update(buffer).digest("hex");
-  return { storageKey: key, sha256, bytes: buffer.length };
+  return { storageKey: key, sha256, bytes: buffer.length, encrypted: encKey !== null };
 }
 
 export async function readPrivateObject(key: string): Promise<Buffer | null> {
   try {
     const filePath = resolveContainedPath(key);
-    return await fs.readFile(/* turbopackIgnore: true */ filePath);
+    const raw = await fs.readFile(/* turbopackIgnore: true */ filePath);
+    if (raw.length >= 32 && raw.subarray(0, 4).equals(ENC_MAGIC)) {
+      const encKey = getEncryptionKey();
+      if (!encKey) {
+        console.error("[STORAGE:DECRYPT_ERROR] Encrypted document read attempted without valid DOC_ENCRYPTION_KEY.");
+        return null;
+      }
+      return decryptObjectBuffer(raw, encKey);
+    }
+    return raw;
   } catch {
     return null;
   }
