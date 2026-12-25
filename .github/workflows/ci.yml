@@ -69,6 +69,8 @@ jobs:
       MYSQL_USER: root
       MYSQL_PASSWORD: root_ci_password
       MYSQL_DATABASE: gurukhojo_ci
+      # Loopback ephemeral CI container only (never set true for untrusted remote networks)
+      MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
       JWT_SECRET: ci-only-secret-at-least-32-characters-long
       CRON_SECRET: ci-only-cron-secret-value
       NEXT_PUBLIC_USE_MOCK_FALLBACK: "false"

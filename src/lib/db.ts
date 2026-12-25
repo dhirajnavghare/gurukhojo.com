@@ -22,6 +22,10 @@ export function getMysqlPool(): mysql.Pool | null {
   if (!isMysqlConfigured()) return null;
 
   if (!global.__gkMysqlPool) {
+    const sslEnabled = process.env.MYSQL_SSL === "true";
+    const allowPublicKeyRetrieval =
+      process.env.MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL === "true";
+
     const pool = mysql.createPool({
       host: process.env.MYSQL_HOST,
       port: Number(process.env.MYSQL_PORT || 3306),
@@ -33,6 +37,8 @@ export function getMysqlPool(): mysql.Pool | null {
       queueLimit: 0,
       timezone: "+05:30",
       charset: "utf8mb4",
+      ...(sslEnabled ? { ssl: { rejectUnauthorized: true } } : {}),
+      ...(allowPublicKeyRetrieval ? { allowPublicKeyRetrieval: true } : {}),
     });
 
     global.__gkMysqlPool = pool;
