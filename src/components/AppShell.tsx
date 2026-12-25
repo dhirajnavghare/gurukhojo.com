@@ -44,7 +44,7 @@ const ROLE_NAV: Record<UserRole, NavItem[]> = {
     { label: "Marketplace" },
     { label: "Home", href: "/", icon: <Home className="w-4 h-4" /> },
     { label: "Find Tutors", href: "/search", icon: <Search className="w-4 h-4" /> },
-    { label: "Become a Tutor", href: "/auth?next=/tutor/wizard", icon: <UserCheck className="w-4 h-4" /> },
+    { label: "Become a Tutor", href: "/auth?purpose=REGISTRATION&next=/tutor/wizard", icon: <UserCheck className="w-4 h-4" /> },
     { label: "Sign In", href: "/auth", icon: <Smartphone className="w-4 h-4" /> },
   ],
   STUDENT: [
@@ -123,7 +123,7 @@ function isWorkspaceRoute(pathname: string): boolean {
 
 const PUBLIC_LINKS = [
   { label: "Find Tutors", href: "/search" },
-  { label: "Become a Tutor", href: "/auth?next=/tutor/wizard" },
+  { label: "Become a Tutor", href: "/auth?purpose=REGISTRATION&next=/tutor/wizard" },
   { label: "How It Works", href: "/#how-it-works" },
   { label: "About", href: "/about" },
 ];
@@ -396,7 +396,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div className="space-y-2.5 text-xs">
                 <div className="font-bold text-white tracking-wide">Tutors</div>
                 <ul className="space-y-2 text-[#a8a29e]">
-                  <li><Link href="/auth?next=/tutor/wizard" className="hover:text-white transition-colors">Register as Tutor</Link></li>
+                  <li><Link href="/auth?purpose=REGISTRATION&next=/tutor/wizard" className="hover:text-white transition-colors">Register as Tutor</Link></li>
                   <li><Link href="/#how-it-works" className="hover:text-white transition-colors">Verification Review</Link></li>
                   <li><Link href="/auth" className="hover:text-white transition-colors">Tutor Sign In</Link></li>
                 </ul>

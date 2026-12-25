@@ -341,7 +341,7 @@ export function HomeClient() {
             </div>
 
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[var(--border)]">
-              <Link href="/auth?next=/tutor/wizard" className="gk-btn-outline px-5 py-2.5">
+              <Link href="/auth?purpose=REGISTRATION&next=/tutor/wizard" className="gk-btn-outline px-5 py-2.5">
                 Join as Tutor <ArrowRight className="w-4 h-4" />
               </Link>
               <Link href="/#how-it-works" className="text-xs font-semibold text-[var(--mid)] hover:text-[var(--brand)]">
@@ -424,7 +424,7 @@ export function HomeClient() {
               We only display real, approved tutors here — never sample or placeholder profiles. Are you a teacher in Nagpur or Amravati? List your profile to be among the first reviewed tutors students discover.
             </p>
             <div className="pt-1 flex flex-wrap justify-center gap-3">
-              <Link href="/auth?next=/tutor/wizard" className="gk-btn-primary">
+              <Link href="/auth?purpose=REGISTRATION&next=/tutor/wizard" className="gk-btn-primary">
                 Register as a Tutor <ArrowRight className="w-4 h-4" />
               </Link>
               <Link href="/search" className="gk-btn-outline">
@@ -549,7 +549,7 @@ export function HomeClient() {
               </div>
             </div>
             <div className="pt-2 flex flex-wrap items-center gap-4">
-              <Link href="/auth?next=/tutor/wizard" className="gk-btn-primary px-5 py-2.5">
+              <Link href="/auth?purpose=REGISTRATION&next=/tutor/wizard" className="gk-btn-primary px-5 py-2.5">
                 Register as a Tutor <ArrowRight className="w-4 h-4" />
               </Link>
               <span className="text-xs text-[var(--mid)]">
