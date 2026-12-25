@@ -45,6 +45,11 @@ jobs:
           JWT_SECRET: ci-only-secret-at-least-32-characters-long
           SMOKE_JWT_SECRET: ci-only-secret-at-least-32-characters-long
           NEXT_PUBLIC_USE_MOCK_FALLBACK: "true"
+          # CI-only dummy provider env so adaptive auth validates payloads at 400 (no send ever occurs)
+          SMTP_HOST: smtp.ci.invalid
+          SMTP_USER: ci@example.invalid
+          SMTP_PASSWORD: ci-only-dummy-password
+          MSG91_AUTH_KEY: ci-only-dummy-msg91-key
         run: |
           PORT=3099 npx next start -p 3099 >/tmp/gk-ci.log 2>&1 &
           PID=$!
