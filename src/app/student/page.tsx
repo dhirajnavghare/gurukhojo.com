@@ -164,7 +164,7 @@ export default function StudentPortalPage() {
         <div>
           <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Saved Name</label>
           <input
-            className="gk-input text-xs bg-white"
+            className="gk-input text-xs"
             value={profileName ?? ""}
             onChange={(e) => setProfileName(e.target.value)}
             placeholder="Your full name"
@@ -173,7 +173,7 @@ export default function StudentPortalPage() {
         <div className="sm:col-span-2">
           <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Saved Locality (pre-fills new requirements)</label>
           <select
-            className="gk-input text-xs bg-white"
+            className="gk-input text-xs"
             value={profileAreaId}
             onChange={(e) => setProfileAreaId(e.target.value)}
           >
@@ -185,7 +185,7 @@ export default function StudentPortalPage() {
             ))}
           </select>
         </div>
-        <button type="submit" disabled={savingProfile} className="gk-btn-outline text-xs py-2 bg-white">
+        <button type="submit" disabled={savingProfile} className="gk-btn-outline text-xs py-2">
           <Save className="w-3.5 h-3.5" /> {savingProfile ? "Saving…" : "Save Profile"}
         </button>
       </form>

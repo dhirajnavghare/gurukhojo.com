@@ -289,9 +289,9 @@ export default function SearchPage() {
         {/* Keyword + Sort Row */}
         <div className="grid sm:grid-cols-3 gap-3">
           <div className="sm:col-span-2 relative">
-            <Search className="w-3.5 h-3.5 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
-              className="gk-input text-xs pl-8"
+              className="gk-input text-sm pl-9"
               placeholder="Search by tutor name, subject, keyword, or area..."
               aria-label="Search tutors by keyword"
               value={keyword}
@@ -299,7 +299,7 @@ export default function SearchPage() {
             />
           </div>
           <select
-            className="gk-input text-xs"
+            className="gk-input text-sm"
             aria-label="Sort tutors"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as SortKey)}

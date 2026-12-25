@@ -171,7 +171,7 @@ export default function AdminLeadsPage() {
             className={`px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer ${
               filter === f
                 ? "bg-[var(--brand)] text-white border-[var(--brand)]"
-                : "bg-white text-[var(--dark3)] border-[var(--border)]"
+                : "bg-[var(--white)] text-[var(--dark3)] border-[var(--border)]"
             }`}
           >
             {f.replace(/_/g, " ")}
@@ -251,7 +251,7 @@ export default function AdminLeadsPage() {
                             type="button"
                             disabled={busyId === l.id}
                             onClick={() => handleReopen(l.id)}
-                            className="gk-btn-outline text-[11px] py-1 px-2.5"
+                            className="gk-btn-outline gk-btn-sm"
                           >
                             <RotateCcw className="w-3 h-3" /> Reopen
                           </button>
@@ -259,7 +259,7 @@ export default function AdminLeadsPage() {
                       ) : (
                         <div className="flex flex-wrap items-center gap-1.5 min-w-[190px]">
                           <select
-                            className="gk-input text-[11px] py-1 px-2 w-32"
+                            className="gk-input gk-input-sm w-32"
                             value={selectedTutor[l.id] || tutors[0]?.id || ""}
                             onChange={(e) =>
                               setSelectedTutor((prev) => ({ ...prev, [l.id]: e.target.value }))
@@ -287,7 +287,7 @@ export default function AdminLeadsPage() {
                               }
                               void handleReassign(l.id);
                             }}
-                            className="gk-btn-outline text-[11px] py-1 px-2.5"
+                            className="gk-btn-outline gk-btn-sm"
                           >
                             <RefreshCw className="w-3 h-3" /> {l.status === "CONVERTED" ? "Override" : "Reassign"}
                           </button>

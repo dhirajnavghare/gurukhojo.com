@@ -466,9 +466,9 @@ export function RequirementModal({
                 )}
               </div>
 
-              <div className="grid sm:grid-cols-3 gap-3">
+              <div className="grid sm:grid-cols-3 gap-3 items-end">
                 <div>
-                  <label htmlFor="req-age" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                  <label htmlFor="req-age" className="h-5 flex items-center text-xs font-semibold text-[var(--dark3)] mb-1">
                     Student&apos;s Age
                   </label>
                   <input
@@ -482,7 +482,7 @@ export function RequirementModal({
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <div className="flex items-center justify-between mb-1">
+                  <div className="h-5 flex items-center justify-between mb-1">
                     <label htmlFor="req-area" className="text-xs font-semibold text-[var(--dark3)]">
                       Area / Locality
                     </label>
@@ -525,14 +525,14 @@ export function RequirementModal({
                   {channel === "EMAIL" ? (
                     <input
                       type="email"
-                      className="gk-input bg-white"
+                      className="gk-input"
                       value={guardianEmail}
                       onChange={(e) => setGuardianEmail(e.target.value)}
                       placeholder="parent@example.com"
                     />
                   ) : (
                     <input
-                      className="gk-input bg-white"
+                      className="gk-input"
                       value={guardianMobile}
                       onChange={(e) => setGuardianMobile(e.target.value.replace(/\D/g, ""))}
                       placeholder="Guardian 10-digit mobile"

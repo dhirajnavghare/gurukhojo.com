@@ -611,7 +611,7 @@ export default function AdminTrustSafetyPage() {
             className={`px-3.5 py-2 rounded-lg text-xs font-semibold border cursor-pointer ${
               tab === key
                 ? "bg-[var(--brand)] text-white border-[var(--brand)]"
-                : "bg-white text-[var(--dark3)] border-[var(--border)]"
+                : "bg-[var(--white)] text-[var(--dark3)] border-[var(--border)]"
             }`}
           >
             {label}
@@ -674,7 +674,7 @@ export default function AdminTrustSafetyPage() {
                         Verified (counts toward auto-suspension threshold)
                       </label>
                       <input
-                        className="gk-input text-xs py-1 flex-1 min-w-[180px]"
+                        className="gk-input gk-input-sm flex-1 min-w-[180px]"
                         placeholder="Resolution note / warning text (optional)"
                         value={complaintNotes[c.id] ?? ""}
                         onChange={(e) =>
@@ -686,21 +686,21 @@ export default function AdminTrustSafetyPage() {
                       <button
                         type="button"
                         onClick={() => resolveComplaint(c.id, "WARNING_ISSUED")}
-                        className="gk-btn-primary text-xs py-1"
+                        className="gk-btn-primary gk-btn-sm"
                       >
                         Issue Warning
                       </button>
                       <button
                         type="button"
                         onClick={() => resolveComplaint(c.id, "SUSPENDED")}
-                        className="gk-btn-outline text-xs py-1 border-[var(--red)]/30 text-[var(--red)]"
+                        className="gk-btn-outline gk-btn-sm border-[var(--red)]/30 text-[var(--red)]"
                       >
                         Suspend Tutor
                       </button>
                       <button
                         type="button"
                         onClick={() => resolveComplaint(c.id, "RESOLVED_NO_ACTION")}
-                        className="gk-btn-outline text-xs py-1"
+                        className="gk-btn-outline gk-btn-sm"
                       >
                         Dismiss (No Action)
                       </button>
@@ -710,7 +710,7 @@ export default function AdminTrustSafetyPage() {
                           <button
                             type="button"
                             onClick={() => deleteAccount(matchedTutor.user_id, `tutor "${matchedTutor.full_name || matchedTutor.id}"`)}
-                            className="gk-btn-outline text-xs py-1 border-[var(--red)]/40 text-[var(--red)]"
+                            className="gk-btn-outline gk-btn-sm border-[var(--red)]/40 text-[var(--red)]"
                           >
                             Remove Tutor Permanently
                           </button>
@@ -773,7 +773,7 @@ export default function AdminTrustSafetyPage() {
                             <button
                               type="button"
                               onClick={() => removeBlacklist(b)}
-                              className="gk-btn-outline text-[11px] py-1 px-2"
+                              className="gk-btn-outline gk-btn-sm"
                             >
                               Unblacklist
                             </button>
@@ -862,22 +862,24 @@ export default function AdminTrustSafetyPage() {
                             <div className="font-mono text-[11px] text-[var(--mid)]">{a.gst_number || "—"}</div>
                           </td>
                           <td className="py-3 px-4">
-                            {a.tutors_count} /{" "}
-                            <input
-                              type="number"
-                              min={1}
-                              max={2000}
-                              aria-label={`Tutor limit for ${a.agency_name}`}
-                              className="gk-input w-16 py-0.5 px-1.5 text-xs inline-block"
-                              value={a.tutor_limit ?? 20}
-                              onChange={(e) =>
-                                setAgencies((prev) =>
-                                  prev.map((row) =>
-                                    row.id === a.id ? { ...row, tutor_limit: Number(e.target.value) } : row
+                            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                              <span>{a.tutors_count} /</span>
+                              <input
+                                type="number"
+                                min={1}
+                                max={2000}
+                                aria-label={`Tutor limit for ${a.agency_name}`}
+                                className="gk-input gk-input-sm w-16 text-center"
+                                value={a.tutor_limit ?? 20}
+                                onChange={(e) =>
+                                  setAgencies((prev) =>
+                                    prev.map((row) =>
+                                      row.id === a.id ? { ...row, tutor_limit: Number(e.target.value) } : row
+                                    )
                                   )
-                                )
-                              }
-                            />
+                                }
+                              />
+                            </span>
                           </td>
                           <td className="py-3 px-4">
                             <input
@@ -885,7 +887,7 @@ export default function AdminTrustSafetyPage() {
                               min={1}
                               max={500}
                               aria-label={`Staff limit for ${a.agency_name}`}
-                              className="gk-input w-16 py-0.5 px-1.5 text-xs inline-block"
+                              className="gk-input gk-input-sm w-16 text-center"
                               value={a.staff_limit}
                               onChange={(e) =>
                                 setAgencies((prev) =>
@@ -906,14 +908,14 @@ export default function AdminTrustSafetyPage() {
                               <button
                                 type="button"
                                 onClick={() => regenerateAgencyLink(a.id, a.agency_name)}
-                                className="gk-btn-outline text-[11px] py-1 px-2"
+                                className="gk-btn-outline gk-btn-sm"
                               >
                                 Resend Link
                               </button>
                               <button
                                 type="button"
                                 onClick={() => updateAgencyLimits(a.id, a.staff_limit, a.tutor_limit ?? 20)}
-                                className="gk-btn-outline text-[11px] py-1 px-2"
+                                className="gk-btn-outline gk-btn-sm"
                               >
                                 Save Limits
                               </button>
@@ -922,14 +924,14 @@ export default function AdminTrustSafetyPage() {
                                   <button
                                     type="button"
                                     onClick={() => toggleUserSuspension(a.user_id!, a.account_status === "SUSPENDED", `agency "${a.agency_name}"`)}
-                                    className="gk-btn-outline text-[11px] py-1 px-2"
+                                    className="gk-btn-outline gk-btn-sm"
                                   >
                                     {a.account_status === "SUSPENDED" ? "Reinstate" : "Suspend"}
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => deleteAccount(a.user_id!, `agency "${a.agency_name}"`)}
-                                    className="gk-btn-outline text-[11px] py-1 px-2 border-[var(--red)]/30 text-[var(--red)]"
+                                    className="gk-btn-outline gk-btn-sm border-[var(--red)]/30 text-[var(--red)]"
                                   >
                                     Delete
                                   </button>
@@ -1036,21 +1038,21 @@ export default function AdminTrustSafetyPage() {
                               <button
                                 type="button"
                                 onClick={() => updateStaffModules(s.id, s.modules.filter((m) => !m.startsWith("AGENCY:")))}
-                                className="gk-btn-outline text-[11px] py-1 px-2"
+                                className="gk-btn-outline gk-btn-sm"
                               >
                                 Save Modules
                               </button>
                               <button
                                 type="button"
                                 onClick={() => toggleUserSuspension(s.id, s.account_status === "SUSPENDED", `staff "${s.full_name}"`)}
-                                className="gk-btn-outline text-[11px] py-1 px-2"
+                                className="gk-btn-outline gk-btn-sm"
                               >
                                 {s.account_status === "SUSPENDED" ? "Reinstate" : "Suspend"}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => deleteAccount(s.id, `staff "${s.full_name}"`)}
-                                className="gk-btn-outline text-[11px] py-1 px-2 border-[var(--red)]/30 text-[var(--red)]"
+                                className="gk-btn-outline gk-btn-sm border-[var(--red)]/30 text-[var(--red)]"
                               >
                                 Delete
                               </button>
@@ -1135,7 +1137,7 @@ export default function AdminTrustSafetyPage() {
                               <button
                                 type="button"
                                 onClick={() => toggleTutorBusy(t.id, t.availability_status, t.full_name || "Tutor")}
-                                className="gk-btn-outline text-[11px] py-1 px-2"
+                                className="gk-btn-outline gk-btn-sm"
                               >
                                 {t.availability_status === "BUSY" ? "Set Available" : "Mark Busy"}
                               </button>
@@ -1143,7 +1145,7 @@ export default function AdminTrustSafetyPage() {
                                 <button
                                   type="button"
                                   onClick={() => resetTutorPenalty(t.id, t.full_name || "Tutor")}
-                                  className="gk-btn-outline text-[11px] py-1 px-2 border-[var(--amber)]/40 text-[var(--amber)]"
+                                  className="gk-btn-outline gk-btn-sm border-[var(--amber)]/40 text-[var(--amber)]"
                                 >
                                   Clear Penalty ({Number(t.consecutive_ignores ?? 0)})
                                 </button>
@@ -1151,14 +1153,14 @@ export default function AdminTrustSafetyPage() {
                               <button
                                 type="button"
                                 onClick={() => suspendTutor(t.id, t.account_status === "SUSPENDED", t.full_name || "Tutor")}
-                                className="gk-btn-outline text-[11px] py-1 px-2"
+                                className="gk-btn-outline gk-btn-sm"
                               >
                                 {t.account_status === "SUSPENDED" ? "Reinstate" : "Suspend"}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => deleteAccount(t.user_id, `tutor "${t.full_name || t.id}"`)}
-                                className="gk-btn-outline text-[11px] py-1 px-2 border-[var(--red)]/30 text-[var(--red)]"
+                                className="gk-btn-outline gk-btn-sm border-[var(--red)]/30 text-[var(--red)]"
                               >
                                 Delete
                               </button>
@@ -1206,14 +1208,14 @@ export default function AdminTrustSafetyPage() {
                             <button
                               type="button"
                               onClick={() => toggleUserSuspension(st.id, st.account_status === "SUSPENDED", `student "${st.full_name || st.id}"`)}
-                              className="gk-btn-outline text-[11px] py-1 px-2"
+                              className="gk-btn-outline gk-btn-sm"
                             >
                               {st.account_status === "SUSPENDED" ? "Reinstate" : "Suspend"}
                             </button>
                             <button
                               type="button"
                               onClick={() => deleteAccount(st.id, `student "${st.full_name || st.id}"`)}
-                              className="gk-btn-outline text-[11px] py-1 px-2 border-[var(--red)]/30 text-[var(--red)]"
+                              className="gk-btn-outline gk-btn-sm border-[var(--red)]/30 text-[var(--red)]"
                             >
                               Delete
                             </button>
