@@ -158,6 +158,10 @@ async function main() {
     );
   }
 
+  const sslEnabled = process.env.MYSQL_SSL === "true";
+  const allowPublicKeyRetrieval =
+    process.env.MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL === "true";
+
   const conn = await mysql.createConnection({
     host,
     port: Number(process.env.MYSQL_PORT || 3306),
@@ -167,6 +171,8 @@ async function main() {
     charset: "utf8mb4",
     timezone: "+05:30",
     multipleStatements: false,
+    ...(sslEnabled ? { ssl: { rejectUnauthorized: true } } : {}),
+    ...(allowPublicKeyRetrieval ? { allowPublicKeyRetrieval: true } : {}),
   });
 
   try {
@@ -223,7 +229,14 @@ async function main() {
       const statements = splitSqlStatements(m.content);
       console.log(`  [APPLY] ${m.filename} (${statements.length} statements)...`);
       for (const stmt of statements) {
-        await conn.query(stmt);
+        try {
+          await conn.query(stmt);
+        } catch (err) {
+          const preview = stmt.replace(/\s+/g, " ").slice(0, 120);
+          throw new Error(
+            `${err instanceof Error ? err.message : err}\n    at statement: ${preview}...`
+          );
+        }
       }
 
       await conn.query(

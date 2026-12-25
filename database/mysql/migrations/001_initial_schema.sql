@@ -390,7 +390,8 @@ CREATE TABLE IF NOT EXISTS lead_assignments (
   rejection_reason        TEXT        NULL,
   created_at              DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   -- INVARIANT #1: Only ONE ASSIGNED lead_assignment per lead at any time
-  active_assigned_lead_id CHAR(36)    GENERATED ALWAYS AS (IF(status = 'ASSIGNED', lead_id, NULL)) STORED,
+  -- VIRTUAL (not STORED) so MySQL 8.0 allows ON DELETE CASCADE on lead_id FK
+  active_assigned_lead_id CHAR(36)    GENERATED ALWAYS AS (IF(status = 'ASSIGNED', lead_id, NULL)) VIRTUAL,
   PRIMARY KEY (id),
   UNIQUE KEY uq_lead_single_assigned (active_assigned_lead_id),
   KEY idx_la_lead (lead_id),
