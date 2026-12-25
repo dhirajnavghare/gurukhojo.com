@@ -27,8 +27,15 @@ export async function POST(req: NextRequest) {
     direct_access?: boolean;
   };
   const cleanMobile = (mobile || "").replace(/\D/g, "");
-  if (!/^[6-9]\d{9}$/.test(cleanMobile) || !full_name?.trim()) {
-    return apiError("VALIDATION_ERROR", "Valid 10-digit mobile and full_name are required.", 400);
+  const cleanEmail = (email || "").trim().toLowerCase();
+  if (!full_name?.trim() || (!cleanMobile && !cleanEmail)) {
+    return apiError("VALIDATION_ERROR", "full_name and at least one of email or 10-digit mobile are required.", 400);
+  }
+  if (cleanMobile && !/^[6-9]\d{9}$/.test(cleanMobile)) {
+    return apiError("VALIDATION_ERROR", "mobile must be a valid 10-digit Indian number.", 400);
+  }
+  if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return apiError("VALIDATION_ERROR", "email must be a valid email address.", 400);
   }
 
   const pool = getMysqlPool();
@@ -40,21 +47,31 @@ export async function POST(req: NextRequest) {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
+    const dupConds: string[] = [];
+    const dupParams: string[] = [];
+    if (cleanMobile) {
+      dupConds.push("mobile = ?");
+      dupParams.push(cleanMobile);
+    }
+    if (cleanEmail) {
+      dupConds.push("email = ?");
+      dupParams.push(cleanEmail);
+    }
     const [dup] = await conn.query<RowDataPacket[]>(
-      "SELECT id FROM users WHERE mobile = ? AND deleted_at IS NULL LIMIT 1",
-      [cleanMobile]
+      `SELECT id FROM users WHERE (${dupConds.join(" OR ")}) AND deleted_at IS NULL LIMIT 1`,
+      dupParams
     );
     if (dup.length > 0) {
       await conn.rollback();
-      return apiError("CONFLICT", "An active account with this mobile already exists.", 409);
+      return apiError("CONFLICT", "An active account with this email or mobile already exists.", 409);
     }
 
     const userId = uuidv7();
     const tutorId = uuidv7();
     await conn.query(
-      `INSERT INTO users (id, mobile, mobile_verified, role, account_status, full_name, email)
-       VALUES (?, ?, 0, 'TUTOR', 'PENDING', ?, ?)`,
-      [userId, cleanMobile, full_name.trim(), email?.trim() || null]
+      `INSERT INTO users (id, mobile, mobile_verified, email, email_verified, role, account_status, full_name)
+       VALUES (?, ?, 0, ?, 0, 'TUTOR', 'PENDING', ?)`,
+      [userId, cleanMobile || null, cleanEmail || null, full_name.trim()]
     );
     await conn.query(
       `INSERT INTO tutor_profiles (id, user_id, city_id, agency_id, direct_access)

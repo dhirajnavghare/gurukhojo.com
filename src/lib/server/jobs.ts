@@ -1,5 +1,7 @@
 import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
+import { writeAuditLog } from "./auth";
+import { cacheInvalidatePrefix } from "./cache";
 import { getNumericSetting, isTutorAtDensityCap, notifyMainAdmins, notifyUserWithRetry } from "./governance";
 import { sendSms } from "./integrations";
 import { matchLead } from "./lead-engine";
@@ -46,10 +48,13 @@ export async function runBackgroundJob(job: JobName) {
          AND updated_at < DATE_SUB(NOW(3), INTERVAL 10 MINUTE)`
     );
 
-    // 1b. Timed-out ASSIGNED assignments -> TIMEOUT + penalty + tutor_metrics sync + re-match
+    // 1b. Timed-out ASSIGNED assignments -> TIMEOUT + penalty + tutor_metrics sync + notify + re-match
     const [timedOut] = await pool.query<RowDataPacket[]>(
-      `SELECT id, lead_id, tutor_id FROM lead_assignments
-       WHERE status = 'ASSIGNED' AND assigned_at < DATE_SUB(NOW(3), INTERVAL ? MINUTE)
+      `SELECT la.id, la.lead_id, la.tutor_id, tp.user_id, u.mobile, u.email
+       FROM lead_assignments la
+       JOIN tutor_profiles tp ON tp.id = la.tutor_id
+       JOIN users u ON u.id = tp.user_id
+       WHERE la.status = 'ASSIGNED' AND la.assigned_at < DATE_SUB(NOW(3), INTERVAL ? MINUTE)
        LIMIT 50`,
       [responseWindowMin]
     );
@@ -70,6 +75,15 @@ export async function runBackgroundJob(job: JobName) {
          WHERE tm.tutor_id = ?`,
         [row.tutor_id]
       );
+      await notifyUserWithRetry(pool, {
+        userId: row.user_id,
+        mobile: row.mobile,
+        email: row.email,
+        type: "LEAD",
+        title: "Lead Passed to Next Tutor",
+        body: `Lead ${row.lead_id} was not accepted within ${responseWindowMin} minutes and was passed to the next eligible tutor.`,
+        payload: { lead_id: row.lead_id },
+      });
       await pool.query(
         "UPDATE leads SET status = 'UNASSIGNED', processing_state = 'PENDING', processing_lock = NULL WHERE id = ?",
         [row.lead_id]
@@ -140,6 +154,12 @@ export async function runBackgroundJob(job: JobName) {
       [escalationHours]
     );
     if (esc.affectedRows > 0) {
+      await writeAuditLog({
+        actorId: null,
+        action: "LEAD_ESCALATED",
+        entityType: "leads",
+        newValue: { count: esc.affectedRows, threshold_hours: escalationHours },
+      });
       await notifyMainAdmins(
         pool,
         `${escalationHours}-Hour Lead Escalation Alert`,
@@ -155,6 +175,19 @@ export async function runBackgroundJob(job: JobName) {
          AND created_at < DATE_SUB(NOW(3), INTERVAL ? HOUR)`,
       [expiryHours]
     );
+    if (closed.affectedRows > 0) {
+      await writeAuditLog({
+        actorId: null,
+        action: "LEAD_CLOSED_EXPIRED",
+        entityType: "leads",
+        newValue: { count: closed.affectedRows, expiry_hours: expiryHours },
+      });
+      await notifyMainAdmins(
+        pool,
+        `${expiryHours}-Hour Auto-Closed Leads`,
+        `${closed.affectedRows} unaccepted lead(s) were closed after ${expiryHours} hours (NO_TUTOR_FOUND). You may reopen or manually reassign them.`
+      );
+    }
 
     // 1g. Stagnant accepted flag + tutor reminder + Main Admin alert (configurable, default 72h)
     const [staleRows] = await pool.query<RowDataPacket[]>(
@@ -200,16 +233,18 @@ export async function runBackgroundJob(job: JobName) {
   }
 
   if (shouldRun("metric_recalculation")) {
+    const responseWindowMin = await getNumericSetting(pool, "lead_response_window_minutes", 30);
     const [stats] = await pool.query<RowDataPacket[]>(
       `SELECT
          tutor_id,
          COUNT(*) AS assigned_cnt,
-         SUM(IF(responded_at IS NOT NULL, 1, 0)) AS responded_cnt,
+         SUM(IF(responded_at IS NOT NULL AND TIMESTAMPDIFF(SECOND, assigned_at, responded_at) <= ? * 60, 1, 0)) AS responded_cnt,
          SUM(IF(status = 'ACCEPTED', 1, 0)) AS accepted_cnt,
          AVG(IF(responded_at IS NOT NULL, TIMESTAMPDIFF(SECOND, assigned_at, responded_at) / 60.0, NULL)) AS avg_resp_min
        FROM lead_assignments
        WHERE assigned_at >= DATE_SUB(NOW(3), INTERVAL 90 DAY)
-       GROUP BY tutor_id`
+       GROUP BY tutor_id`,
+      [responseWindowMin]
     );
     for (const s of stats) {
       const assigned = Number(s.assigned_cnt);
@@ -239,7 +274,40 @@ export async function runBackgroundJob(job: JobName) {
         [respRate.toFixed(2), accRate.toFixed(2), s.tutor_id]
       );
     }
-    results.metric_recalculation = { updated_tutors: stats.length };
+
+    // Reset tutors whose assignments aged past the rolling 90-day window back to neutral (50%)
+    const [agedMetrics] = await pool.query<ResultSetHeader>(
+      `UPDATE tutor_metrics tm
+       SET tm.response_rate = 50.00,
+           tm.acceptance_rate = 50.00,
+           tm.avg_response_time_minutes = NULL,
+           tm.leads_assigned_90d = 0,
+           tm.leads_responded_90d = 0,
+           tm.leads_accepted_90d = 0,
+           tm.last_updated_at = NOW(3)
+       WHERE tm.leads_assigned_90d > 0
+         AND NOT EXISTS (
+           SELECT 1 FROM lead_assignments la
+           WHERE la.tutor_id = tm.tutor_id
+             AND la.assigned_at >= DATE_SUB(NOW(3), INTERVAL 90 DAY)
+         )`
+    );
+    await pool.query<ResultSetHeader>(
+      `UPDATE tutor_profiles tp
+       SET tp.response_rate = 50.00, tp.acceptance_rate = 50.00
+       WHERE (tp.response_rate <> 50.00 OR tp.acceptance_rate <> 50.00)
+         AND NOT EXISTS (
+           SELECT 1 FROM lead_assignments la
+           WHERE la.tutor_id = tp.id
+             AND la.assigned_at >= DATE_SUB(NOW(3), INTERVAL 90 DAY)
+         )`
+    );
+
+    results.metric_recalculation = {
+      updated_tutors: stats.length,
+      aged_out_reset: agedMetrics.affectedRows,
+      response_window_minutes: responseWindowMin,
+    };
   }
 
   if (shouldRun("inactivity_checker")) {
@@ -252,6 +320,8 @@ export async function runBackgroundJob(job: JobName) {
          AND tp.is_inactive = 0 AND tp.deleted_at IS NULL`,
       [inactivityDays]
     );
+    const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://gurukhojo.com").replace(/\/$/, "");
+    const reactivationLink = `${baseUrl}/auth?next=/tutor`;
     for (const row of inactive) {
       await pool.query("UPDATE tutor_profiles SET is_inactive = 1 WHERE id = ?", [row.id]);
       await notifyUserWithRetry(pool, {
@@ -260,7 +330,7 @@ export async function runBackgroundJob(job: JobName) {
         email: row.email,
         type: "SYSTEM",
         title: "Account Marked Inactive",
-        body: `No login in ${inactivityDays} days. Log in at gurukhojo.com/auth to resume receiving leads.`,
+        body: `No login in ${inactivityDays} days. Tap to log in and reactivate your tutor dashboard: ${reactivationLink}`,
       });
     }
     results.inactivity_checker = { marked_inactive: inactive.length, threshold_days: inactivityDays };
@@ -275,6 +345,9 @@ export async function runBackgroundJob(job: JobName) {
          AND busy_since < DATE_SUB(NOW(3), INTERVAL ? HOUR)`,
       [busyMaxHours]
     );
+    if (r.affectedRows > 0) {
+      cacheInvalidatePrefix("search:tutors:");
+    }
     results.busy_expiry = { cleared_busy: r.affectedRows, max_hours: busyMaxHours };
   }
 
@@ -286,11 +359,19 @@ export async function runBackgroundJob(job: JobName) {
   }
 
   if (shouldRun("penalty_reset")) {
-    const [r] = await pool.query<ResultSetHeader>(
+    // §16.3: Clear active 7-day penalty strictly when penalty_expires_at elapses (or Main Admin clears it manually).
+    const [resetRes] = await pool.query<ResultSetHeader>(
       `UPDATE tutor_profiles
        SET response_penalty_active = 0, penalty_expires_at = NULL, consecutive_ignores = 0
        WHERE response_penalty_active = 1
-         AND (penalty_expires_at IS NULL OR penalty_expires_at <= NOW(3) OR response_rate >= 60)`
+         AND (penalty_expires_at IS NULL OR penalty_expires_at <= NOW(3))`
+    );
+    const [activatedRes] = await pool.query<ResultSetHeader>(
+      `UPDATE tutor_profiles
+       SET penalty_expires_at = DATE_ADD(NOW(3), INTERVAL 7 DAY),
+           response_penalty_active = 1
+       WHERE consecutive_ignores >= 5
+         AND penalty_expires_at IS NULL`
     );
     await pool.query(
       `UPDATE tutor_metrics tm
@@ -298,7 +379,7 @@ export async function runBackgroundJob(job: JobName) {
        SET tm.response_penalty_active = tp.response_penalty_active
        WHERE tm.response_penalty_active <> tp.response_penalty_active`
     );
-    results.penalty_reset = { reset: r.affectedRows };
+    results.penalty_reset = { reset: resetRes.affectedRows, activated: activatedRes.affectedRows };
   }
 
   if (shouldRun("cooldown_window_reset")) {
@@ -313,8 +394,10 @@ export async function runBackgroundJob(job: JobName) {
   if (shouldRun("daily_lead_count_reset")) {
     const [r] = await pool.query<ResultSetHeader>(
       `UPDATE tutor_profiles
-       SET lead_count_today = 0, lead_day_date = CURDATE()
-       WHERE lead_day_date IS NULL OR lead_day_date < CURDATE()`
+       SET lead_count_today = 0,
+           lead_day_date = DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 330 MINUTE))
+       WHERE lead_day_date IS NULL
+          OR lead_day_date < DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 330 MINUTE))`
     );
     results.daily_lead_count_reset = { reset: r.affectedRows };
   }

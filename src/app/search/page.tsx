@@ -14,11 +14,13 @@ import {
   X,
 } from "lucide-react";
 import { fetchSearchData, searchTutors } from "@/lib/api";
-import type {
-  AreaPublic,
-  SubjectHierarchyFull,
-  TeachingMode,
-  TutorCard,
+import {
+  formatClassType,
+  formatTeachingMode,
+  type AreaPublic,
+  type SubjectHierarchyFull,
+  type TeachingMode,
+  type TutorCard,
 } from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
 import { RequirementModal } from "@/components/RequirementModal";
@@ -46,6 +48,40 @@ export default function SearchPage() {
   const [reqTutorName, setReqTutorName] = useState<string | undefined>(undefined);
   const [shortlist, setShortlist] = useState<string[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
+  const [locating, setLocating] = useState(false);
+
+  const handleDetectLocation = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setSearchError("Location access is not supported in this browser — pick an area manually.");
+      return;
+    }
+    setLocating(true);
+    setSearchError(null);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const res = await fetch(
+            `/api/v1/search/nearest-area?lat=${encodeURIComponent(pos.coords.latitude)}&lng=${encodeURIComponent(pos.coords.longitude)}`
+          );
+          const body = await res.json().catch(() => null);
+          if (!res.ok || !body?.area?.id) {
+            setSearchError(body?.message || "Could not match a nearby service area.");
+            return;
+          }
+          setAreaId(String(body.area.id));
+        } catch {
+          setSearchError("Could not detect your nearest service area right now.");
+        } finally {
+          setLocating(false);
+        }
+      },
+      () => {
+        setLocating(false);
+        setSearchError("Location permission denied — please select an area from the dropdown.");
+      },
+      { timeout: 8000 }
+    );
+  };
 
   useEffect(() => {
     try {
@@ -79,6 +115,15 @@ export default function SearchPage() {
       // ignore
     }
   }, []);
+
+  useEffect(() => {
+    if (!compareOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCompareOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [compareOpen]);
 
   const toggleShortlist = (id: string) => {
     setShortlist((prev) => {
@@ -259,9 +304,9 @@ export default function SearchPage() {
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as SortKey)}
           >
-            <option value="SCORE">Sort: Composite Score</option>
-            <option value="RESPONSE">Sort: Response Rate</option>
-            <option value="DISTANCE">Sort: Nearest Distance</option>
+            <option value="SCORE">Sort: Best Match</option>
+            <option value="RESPONSE">Sort: Fastest Replies</option>
+            <option value="DISTANCE">Sort: Nearest Area</option>
             <option value="EXPERIENCE">Sort: Most Experienced</option>
           </select>
         </div>
@@ -360,15 +405,26 @@ export default function SearchPage() {
             onChange={(e) => setMode(e.target.value as TeachingMode | "")}
           >
             <option value="">Any Mode</option>
-            <option value="OFFLINE">Offline</option>
+            <option value="OFFLINE">At Home / In-Person</option>
             <option value="ONLINE">Online</option>
-            <option value="BOTH">Both</option>
+            <option value="BOTH">Home &amp; Online</option>
           </select>
         </div>
 
-        <div className="text-[11px] text-[var(--mid)] flex items-center gap-1.5">
-          <ShieldCheck className="w-3.5 h-3.5 text-[var(--green)]" />
-          Coordinates (lat/lng) are never sent to the browser. Ranking formula: 40% Response · 30% Acceptance · 15% Distance · 15% Completeness.
+        <div className="text-xs text-[var(--mid)] flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <ShieldCheck className="w-3.5 h-3.5 text-[var(--green)] shrink-0" />
+            Your exact location is never shared. Tutors are ordered by reply speed, acceptance rate, distance, and profile detail.
+          </div>
+          <button
+            type="button"
+            disabled={locating}
+            onClick={handleDetectLocation}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer disabled:opacity-50"
+          >
+            <MapPin className="w-3.5 h-3.5" />
+            {locating ? "Detecting nearest area…" : "Use my location"}
+          </button>
         </div>
       </div>
 
@@ -425,14 +481,14 @@ export default function SearchPage() {
                           <CheckCircle2 className="w-3 h-3" /> Verified
                         </StatusBadge>
                         {t.availability_status === "BUSY" && (
-                          <StatusBadge variant="amber">Busy (24h)</StatusBadge>
+                          <StatusBadge variant="amber">Busy Right Now</StatusBadge>
                         )}
                         {t.response_penalty_active && (
-                          <StatusBadge variant="red">0.5× Penalty</StatusBadge>
+                          <StatusBadge variant="red">Slow Replies</StatusBadge>
                         )}
                       </div>
                       <div className="mt-0.5 text-xs text-[var(--mid)]">
-                        {t.stream} · {t.years_experience} yrs exp · {t.teaching_mode} · {t.class_type}
+                        {t.stream} · {t.years_experience} yrs exp · {formatTeachingMode(t.teaching_mode)} · {formatClassType(t.class_type)}
                       </div>
                     </div>
                     <div className="flex items-start gap-2 shrink-0">
@@ -441,20 +497,20 @@ export default function SearchPage() {
                         onClick={() => toggleShortlist(t.id)}
                         aria-label={saved ? `Remove ${t.full_name} from compare` : `Shortlist ${t.full_name} to compare`}
                         title={saved ? "Shortlisted (click to remove)" : "Add to compare (max 3)"}
-                        className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                        className={`p-2 rounded-lg border transition-colors cursor-pointer ${
                           saved
                             ? "bg-[var(--brand-light)] text-[var(--brand)] border-[var(--brand)]/30"
                             : "bg-transparent text-[var(--mid)] border-[var(--border)] hover:border-[var(--brand)]"
                         }`}
                       >
-                        <Bookmark className={`w-3.5 h-3.5 ${saved ? "fill-current" : ""}`} />
+                        <Bookmark className={`w-4 h-4 ${saved ? "fill-current" : ""}`} />
                       </button>
                       <div className="text-right">
                         <div className="text-lg font-extrabold text-[var(--brand)]">
                           {t.composite_score.toFixed(1)}
                         </div>
-                        <div className="text-[10px] font-semibold text-[var(--mid)] uppercase">
-                          Score
+                        <div className="text-[11px] font-semibold text-[var(--mid)]">
+                          Match
                         </div>
                       </div>
                     </div>
@@ -490,24 +546,24 @@ export default function SearchPage() {
                       <div className="text-xs font-bold text-[var(--dark)]">
                         {t.response_rate}%
                       </div>
-                      <div className="text-[10px] text-[var(--mid)]">Response (40%)</div>
+                      <div className="text-[11px] text-[var(--mid)]">Replies on Time</div>
                     </div>
                     <div>
                       <div className="text-xs font-bold text-[var(--dark)]">
                         {t.acceptance_rate}%
                       </div>
-                      <div className="text-[10px] text-[var(--mid)]">Acceptance (30%)</div>
+                      <div className="text-[11px] text-[var(--mid)]">Accepted</div>
                     </div>
                     <div>
                       <div className="text-xs font-bold text-[var(--dark)]">
                         {t.profile_completeness}%
                       </div>
-                      <div className="text-[10px] text-[var(--mid)]">Profile (15%)</div>
+                      <div className="text-[11px] text-[var(--mid)]">Profile</div>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-2 pt-1">
-                    <Link href={`/tutors/${t.id}`} className="gk-btn-outline flex-1 text-xs py-1.5">
+                    <Link href={`/tutors/${t.id}`} className="gk-btn-outline flex-1 text-xs py-2">
                       View Profile
                     </Link>
                     <button
@@ -516,10 +572,10 @@ export default function SearchPage() {
                         setReqTutorName(t.full_name);
                         setReqModalOpen(true);
                       }}
-                      className="gk-btn-primary flex-1 text-xs py-1.5"
+                      className="gk-btn-primary flex-1 text-xs py-2"
                     >
                       {t.availability_status === "BUSY"
-                        ? "Post Req (Pool Match)"
+                        ? "Send Request Nearby"
                         : "Request Tutor"}
                     </button>
                   </div>
@@ -586,14 +642,14 @@ export default function SearchPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border)]">
-                    <tr><td className="py-2 px-3 font-semibold">Composite Score</td>{shortlistedTutors.map((t) => <td key={t.id} className="py-2 px-3 font-bold text-[var(--brand)]">{t.composite_score.toFixed(1)}</td>)}</tr>
-                    <tr><td className="py-2 px-3 font-semibold">Response Rate</td>{shortlistedTutors.map((t) => <td key={t.id} className="py-2 px-3">{t.response_rate}%</td>)}</tr>
-                    <tr><td className="py-2 px-3 font-semibold">Acceptance Rate</td>{shortlistedTutors.map((t) => <td key={t.id} className="py-2 px-3">{t.acceptance_rate}%</td>)}</tr>
+                    <tr><td className="py-2 px-3 font-semibold">Match Score</td>{shortlistedTutors.map((t) => <td key={t.id} className="py-2 px-3 font-bold text-[var(--brand)]">{t.composite_score.toFixed(1)}</td>)}</tr>
+                    <tr><td className="py-2 px-3 font-semibold">Replies on Time</td>{shortlistedTutors.map((t) => <td key={t.id} className="py-2 px-3">{t.response_rate}%</td>)}</tr>
+                    <tr><td className="py-2 px-3 font-semibold">Requests Accepted</td>{shortlistedTutors.map((t) => <td key={t.id} className="py-2 px-3">{t.acceptance_rate}%</td>)}</tr>
                     <tr><td className="py-2 px-3 font-semibold">Experience</td>{shortlistedTutors.map((t) => <td key={t.id} className="py-2 px-3">{t.years_experience} yrs</td>)}</tr>
                     <tr><td className="py-2 px-3 font-semibold">Distance</td>{shortlistedTutors.map((t) => <td key={t.id} className="py-2 px-3">{t.distance_km !== null ? `~${t.distance_km} km` : "—"}</td>)}</tr>
-                    <tr><td className="py-2 px-3 font-semibold">Mode / Class</td>{shortlistedTutors.map((t) => <td key={t.id} className="py-2 px-3">{t.teaching_mode} · {t.class_type}</td>)}</tr>
-                    <tr><td className="py-2 px-3 font-semibold">Availability</td>{shortlistedTutors.map((t) => <td key={t.id} className="py-2 px-3">{t.availability_status}</td>)}</tr>
-                    <tr><td className="py-2 px-3 font-semibold">Service Areas</td>{shortlistedTutors.map((t) => <td key={t.id} className="py-2 px-3">{t.service_areas.join(", ")}</td>)}</tr>
+                    <tr><td className="py-2 px-3 font-semibold">Mode / Class</td>{shortlistedTutors.map((t) => <td key={t.id} className="py-2 px-3">{formatTeachingMode(t.teaching_mode)} · {formatClassType(t.class_type)}</td>)}</tr>
+                    <tr><td className="py-2 px-3 font-semibold">Availability</td>{shortlistedTutors.map((t) => <td key={t.id} className="py-2 px-3">{t.availability_status === "BUSY" ? "Busy Right Now" : "Available"}</td>)}</tr>
+                    <tr><td className="py-2 px-3 font-semibold">Areas Covered</td>{shortlistedTutors.map((t) => <td key={t.id} className="py-2 px-3">{t.service_areas.join(", ")}</td>)}</tr>
                   </tbody>
                 </table>
               </div>

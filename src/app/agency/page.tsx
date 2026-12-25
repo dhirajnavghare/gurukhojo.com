@@ -37,10 +37,21 @@ interface AgencyLeadRow {
   }>;
 }
 
+interface AgencyComplaintRow {
+  id: string;
+  tutor_name: string;
+  category: string | null;
+  description: string;
+  tutor_response: string | null;
+  status: string;
+  created_at: string;
+}
+
 export default function AgencyPage() {
   const { showToast } = useRole();
   const [tutors, setTutors] = useState<AgencyTutorRow[]>([]);
   const [leads, setLeads] = useState<AgencyLeadRow[]>([]);
+  const [complaints, setComplaints] = useState<AgencyComplaintRow[]>([]);
   const [staffUsed, setStaffUsed] = useState(0);
   const [staffLimit, setStaffLimit] = useState(0);
   const [tutorUsed, setTutorUsed] = useState(0);
@@ -57,10 +68,11 @@ export default function AgencyPage() {
     setLoading(true);
     setError(null);
     try {
-      const [tRes, lRes, sRes] = await Promise.all([
+      const [tRes, lRes, sRes, cRes] = await Promise.all([
         fetch("/api/v1/agency/tutors", { credentials: "same-origin" }),
         fetch("/api/v1/agency/leads", { credentials: "same-origin" }),
         fetch("/api/v1/agency/staff", { credentials: "same-origin" }),
+        fetch("/api/v1/agency/complaints", { credentials: "same-origin" }),
       ]);
       if (tRes.ok) {
         const td = await tRes.json();
@@ -79,6 +91,10 @@ export default function AgencyPage() {
         const sd = await sRes.json();
         setStaffUsed(Number(sd.staff_used ?? 0));
         setStaffLimit(Number(sd.staff_limit ?? 0));
+      }
+      if (cRes.ok) {
+        const cd = await cRes.json();
+        setComplaints(Array.isArray(cd.complaints) ? cd.complaints : []);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load agency portal.");
@@ -380,6 +396,38 @@ export default function AgencyPage() {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+          </div>
+
+          <div className="gk-card p-5 space-y-3">
+            <h2 className="text-sm font-bold text-[var(--dark)]">
+              Complaints About Affiliated Tutors ({complaints.length})
+            </h2>
+            {complaints.length === 0 ? (
+              <div className="text-xs text-[var(--mid)] py-2">
+                No complaints filed against your agency&apos;s tutors.
+              </div>
+            ) : (
+              <div className="divide-y divide-[var(--border)] text-xs">
+                {complaints.map((c) => (
+                  <div key={c.id} className="py-3 space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-[var(--dark)]">
+                        {c.tutor_name} — {c.category || "General"}
+                      </span>
+                      <StatusBadge variant={c.status === "OPEN" || c.status === "UNDER_REVIEW" ? "amber" : "green"}>
+                        {c.status.replace(/_/g, " ")}
+                      </StatusBadge>
+                    </div>
+                    <p className="text-[var(--dark3)]">{c.description}</p>
+                    {c.tutor_response && (
+                      <p className="text-[11px] text-[var(--mid)]">
+                        <strong>Tutor response:</strong> {c.tutor_response}
+                      </p>
+                    )}
+                  </div>
+                ))}
               </div>
             )}
           </div>

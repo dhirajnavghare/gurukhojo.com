@@ -2,6 +2,23 @@ import { NextRequest, NextResponse } from "next/server";
 import { apiError, safeEqual } from "@/lib/server/auth";
 import { runBackgroundJob, type JobName } from "@/lib/server/jobs";
 
+const VALID_JOBS = new Set<JobName>([
+  "all",
+  "expire_stale_leads",
+  "metric_recalculation",
+  "inactivity_checker",
+  "busy_expiry",
+  "otp_cleanup",
+  "penalty_reset",
+  "cooldown_window_reset",
+  "daily_lead_count_reset",
+  "waitlist_promotion",
+  "pii_retention",
+  "audit_archival",
+  "notification_retries",
+  "redaction_lock_cleanup",
+]);
+
 /**
  * POST /api/v1/cron/run
  * Replaces Apalis background workers on Hostinger via hPanel Cron Jobs.
@@ -15,7 +32,10 @@ export async function POST(req: NextRequest) {
   if (!secret || !safeEqual(header, expected)) {
     return apiError("UNAUTHORIZED", "Valid CRON_SECRET bearer token required.", 401);
   }
-  const { job = "all" } = (await req.json().catch(() => ({}))) as { job?: JobName };
-  const result = await runBackgroundJob(job);
+  const { job = "all" } = (await req.json().catch(() => ({}))) as { job?: string };
+  if (typeof job !== "string" || !VALID_JOBS.has(job as JobName)) {
+    return apiError("VALIDATION_ERROR", `Unknown job name: ${String(job)}`, 400);
+  }
+  const result = await runBackgroundJob(job as JobName);
   return NextResponse.json(result);
 }

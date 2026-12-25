@@ -38,6 +38,7 @@ export async function GET(req: NextRequest) {
     `SELECT tp.id, u.id AS user_id, u.full_name, u.account_status, tp.is_verified,
             tp.availability_status, tp.is_inactive, tp.direct_access, tp.agency_id,
             tp.profile_completeness, tp.response_rate, tp.acceptance_rate,
+            tp.consecutive_ignores, tp.response_penalty_active, tp.penalty_expires_at,
             c.name AS city_name, tp.created_at
      FROM tutor_profiles tp
      JOIN users u ON u.id = tp.user_id

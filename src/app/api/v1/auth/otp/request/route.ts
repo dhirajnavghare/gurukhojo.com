@@ -16,8 +16,10 @@ import {
   checkOtpFailureStreak,
   checkTutorRegistrationIpFraud,
   isMobileAbuseBlocked,
+  recordAbuseFlag,
 } from "@/lib/server/fraud";
 import { deliverOtp } from "@/lib/server/providers";
+import { recordOtpDelivery } from "@/lib/server/metrics";
 import type { AuthChannel } from "@/lib/config-schema";
 
 const VALID_PURPOSES = new Set([
@@ -123,14 +125,13 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  if (channel === "SMS") {
-    if ((await isMobileAbuseBlocked(cleanMobile)) || (await checkOtpFailureStreak(cleanMobile)).blocked) {
-      return apiError(
-        "OTP_RATE_LIMIT_EXCEEDED",
-        "OTP requests temporarily blocked due to repeated failed attempts. Retry after 1 hour.",
-        429
-      );
-    }
+  // Enforce temporary abuse lockout across both SMS and EMAIL OTP channels (§16.7, §18.6)
+  if ((await isMobileAbuseBlocked(destination)) || (await checkOtpFailureStreak(destination)).blocked) {
+    return apiError(
+      "OTP_RATE_LIMIT_EXCEEDED",
+      "OTP requests temporarily blocked due to repeated failed attempts. Retry after 1 hour.",
+      429
+    );
   }
   if (purpose === "REGISTRATION") {
     const ipFraud = await checkTutorRegistrationIpFraud(ip);
@@ -167,6 +168,11 @@ export async function POST(req: NextRequest) {
     [channel, destination]
   );
   if (Number(rateRows[0]?.cnt ?? 0) >= bundle.config.business.otp_hourly_limit) {
+    await recordAbuseFlag({
+      entityType: "mobile",
+      entityValue: destination,
+      reason: "OTP_HOURLY_RATE_LIMIT",
+    });
     return apiError(
       "OTP_RATE_LIMIT_EXCEEDED",
       `More than ${bundle.config.business.otp_hourly_limit} OTP requests in 1 hour.`,
@@ -201,6 +207,7 @@ export async function POST(req: NextRequest) {
     otpCode,
     ttlSeconds: caps.otpTtlSeconds,
   });
+  recordOtpDelivery(delivery.delivered);
   if (!delivery.delivered) {
     await pool.query("DELETE FROM otp_verifications WHERE id = ?", [otpId]).catch(() => {});
     return apiError(

@@ -8,7 +8,8 @@ import { useRole } from "@/lib/role-context";
 interface AgencyStaffRow {
   id: string;
   full_name: string;
-  mobile: string;
+  mobile: string | null;
+  email?: string | null;
   account_status: string;
   last_login_at: string | null;
 }
@@ -21,6 +22,7 @@ export default function AgencyStaffPage() {
   const [staffUsed, setStaffUsed] = useState(0);
   const [staffLimit, setStaffLimit] = useState(5);
   const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
   const [mobile, setMobile] = useState("");
   const [modules, setModules] = useState<string[]>(["TUTOR_LEADS"]);
   const [loading, setLoading] = useState(true);
@@ -64,8 +66,18 @@ export default function AgencyStaffPage() {
       setError("AGENCY_STAFF_LIMIT_REACHED: Maximum staff limit reached.");
       return;
     }
-    if (!name.trim() || !/^[6-9]\d{9}$/.test(mobile.trim())) {
-      setError("Enter a full name and a valid 10-digit Indian mobile number.");
+    const cleanMobile = mobile.trim();
+    const cleanEmail = email.trim().toLowerCase();
+    if (!name.trim() || (!cleanMobile && !cleanEmail)) {
+      setError("Enter a full name and at least one of email address or 10-digit mobile number.");
+      return;
+    }
+    if (cleanMobile && !/^[6-9]\d{9}$/.test(cleanMobile)) {
+      setError("Mobile must be a valid 10-digit Indian mobile number.");
+      return;
+    }
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError("Enter a valid email address.");
       return;
     }
     setSubmitting(true);
@@ -76,7 +88,8 @@ export default function AgencyStaffPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           full_name: name.trim(),
-          mobile: mobile.trim(),
+          email: cleanEmail || undefined,
+          mobile: cleanMobile || undefined,
           modules,
         }),
       });
@@ -86,6 +99,7 @@ export default function AgencyStaffPage() {
         return;
       }
       setName("");
+      setEmail("");
       setMobile("");
       showToast("Agency staff member added.");
       await loadStaff();
@@ -117,7 +131,7 @@ export default function AgencyStaffPage() {
       )}
 
       <form onSubmit={handleAdd} className="gk-card p-5 space-y-3">
-        <div className="grid sm:grid-cols-3 gap-3 items-end">
+        <div className="grid sm:grid-cols-4 gap-3 items-end">
           <div>
             <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Full Name</label>
             <input
@@ -128,7 +142,17 @@ export default function AgencyStaffPage() {
             />
           </div>
           <div>
-            <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Mobile</label>
+            <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Email</label>
+            <input
+              type="email"
+              className="gk-input text-xs"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="staff@example.com"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Mobile (optional)</label>
             <input
               className="gk-input text-xs font-mono"
               maxLength={10}
@@ -171,7 +195,7 @@ export default function AgencyStaffPage() {
             <thead className="bg-[var(--surface)] text-[var(--mid)] border-b border-[var(--border)]">
               <tr>
                 <th className="py-2.5 px-4">Name</th>
-                <th className="py-2.5 px-4">Mobile</th>
+                <th className="py-2.5 px-4">Contact</th>
                 <th className="py-2.5 px-4">Last Login</th>
                 <th className="py-2.5 px-4">Status</th>
               </tr>
@@ -180,7 +204,7 @@ export default function AgencyStaffPage() {
               {staff.map((m) => (
                 <tr key={m.id}>
                   <td className="py-3 px-4 font-semibold">{m.full_name}</td>
-                  <td className="py-3 px-4 font-mono">{m.mobile}</td>
+                  <td className="py-3 px-4 font-mono">{m.email || m.mobile || "—"}</td>
                   <td className="py-3 px-4 text-[var(--mid)]">
                     {m.last_login_at ? String(m.last_login_at).slice(0, 10) : "Never"}
                   </td>

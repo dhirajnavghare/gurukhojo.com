@@ -261,6 +261,7 @@ export async function submitStudentRequirement(payload: {
   area_id: string;
   teaching_mode: TeachingMode;
   preferred_timing: string;
+  class_frequency?: string;
   budget_min: number;
   budget_max: number;
   contact_name: string;

@@ -30,6 +30,10 @@ export async function POST(
   if (!decision || !VALID_DECISIONS.has(decision)) {
     return apiError("VALIDATION_ERROR", "Invalid decision value.", 400);
   }
+  const cleanReason = typeof reason === "string" ? reason.trim() : "";
+  if (decision === "REJECT" && !cleanReason) {
+    return apiError("VALIDATION_ERROR", "A rejection reason is required (§15.4.2).", 400);
+  }
 
   const pool = getMysqlPool();
   if (!pool) {

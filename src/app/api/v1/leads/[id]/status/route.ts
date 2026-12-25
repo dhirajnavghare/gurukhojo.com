@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
-import { apiError, isSameOriginRequest, requireAuth } from "@/lib/server/auth";
+import { apiError, getClientIp, isSameOriginRequest, requireAuth, writeAuditLog } from "@/lib/server/auth";
 import { notifyMainAdmins } from "@/lib/server/governance";
 import { isValidLeadTransition } from "@/lib/server/matching-utils";
 import type { LeadStatus } from "@/lib/types";
@@ -71,6 +71,15 @@ export async function PATCH(
     "INSERT INTO lead_events (id, lead_id, event_type, actor_id, payload) VALUES (?, ?, ?, ?, ?)",
     [uuidv7(), id, status, auth.user.sub, JSON.stringify({ from: rows[0].status, close_reason: close_reason ?? null })]
   );
+  await writeAuditLog({
+    actorId: auth.user.sub,
+    action: `LEAD_STATUS_${status}`,
+    entityType: "leads",
+    entityId: id,
+    oldValue: { status: rows[0].status },
+    newValue: { status, close_reason: close_reason ?? null },
+    ipAddress: getClientIp(req),
+  });
 
   // Blueprint §12: Notify Main Admin if accepted tutor closes a lead
   if (status === "CLOSED" && auth.user.role === "TUTOR") {

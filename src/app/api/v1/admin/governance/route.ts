@@ -94,5 +94,25 @@ export async function POST(req: NextRequest) {
     await writeAuditLog({ actorId: auth.user.sub, action: "DENSITY_CAP_SET", entityType: "tutor_density_caps", entityId: id, newValue: { pincode, max_tutors: maxTutors } });
     return NextResponse.json({ id }, { status: 201 });
   }
+  if (resource === "remove_density_cap") {
+    if (typeof data.id !== "string" || !data.id) {
+      return apiError("VALIDATION_ERROR", "Density cap id is required.", 400);
+    }
+    const [prevRows] = await pool.query<RowDataPacket[]>(
+      "SELECT subject_id, level_id, pincode, max_tutors FROM tutor_density_caps WHERE id = ? LIMIT 1",
+      [data.id]
+    );
+    if (prevRows.length === 0) return apiError("NOT_FOUND", "Density cap not found.", 404);
+    await pool.query("DELETE FROM tutor_density_caps WHERE id = ?", [data.id]);
+    await writeAuditLog({
+      actorId: auth.user.sub,
+      action: "DENSITY_CAP_REMOVED",
+      entityType: "tutor_density_caps",
+      entityId: data.id,
+      oldValue: prevRows[0],
+      newValue: null,
+    });
+    return NextResponse.json({ id: data.id, removed: true });
+  }
   return apiError("VALIDATION_ERROR", "Unknown resource type.", 400);
 }

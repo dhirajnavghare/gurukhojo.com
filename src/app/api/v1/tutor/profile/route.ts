@@ -1,10 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
-import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth } from "@/lib/server/auth";
+import {
+  apiError,
+  getClientIp,
+  isDemoModeAllowed,
+  isSameOriginRequest,
+  requireAuth,
+  writeAuditLog,
+} from "@/lib/server/auth";
 import { cacheInvalidatePrefix } from "@/lib/server/cache";
+import { recordAbuseFlag } from "@/lib/server/fraud";
 import { isAreaAtDensityCap } from "@/lib/server/governance";
 import { calculateCompletenessScore } from "@/lib/server/matching-utils";
+import { checkRateLimit } from "@/lib/server/rate-limit";
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req, ["TUTOR"]);
@@ -44,6 +53,20 @@ export async function PUT(req: NextRequest) {
   if (!isSameOriginRequest(req)) return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
   const auth = await requireAuth(req, ["TUTOR"]);
   if ("error" in auth) return auth.error;
+  // §16.7: Maximum 10 profile update submissions per tutor per hour
+  const rl = checkRateLimit(`tutor_profile_upd:${auth.user.sub}`, 10, 60 * 60 * 1000);
+  if (!rl.allowed) {
+    await recordAbuseFlag({
+      entityType: "tutor_account",
+      entityValue: auth.user.sub,
+      reason: "PROFILE_UPDATE_RATE_LIMIT",
+    });
+    return apiError(
+      "RATE_LIMIT_EXCEEDED",
+      `Maximum 10 profile updates per hour. Retry in ${rl.retryAfterSecs}s.`,
+      429
+    );
+  }
   const body = await req.json().catch(() => ({}));
   const pool = getMysqlPool();
   if (!pool) {
@@ -88,6 +111,24 @@ export async function PUT(req: NextRequest) {
     ) {
       await conn.rollback();
       return apiError("VALIDATION_ERROR", "years_experience must be between 0 and 70.", 400);
+    }
+    if (body.photo_s3_key !== undefined && body.photo_s3_key !== null) {
+      const pk = String(body.photo_s3_key);
+      const validPhotoKey =
+        pk.length <= 300 &&
+        !pk.includes("..") &&
+        !pk.includes("://") &&
+        !pk.includes("\\") &&
+        (pk.startsWith(`tutors/${tutorId}/`) ||
+          new RegExp(`^[a-zA-Z0-9._-]+/tutors/${tutorId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/`).test(pk));
+      if (!validPhotoKey) {
+        await conn.rollback();
+        return apiError(
+          "VALIDATION_ERROR",
+          "photo_s3_key must reference a private object key owned by your tutor account (never a public URL).",
+          400
+        );
+      }
     }
     if (body.bio !== undefined || body.years_experience !== undefined || body.photo_s3_key !== undefined) {
       await conn.query(
@@ -238,6 +279,17 @@ export async function PUT(req: NextRequest) {
 
     await conn.query("UPDATE tutor_profiles SET profile_completeness = ? WHERE id = ?", [score, tutorId]);
     await conn.commit();
+    await writeAuditLog({
+      actorId: auth.user.sub,
+      action: "TUTOR_PROFILE_UPDATED",
+      entityType: "tutor_profiles",
+      entityId: tutorId,
+      newValue: {
+        fields: Object.keys(body || {}),
+        profile_completeness: score,
+      },
+      ipAddress: getClientIp(req),
+    });
     return NextResponse.json({ message: "Profile updated.", tutor_id: tutorId, profile_completeness: score });
   } catch (err) {
     await conn.rollback();

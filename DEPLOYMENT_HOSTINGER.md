@@ -80,14 +80,29 @@ Next.js automatically listens on Hostinger's assigned `$PORT`.
 2. Enable Hostinger's free managed **SSL certificate** and **Force HTTPS**.
 3. Security headers (`HSTS`, `CSP`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`) are already sent via `next.config.ts`.
 
-## 8. Backup & Recovery Procedure
+## 8. Backup & Recovery Procedure (§16.5)
+
+> **Hostinger shared-hosting note:** Hostinger Premium provides automated hPanel backups, not MySQL binary-log incremental backups or automatic cross-region S3 replication. Use [scripts/backup.sh](./scripts/backup.sh) alongside hPanel backups and periodically copy encrypted archives to separate off-host cloud storage (e.g., AWS S3 / Backblaze B2).
+
+| Backup Type | Blueprint Target | Hostinger Cron Command | Retention |
+|---|---|---|---|
+| DB Snapshot (every 6h) | 6h incremental, 7d hot | `bash /path/to/scripts/backup.sh incremental` | 7 days |
+| Full DB + `.private-uploads/` | Daily full + docs, 30d archive | `bash /path/to/scripts/backup.sh daily` | 30 days |
+
 1. Enable Hostinger's automatic backups in hPanel.
-2. Before every major schema migration, export a manual MySQL dump via phpMyAdmin or `mysqldump`:
+2. Set `BACKUP_DIR="$HOME/backups/gurukhojo"` (outside `public_html`) and a strong `BACKUP_PASSPHRASE` (enables AES-256-CBC PBKDF2 encryption).
+3. Source your `.env` in hPanel Cron Jobs:
    ```bash
-   mysqldump --single-transaction --routines --triggers -u "$MYSQL_USER" -p "$MYSQL_DATABASE" > backup-$(date +%F).sql
+   set -a && source ~/domains/gurukhojo.com/hbuilds/config/.env && set +a && bash ~/domains/gurukhojo.com/hbuilds/last-source/scripts/backup.sh daily
    ```
-3. Store backups privately outside the public web root / repo.
-4. Test restoring a dump into a staging DB periodically before relying on it.
+4. Sync `$HOME/backups/gurukhojo` daily to a **separate encrypted off-host location** so host-level failures cannot destroy backups alongside production.
+5. Before every major schema migration, run `bash scripts/backup.sh daily` manually (or export via phpMyAdmin).
+6. **Quarterly Restore Verification Checklist:**
+   - Pick the latest `daily` DB dump (decrypt with `openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -pass env:BACKUP_PASSPHRASE -in file.sql.gz.enc -out file.sql.gz`).
+   - Restore into an isolated staging/temp MySQL database (`gunzip -c file.sql.gz | mysql -u ... -p temp_db`).
+   - Run `MYSQL_DATABASE=temp_db npm run db:verify` and spot-check row counts in `users`, `tutor_profiles`, `leads`, and `audit_logs`.
+   - Extract the matching `private-uploads-*.tar.gz` into a temp directory and verify checksums/readability (and `DOC_ENCRYPTION_KEY` decryption if enabled).
+   - Drop the temp DB and record the restore drill date and outcome.
 
 ## 9. Rollback Procedure
 - **Application Rollback (Zero Data Loss):**

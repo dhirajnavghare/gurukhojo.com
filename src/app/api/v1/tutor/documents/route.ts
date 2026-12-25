@@ -3,11 +3,14 @@ import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
 import {
   apiError,
+  getClientIp,
   isDemoModeAllowed,
   isSameOriginRequest,
   requireAuth,
+  writeAuditLog,
 } from "@/lib/server/auth";
 import { requireFeatureEnabled } from "@/lib/server/config-service";
+import { notifyUserWithRetry } from "@/lib/server/governance";
 import { buildPrivateDocKey, scanBufferWithClamAV } from "@/lib/server/integrations";
 import { detectMagicBytes } from "@/lib/server/matching-utils";
 import { savePrivateObject } from "@/lib/server/storage";
@@ -105,6 +108,13 @@ export async function POST(req: NextRequest) {
     }
     mimeType = detectedMime;
   } else {
+    if (getMysqlPool() || !isDemoModeAllowed()) {
+      return apiError(
+        "VALIDATION_ERROR",
+        "Document uploads must use multipart/form-data with a real file.",
+        400
+      );
+    }
     const body = (await req.json().catch(() => ({}))) as {
       doc_type?: string;
       subject_id?: string | null;
@@ -193,6 +203,28 @@ export async function POST(req: NextRequest) {
 
   const scan = await scanBufferWithClamAV(fileBuffer ?? Buffer.from("staging-check"));
   if (!scan.clean) {
+    const [ownerRows] = await pool.query<RowDataPacket[]>(
+      "SELECT mobile, email FROM users WHERE id = ? LIMIT 1",
+      [auth.user.sub]
+    );
+    await writeAuditLog({
+      actorId: auth.user.sub,
+      action: "DOC_VIRUS_REJECTED",
+      entityType: "tutor_documents",
+      entityId: tutorId,
+      newValue: { doc_type: docType, scanner: scan.scanner, detail: scan.detail },
+      ipAddress: getClientIp(req),
+    });
+    if (ownerRows.length > 0) {
+      await notifyUserWithRetry(pool, {
+        userId: auth.user.sub,
+        mobile: ownerRows[0].mobile || undefined,
+        email: ownerRows[0].email || undefined,
+        type: "VERIFICATION",
+        title: "Document Upload Rejected (Security Scan)",
+        body: `Your uploaded ${docType.replace(/_/g, " ")} file failed the security scan and was deleted before storage. Please scan your file and upload a clean copy.`,
+      });
+    }
     return apiError("DOCUMENT_VIRUS_DETECTED", "Upload rejected by virus scan.", 422);
   }
 
@@ -202,9 +234,15 @@ export async function POST(req: NextRequest) {
     await savePrivateObject(s3Key, fileBuffer);
   }
 
+  // Only mark virus_scan_ok = 1 when ClamAV actually scanned and passed (never when skipped!).
+  const virusScanOk = scan.scanner === "clamav" && scan.clean ? 1 : 0;
   // Blueprint §8.2 OCR Failure Fallback: without an automated OCR masking daemon,
   // route ID documents safely into MANUAL_REDACTION_REQUIRED for staff review.
-  const initialStatus = ID_DOC_TYPES.has(docType) ? "MANUAL_REDACTION_REQUIRED" : "VIRUS_SCAN_OK";
+  const initialStatus = ID_DOC_TYPES.has(docType)
+    ? "MANUAL_REDACTION_REQUIRED"
+    : virusScanOk === 1
+    ? "VIRUS_SCAN_OK"
+    : "PENDING";
 
   await pool.query(
     `INSERT INTO tutor_documents
@@ -219,7 +257,7 @@ export async function POST(req: NextRequest) {
       originalName.slice(0, 255),
       fileSizeBytes ?? null,
       mimeType ?? null,
-      1,
+      virusScanOk,
       initialStatus,
     ]
   );

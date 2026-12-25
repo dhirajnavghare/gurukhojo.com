@@ -8,15 +8,20 @@ export async function POST(req: NextRequest) {
   if (!isSameOriginRequest(req)) return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
   const auth = await requireAuth(req, ["AGENCY_ADMIN"]);
   if ("error" in auth) return auth.error;
-  const { agency_name, contact_person, city_id, gst_number, setup_token } = (await req.json().catch(() => ({}))) as {
+  const { agency_name, contact_person, address, city_id, gst_number, setup_token } = (await req.json().catch(() => ({}))) as {
     agency_name?: string;
     contact_person?: string;
+    address?: string;
     city_id?: string;
     gst_number?: string;
     setup_token?: string;
   };
-  if (!agency_name || !gst_number || !isValidGstin(gst_number)) {
-    return apiError("VALIDATION_ERROR", "Valid agency_name and 15-char GSTIN required (§20.3).", 400);
+  const cleanGstin = typeof gst_number === "string" ? gst_number.trim().toUpperCase() : "";
+  if (!agency_name?.trim()) {
+    return apiError("VALIDATION_ERROR", "agency_name is required.", 400);
+  }
+  if (cleanGstin && !isValidGstin(cleanGstin)) {
+    return apiError("VALIDATION_ERROR", "Invalid 15-character GSTIN format (§20.3).", 400);
   }
   const pool = getMysqlPool();
   if (!pool) {
@@ -26,14 +31,15 @@ export async function POST(req: NextRequest) {
 
   // Blueprint §13.8 Step 2: validate 48-hour setup link token if issued
   const [agRows] = await pool.query<RowDataPacket[]>(
-    "SELECT id, setup_token_hash, setup_expires_at FROM agency_profiles WHERE user_id = ? AND deleted_at IS NULL LIMIT 1",
+    `SELECT id, setup_token_hash, setup_expires_at,
+            IF(setup_expires_at IS NULL OR setup_expires_at <= NOW(3), 1, 0) AS is_expired
+     FROM agency_profiles
+     WHERE user_id = ? AND deleted_at IS NULL LIMIT 1`,
     [auth.user.sub]
   );
   if (agRows.length === 0) return apiError("NOT_FOUND", "Agency profile not found.", 404);
   if (agRows[0].setup_token_hash) {
-    const expired =
-      !agRows[0].setup_expires_at ||
-      new Date(agRows[0].setup_expires_at).getTime() < Date.now();
+    const expired = Number(agRows[0].is_expired) === 1;
     if (expired || !setup_token || !safeEqual(sha256Hex(setup_token), String(agRows[0].setup_token_hash))) {
       return apiError(
         "AGENCY_SETUP_LINK_EXPIRED",
@@ -46,10 +52,18 @@ export async function POST(req: NextRequest) {
   await pool.query(
     `UPDATE agency_profiles
      SET agency_name = ?, contact_person = COALESCE(?, contact_person),
+         address = COALESCE(?, address),
          city_id = COALESCE(?, city_id), gst_number = ?, last_active_at = NOW(3),
          setup_token_hash = NULL, setup_expires_at = NULL
      WHERE user_id = ?`,
-    [agency_name, contact_person ?? null, city_id ?? null, gst_number.toUpperCase(), auth.user.sub]
+    [
+      agency_name.trim(),
+      contact_person ?? null,
+      typeof address === "string" && address.trim() ? address.trim().slice(0, 500) : null,
+      city_id ?? null,
+      cleanGstin || null,
+      auth.user.sub,
+    ]
   );
   await pool.query("UPDATE users SET account_status = 'ACTIVE' WHERE id = ?", [auth.user.sub]);
   return NextResponse.json({ id: agRows[0].id, status: "ACTIVE", message: "Agency setup complete." });

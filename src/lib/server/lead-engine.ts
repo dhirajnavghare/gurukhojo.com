@@ -1,11 +1,12 @@
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
 import { computeCompositeScore } from "@/lib/types";
+import { cacheInvalidatePrefix } from "./cache";
+import { writeAuditLog } from "./auth";
 import { getNumericSetting, notifyMainAdmins, notifyUserWithRetry } from "./governance";
 import { getRuntimeConfig } from "./config-service";
 import {
   applyExplorationSlot,
-  isOverlappingBusySlot,
   parsePreferredTiming,
 } from "./matching-utils";
 
@@ -98,6 +99,31 @@ export async function matchLead(leadId: string): Promise<{
     const refLat = Number(req.latitude);
     const refLng = Number(req.longitude);
     const radiusKm = await getNumericSetting(conn, "match_radius_km", 5);
+    // §17.4: Push granular tutor_busy_slots check directly into Stage 1 SQL via NOT EXISTS
+    // (backed by idx_tbs_tutor_day composite index). Skipped entirely when no timing is specified.
+    const prefWindow = parsePreferredTiming(req.preferred_timing);
+    const busyParams: Array<string | number> = [];
+    let busySlotClause = "";
+    if (prefWindow) {
+      if (prefWindow.dayOfWeek !== null) {
+        busySlotClause = `AND NOT EXISTS (
+           SELECT 1 FROM tutor_busy_slots tbs
+           WHERE tbs.tutor_id = mt.tutor_id
+             AND (tbs.day_of_week IS NULL OR tbs.day_of_week = ?)
+             AND tbs.slot_start < ?
+             AND tbs.slot_end > ?
+         )`;
+        busyParams.push(prefWindow.dayOfWeek, prefWindow.end, prefWindow.start);
+      } else {
+        busySlotClause = `AND NOT EXISTS (
+           SELECT 1 FROM tutor_busy_slots tbs
+           WHERE tbs.tutor_id = mt.tutor_id
+             AND tbs.slot_start < ?
+             AND tbs.slot_end > ?
+         )`;
+        busyParams.push(prefWindow.end, prefWindow.start);
+      }
+    }
 
     const [candidates] = await conn.query<CandidateRow[]>(
       `SELECT
@@ -126,12 +152,13 @@ export async function matchLead(leadId: string): Promise<{
          ))
          AND NOT (mt.lead_count_today >= 20 AND EXISTS (
            SELECT 1 FROM tutor_profiles tp3
-           WHERE tp3.id = mt.tutor_id AND tp3.lead_day_date = CURDATE()
+           WHERE tp3.id = mt.tutor_id AND tp3.lead_day_date = DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 330 MINUTE))
          ))
          AND NOT EXISTS (
            SELECT 1 FROM lead_assignments la
            WHERE la.lead_id = ? AND la.tutor_id = mt.tutor_id
          )
+         ${busySlotClause}
        HAVING distance_km <= ?
        ORDER BY distance_km ASC
        LIMIT 50`,
@@ -140,33 +167,12 @@ export async function matchLead(leadId: string): Promise<{
         req.subject_id, req.level_id,
         req.preferred_mode, req.preferred_mode, req.preferred_mode,
         leadId,
+        ...busyParams,
         radiusKm,
       ]
     );
 
-    // Filter out tutors with overlapping granular tutor_busy_slots (§17.4)
-    let eligible = candidates;
-    const prefWindow = parsePreferredTiming(req.preferred_timing);
-    if (prefWindow && candidates.length > 0) {
-      const tutorIds = Array.from(new Set(candidates.map((c) => c.tutor_id)));
-      const [busyRows] = await conn.query<RowDataPacket[]>(
-        "SELECT tutor_id, day_of_week, slot_start, slot_end FROM tutor_busy_slots WHERE tutor_id IN (?)",
-        [tutorIds]
-      );
-      const slotsByTutor = new Map<string, Array<{ day_of_week: number | null; slot_start: string; slot_end: string }>>();
-      for (const b of busyRows) {
-        const list = slotsByTutor.get(b.tutor_id) ?? [];
-        list.push({
-          day_of_week: b.day_of_week === null ? null : Number(b.day_of_week),
-          slot_start: String(b.slot_start),
-          slot_end: String(b.slot_end),
-        });
-        slotsByTutor.set(b.tutor_id, list);
-      }
-      eligible = candidates.filter((c) => !isOverlappingBusySlot(prefWindow, slotsByTutor.get(c.tutor_id) ?? []));
-    }
-
-    if (eligible.length === 0) {
+    if (candidates.length === 0) {
       await conn.query(
         "UPDATE leads SET processing_state = 'PENDING', processing_lock = NULL WHERE id = ?",
         [leadId]
@@ -183,7 +189,7 @@ export async function matchLead(leadId: string): Promise<{
 
     // Stage 2: Deduplicate by tutor_id (keep nearest/highest score)
     const byTutor = new Map<string, CandidateRow & { score: number }>();
-    for (const c of eligible) {
+    for (const c of candidates) {
       const score = computeCompositeScore(
         Number(c.response_rate),
         Number(c.acceptance_rate),
@@ -247,8 +253,8 @@ export async function matchLead(leadId: string): Promise<{
            last_lead_assigned_at = NOW(3),
            lead_count_window = IF(lead_window_reset_at IS NULL OR lead_window_reset_at <= NOW(3), 1, lead_count_window + 1),
            lead_window_reset_at = IF(lead_window_reset_at IS NULL OR lead_window_reset_at <= NOW(3), DATE_ADD(NOW(3), INTERVAL 60 MINUTE), lead_window_reset_at),
-           lead_count_today = IF(lead_day_date = CURDATE(), lead_count_today + 1, 1),
-           lead_day_date = CURDATE()
+           lead_count_today = IF(lead_day_date = DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 330 MINUTE)), lead_count_today + 1, 1),
+           lead_day_date = DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 330 MINUTE))
        WHERE id = ?`,
       [chosen.tutor_id]
     );
@@ -259,6 +265,14 @@ export async function matchLead(leadId: string): Promise<{
     );
 
     await conn.commit();
+
+    await writeAuditLog({
+      actorId: null,
+      action: "LEAD_ASSIGNED",
+      entityType: "leads",
+      entityId: leadId,
+      newValue: { tutor_id: chosen.tutor_id, assignment_id: assignmentId, score: chosen.score, route_agency_id: routeAgency },
+    });
 
     // Notify chosen tutor (+ agency admin if routed through agency)
     const responseWindowMins = await getNumericSetting(pool, "lead_response_window_minutes", 30);
@@ -334,13 +348,14 @@ export async function acceptLeadAtomic(
 
     const [rows] = await conn.query<RowDataPacket[]>(
       `SELECT la.id, la.lead_id, la.tutor_id, la.status, la.assigned_at,
+              IF(TIMESTAMPDIFF(SECOND, la.assigned_at, NOW(3)) > ?, 1, 0) AS is_expired,
               sr.contact_name, sr.contact_mobile, sr.contact_email, tp.user_id
        FROM lead_assignments la
        JOIN leads l ON l.id = la.lead_id
        JOIN student_requirements sr ON sr.id = l.requirement_id
        JOIN tutor_profiles tp ON tp.id = la.tutor_id
        WHERE la.id = ? FOR UPDATE`,
-      [assignmentId]
+      [windowMinutes * 60, assignmentId]
     );
     if (rows.length === 0) {
       await conn.rollback();
@@ -355,8 +370,7 @@ export async function acceptLeadAtomic(
       await conn.rollback();
       return { ok: false, code: "LEAD_ALREADY_ACCEPTED", message: "Assignment is no longer open" };
     }
-    const assignedMs = new Date(row.assigned_at).getTime();
-    if (Date.now() - assignedMs > windowMinutes * 60 * 1000) {
+    if (Number(row.is_expired) === 1) {
       await conn.rollback();
       return {
         ok: false,
@@ -392,6 +406,15 @@ export async function acceptLeadAtomic(
     );
 
     await conn.commit();
+    cacheInvalidatePrefix("search:tutors:");
+    await writeAuditLog({
+      actorId: tutorUserId,
+      action: "LEAD_STATUS_ACCEPTED",
+      entityType: "leads",
+      entityId: String(row.lead_id),
+      oldValue: { status: "ASSIGNED" },
+      newValue: { status: "ACCEPTED", assignment_id: assignmentId },
+    });
     return {
       ok: true,
       contact: contactVisible
@@ -464,6 +487,13 @@ export async function rejectLeadAndRotate(
       [uuidv7(), leadId, tutorUserId, JSON.stringify({ reason: reason ?? null })]
     );
     await conn.commit();
+    await writeAuditLog({
+      actorId: tutorUserId,
+      action: "LEAD_REJECTED",
+      entityType: "leads",
+      entityId: leadId,
+      newValue: { assignment_id: assignmentId, reason: reason ?? null },
+    });
   } catch (err) {
     await conn.rollback();
     throw err;

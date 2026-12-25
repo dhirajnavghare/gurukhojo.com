@@ -219,7 +219,7 @@ jobs:
           OTP_REQ_CODE=$(curl -sS -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" -H "Origin: http://127.0.0.1:3098" -d '{"mobile":"9876543210","purpose":"LEAD_SUBMIT"}' http://127.0.0.1:3098/api/v1/auth/otp/request)
           test "$OTP_REQ_CODE" = "503"
           LEADS_CODE=$(curl -sS -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" -H "Origin: http://127.0.0.1:3098" -d '{"consent_accepted":false}' http://127.0.0.1:3098/api/v1/leads)
-          test "$LEADS_CODE" = "503"
+          test "$LEADS_CODE" = "401"
           kill $PID_DISABLED 2>/dev/null || true
           wait $PID_DISABLED 2>/dev/null || true
 

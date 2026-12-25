@@ -3,12 +3,31 @@ import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
 import { MOCK_TUTORS } from "@/lib/mock-data";
 import { computeCompositeScore } from "@/lib/types";
-import { apiError, isMockFallbackAllowed } from "@/lib/server/auth";
+import {
+  apiError,
+  getAuthUser,
+  getClientIp,
+  isMockFallbackAllowed,
+} from "@/lib/server/auth";
+import { getRuntimeConfig } from "@/lib/server/config-service";
+import { checkRateLimit } from "@/lib/server/rate-limit";
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const ip = getClientIp(req) || "unknown";
+  const rl = checkRateLimit(`search_detail:${ip}`, 120, 60_000);
+  if (!rl.allowed) {
+    return apiError("RATE_LIMIT_EXCEEDED", `Too many requests. Retry in ${rl.retryAfterSecs}s.`, 429);
+  }
+  const runtime = await getRuntimeConfig();
+  if (!runtime.capabilities.features.guest_browsing.effective) {
+    const authUser = await getAuthUser(req);
+    if (!authUser) {
+      return apiError("FEATURE_DISABLED", "Anonymous guest browsing is currently disabled. Please sign in.", 403);
+    }
+  }
   const { id } = await context.params;
   const pool = getMysqlPool();
   if (!pool) {
@@ -55,23 +74,30 @@ export async function GET(
   const acc = Number(r.acceptance_rate);
   const comp = Number(r.profile_completeness);
 
-  return NextResponse.json({
-    id: r.id,
-    full_name: r.full_name,
-    bio: r.bio ?? "",
-    years_experience: Number(r.years_experience ?? 0),
-    stream: r.stream ?? "General",
-    teaching_mode: r.teaching_mode,
-    class_type: r.class_type,
-    availability_status: r.availability_status,
-    response_rate: resp,
-    acceptance_rate: acc,
-    profile_completeness: comp,
-    composite_score: computeCompositeScore(resp, acc, comp, null, Boolean(r.response_penalty_active)),
-    distance_km: null,
-    service_areas: areas.map((a) => a.name),
-    subjects,
-    is_verified: true,
-    response_penalty_active: Boolean(r.response_penalty_active),
-  });
+  return NextResponse.json(
+    {
+      id: r.id,
+      full_name: r.full_name,
+      bio: r.bio ?? "",
+      years_experience: Number(r.years_experience ?? 0),
+      stream: r.stream ?? "General",
+      teaching_mode: r.teaching_mode,
+      class_type: r.class_type,
+      availability_status: r.availability_status,
+      response_rate: resp,
+      acceptance_rate: acc,
+      profile_completeness: comp,
+      composite_score: computeCompositeScore(resp, acc, comp, null, Boolean(r.response_penalty_active)),
+      distance_km: null,
+      service_areas: areas.map((a) => a.name),
+      subjects,
+      is_verified: true,
+      response_penalty_active: Boolean(r.response_penalty_active),
+    },
+    {
+      headers: {
+        "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120",
+      },
+    }
+  );
 }
