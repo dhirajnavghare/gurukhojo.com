@@ -1,14 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
-import type { ResultSetHeader } from "mysql2/promise";
+import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
 import {
   apiError,
   isDemoModeAllowed,
   isSameOriginRequest,
-  requireAuth,
+  requireStaffPermission,
   writeAuditLog,
 } from "@/lib/server/auth";
+import { buildPermanentDocKey, movePrivateObject } from "@/lib/server/storage";
 
+/**
+ * POST /api/v1/staff/documents/[id]
+ * Scoped to DOC_VERIFICATION permission (§13.6). Supports 10-min stale lock takeover (§8.2)
+ * and moves redacted files from staging to permanent private storage on `redact`/`approve`.
+ */
 export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
@@ -16,12 +22,13 @@ export async function POST(
   if (!isSameOriginRequest(req)) {
     return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
   }
-  const auth = await requireAuth(req, ["STAFF", "MAIN_ADMIN"]);
+  const auth = await requireStaffPermission(req, "DOC_VERIFICATION");
   if ("error" in auth) return auth.error;
   const { id } = await context.params;
-  const { action, rejection_note } = (await req.json().catch(() => ({}))) as {
-    action?: "lock" | "approve" | "reject";
+  const { action, rejection_note, redaction_applied } = (await req.json().catch(() => ({}))) as {
+    action?: "lock" | "approve" | "redact" | "reject";
     rejection_note?: string;
+    redaction_applied?: boolean;
   };
   const pool = getMysqlPool();
   if (!pool) {
@@ -30,12 +37,14 @@ export async function POST(
   }
 
   const isAdmin = auth.user.role === "MAIN_ADMIN";
+  const lockCondition =
+    "(redaction_locked_by IS NULL OR redaction_locked_by = ? OR ? = 1 OR COALESCE(redaction_locked_at, updated_at) < DATE_SUB(NOW(3), INTERVAL 10 MINUTE))";
 
   if (action === "lock") {
     const [res] = await pool.query<ResultSetHeader>(
       `UPDATE tutor_documents
-       SET redaction_locked_by = ?
-       WHERE id = ? AND (redaction_locked_by IS NULL OR redaction_locked_by = ? OR ? = 1)`,
+       SET redaction_locked_by = ?, redaction_locked_at = NOW(3)
+       WHERE id = ? AND ${lockCondition}`,
       [auth.user.sub, id, auth.user.sub, isAdmin ? 1 : 0]
     );
     if (res.affectedRows === 0) {
@@ -43,29 +52,40 @@ export async function POST(
     }
     return NextResponse.json({ id, locked_by: auth.user.sub });
   }
-  if (action === "approve") {
+  if (action === "approve" || action === "redact") {
+    const [docRows] = await pool.query<RowDataPacket[]>(
+      "SELECT s3_key FROM tutor_documents WHERE id = ? LIMIT 1",
+      [id]
+    );
+    if (docRows.length === 0) return apiError("NOT_FOUND", "Document not found.", 404);
+    const permanentKey = buildPermanentDocKey(String(docRows[0].s3_key));
+    const moved = await movePrivateObject(String(docRows[0].s3_key), permanentKey);
+
     const [res] = await pool.query<ResultSetHeader>(
       `UPDATE tutor_documents
-       SET status = 'PENDING', redaction_locked_by = NULL, reviewed_by = ?, reviewed_at = NOW(3)
-       WHERE id = ? AND (redaction_locked_by IS NULL OR redaction_locked_by = ? OR ? = 1)`,
-      [auth.user.sub, id, auth.user.sub, isAdmin ? 1 : 0]
+       SET status = 'PENDING', s3_key = ?, redaction_locked_by = NULL, redaction_locked_at = NULL,
+           reviewed_by = ?, reviewed_at = NOW(3)
+       WHERE id = ? AND ${lockCondition}`,
+      [moved ? permanentKey : docRows[0].s3_key, auth.user.sub, id, auth.user.sub, isAdmin ? 1 : 0]
     );
     if (res.affectedRows === 0) {
       return apiError("CONFLICT", "Document is locked by another staff member.", 409);
     }
     await writeAuditLog({
       actorId: auth.user.sub,
-      action: "DOC_MANUAL_REDACTION_APPROVED",
+      action: action === "redact" ? "DOC_MANUAL_REDACTED" : "DOC_MANUAL_REDACTION_APPROVED",
       entityType: "tutor_documents",
       entityId: id,
+      newValue: { redaction_applied: Boolean(redaction_applied), promoted_to_permanent: moved },
     });
-    return NextResponse.json({ id, status: "PENDING" });
+    return NextResponse.json({ id, status: "PENDING", promoted_to_permanent: moved });
   }
   if (action === "reject") {
     const [res] = await pool.query<ResultSetHeader>(
       `UPDATE tutor_documents
-       SET status = 'REJECTED', redaction_locked_by = NULL, reviewed_by = ?, reviewed_at = NOW(3), rejection_note = ?
-       WHERE id = ? AND (redaction_locked_by IS NULL OR redaction_locked_by = ? OR ? = 1)`,
+       SET status = 'REJECTED', redaction_locked_by = NULL, redaction_locked_at = NULL,
+           reviewed_by = ?, reviewed_at = NOW(3), rejection_note = ?
+       WHERE id = ? AND ${lockCondition}`,
       [auth.user.sub, rejection_note ?? null, id, auth.user.sub, isAdmin ? 1 : 0]
     );
     if (res.affectedRows === 0) {
@@ -73,5 +93,5 @@ export async function POST(
     }
     return NextResponse.json({ id, status: "REJECTED" });
   }
-  return apiError("VALIDATION_ERROR", "action must be lock, approve, or reject.", 400);
+  return apiError("VALIDATION_ERROR", "action must be lock, redact, approve, or reject.", 400);
 }

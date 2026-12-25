@@ -5,13 +5,13 @@ import {
   apiError,
   isDemoModeAllowed,
   isSameOriginRequest,
-  requireAuth,
+  requireStaffPermission,
 } from "@/lib/server/auth";
 
 const VALID_STATUSES = new Set(["OPEN", "REVIEWED", "RESOLVED"]);
 
 export async function GET(req: NextRequest) {
-  const auth = await requireAuth(req, ["MAIN_ADMIN", "STAFF"]);
+  const auth = await requireStaffPermission(req, "FEEDBACK_MGMT");
   if ("error" in auth) return auth.error;
   const pool = getMysqlPool();
   if (!pool) {
@@ -28,7 +28,7 @@ export async function PATCH(req: NextRequest) {
   if (!isSameOriginRequest(req)) {
     return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
   }
-  const auth = await requireAuth(req, ["MAIN_ADMIN", "STAFF"]);
+  const auth = await requireStaffPermission(req, "FEEDBACK_MGMT");
   if ("error" in auth) return auth.error;
   const { id, status, admin_reply } = (await req.json().catch(() => ({}))) as {
     id?: string;

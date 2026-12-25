@@ -1,0 +1,142 @@
+import { NextRequest, NextResponse } from "next/server";
+import type { RowDataPacket } from "mysql2/promise";
+import { getMysqlPool, uuidv7 } from "@/lib/db";
+import {
+  apiError,
+  getClientIp,
+  isDemoModeAllowed,
+  isSameOriginRequest,
+  requireAuth,
+  writeAuditLog,
+} from "@/lib/server/auth";
+
+const AGENCY_MODULES = new Set(["DOC_VERIFICATION", "TUTOR_LEADS", "COMPLAINT_MGMT"]);
+
+/** GET /api/v1/agency/staff — List staff scoped strictly to this agency (§13.7). */
+export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req, ["AGENCY_ADMIN"]);
+  if ("error" in auth) return auth.error;
+  const pool = getMysqlPool();
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ staff: [], staff_used: 0, staff_limit: 5 });
+  }
+
+  const [ag] = await pool.query<RowDataPacket[]>(
+    "SELECT id, staff_limit FROM agency_profiles WHERE user_id = ? AND deleted_at IS NULL LIMIT 1",
+    [auth.user.sub]
+  );
+  if (ag.length === 0) return apiError("NOT_FOUND", "Agency profile not found.", 404);
+
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT u.id, u.full_name, u.mobile, u.account_status, u.last_login_at
+     FROM users u
+     JOIN staff_permissions sp ON sp.user_id = u.id
+     WHERE u.role = 'STAFF' AND u.deleted_at IS NULL
+       AND sp.module_key = CONCAT('AGENCY:', ?)
+     ORDER BY u.created_at DESC`,
+    [ag[0].id]
+  );
+  return NextResponse.json({
+    staff: rows,
+    staff_used: rows.length,
+    staff_limit: Number(ag[0].staff_limit),
+  });
+}
+
+/**
+ * POST /api/v1/agency/staff — Create agency staff enforcing agency_profiles.staff_limit (§13.7).
+ * Returns 409 AGENCY_STAFF_LIMIT_REACHED when at cap.
+ */
+export async function POST(req: NextRequest) {
+  if (!isSameOriginRequest(req)) return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
+  const auth = await requireAuth(req, ["AGENCY_ADMIN"]);
+  if ("error" in auth) return auth.error;
+
+  const { full_name, mobile, modules = [] } = (await req.json().catch(() => ({}))) as {
+    full_name?: string;
+    mobile?: string;
+    modules?: string[];
+  };
+  const cleanMobile = (mobile || "").replace(/\D/g, "");
+  if (!full_name?.trim() || !/^[6-9]\d{9}$/.test(cleanMobile)) {
+    return apiError("VALIDATION_ERROR", "full_name and valid 10-digit mobile required.", 400);
+  }
+  const filteredModules = Array.from(new Set(modules.filter((m) => AGENCY_MODULES.has(m))));
+
+  const pool = getMysqlPool();
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ id: uuidv7(), modules: filteredModules }, { status: 201 });
+  }
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [agRows] = await conn.query<RowDataPacket[]>(
+      "SELECT id, staff_limit FROM agency_profiles WHERE user_id = ? AND deleted_at IS NULL LIMIT 1 FOR UPDATE",
+      [auth.user.sub]
+    );
+    if (agRows.length === 0) {
+      await conn.rollback();
+      return apiError("NOT_FOUND", "Agency profile not found.", 404);
+    }
+    const agencyId = agRows[0].id;
+    const staffLimit = Number(agRows[0].staff_limit);
+    const scopeKey = `AGENCY:${agencyId}`;
+
+    const [[cnt]] = await conn.query<RowDataPacket[]>(
+      `SELECT COUNT(DISTINCT u.id) AS cnt
+       FROM users u
+       JOIN staff_permissions sp ON sp.user_id = u.id
+       WHERE u.role = 'STAFF' AND u.deleted_at IS NULL AND sp.module_key = ?`,
+      [scopeKey]
+    );
+    if (Number(cnt?.cnt ?? 0) >= staffLimit) {
+      await conn.rollback();
+      return apiError(
+        "AGENCY_STAFF_LIMIT_REACHED",
+        `Agency has reached its staff account limit (${staffLimit}).`,
+        409
+      );
+    }
+
+    const staffId = uuidv7();
+    await conn.query(
+      `INSERT INTO users (id, mobile, mobile_verified, role, account_status, full_name)
+       VALUES (?, ?, 0, 'STAFF', 'ACTIVE', ?)`,
+      [staffId, cleanMobile, full_name.trim()]
+    );
+    await conn.query(
+      "INSERT INTO staff_permissions (id, user_id, module_key) VALUES (?, ?, ?)",
+      [uuidv7(), staffId, scopeKey]
+    );
+    for (const mod of filteredModules) {
+      await conn.query(
+        "INSERT INTO staff_permissions (id, user_id, module_key) VALUES (?, ?, ?)",
+        [uuidv7(), staffId, mod]
+      );
+    }
+    await conn.commit();
+
+    await writeAuditLog({
+      actorId: auth.user.sub,
+      action: "AGENCY_STAFF_CREATED",
+      entityType: "users",
+      entityId: staffId,
+      newValue: { agency_id: agencyId, modules: filteredModules },
+      ipAddress: getClientIp(req),
+    });
+
+    return NextResponse.json(
+      { id: staffId, full_name: full_name.trim(), agency_id: agencyId, modules: filteredModules },
+      { status: 201 }
+    );
+  } catch (err) {
+    await conn.rollback();
+    console.error("[AGENCY:STAFF_CREATE_ERROR]", err instanceof Error ? err.message : err);
+    return apiError("CONFLICT", "Could not create agency staff (mobile may already exist).", 409);
+  } finally {
+    conn.release();
+  }
+}

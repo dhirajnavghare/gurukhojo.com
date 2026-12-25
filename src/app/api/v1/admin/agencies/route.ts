@@ -1,0 +1,147 @@
+import crypto from "node:crypto";
+import { NextRequest, NextResponse } from "next/server";
+import type { RowDataPacket } from "mysql2/promise";
+import { getMysqlPool, uuidv7 } from "@/lib/db";
+import {
+  apiError,
+  getClientIp,
+  isDemoModeAllowed,
+  isSameOriginRequest,
+  requireAuth,
+  sha256Hex,
+  writeAuditLog,
+} from "@/lib/server/auth";
+import { isValidGstin } from "@/lib/server/integrations";
+import { notifyUserWithRetry } from "@/lib/server/governance";
+
+/** GET /api/v1/admin/agencies — List agencies with counts. */
+export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req, ["MAIN_ADMIN"]);
+  if ("error" in auth) return auth.error;
+  const pool = getMysqlPool();
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ agencies: [] });
+  }
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT ap.id, ap.user_id, ap.agency_name, ap.contact_person, ap.city_id, c.name AS city_name,
+            ap.gst_number, ap.staff_limit, ap.commission_rate, ap.last_active_at, u.account_status,
+            (SELECT COUNT(*) FROM tutor_profiles tp WHERE tp.agency_id = ap.id AND tp.deleted_at IS NULL) AS tutors_count,
+            (SELECT COUNT(*) FROM leads l WHERE l.assigned_to_agency_id = ap.id AND l.status IN ('UNASSIGNED','ASSIGNED')) AS open_leads
+     FROM agency_profiles ap
+     JOIN users u ON u.id = ap.user_id
+     LEFT JOIN cities c ON c.id = ap.city_id
+     WHERE ap.deleted_at IS NULL
+     ORDER BY ap.created_at DESC`
+  );
+  return NextResponse.json({ agencies: rows });
+}
+
+/**
+ * POST /api/v1/admin/agencies — Main Admin creates agency + 48h setup token (§13.8, §18.5.3).
+ * Token hash stored in MySQL `agency_profiles` (no Redis required on Hostinger shared hosting).
+ */
+export async function POST(req: NextRequest) {
+  if (!isSameOriginRequest(req)) return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
+  const auth = await requireAuth(req, ["MAIN_ADMIN"]);
+  if ("error" in auth) return auth.error;
+
+  const {
+    agency_name,
+    contact_person,
+    mobile,
+    email,
+    city_id,
+    staff_limit = 5,
+    commission_rate,
+    gst_number,
+  } = (await req.json().catch(() => ({}))) as {
+    agency_name?: string;
+    contact_person?: string;
+    mobile?: string;
+    email?: string;
+    city_id?: string;
+    staff_limit?: number;
+    commission_rate?: number;
+    gst_number?: string;
+  };
+  const cleanMobile = (mobile || "").replace(/\D/g, "");
+  if (!agency_name?.trim() || !contact_person?.trim() || !/^[6-9]\d{9}$/.test(cleanMobile) || !email?.trim() || !city_id) {
+    return apiError(
+      "VALIDATION_ERROR",
+      "agency_name, contact_person, 10-digit mobile, email, and city_id are required.",
+      400
+    );
+  }
+  if (gst_number && !isValidGstin(gst_number)) {
+    return apiError("VALIDATION_ERROR", "Invalid 15-character GSTIN format (§20.3).", 400);
+  }
+
+  const pool = getMysqlPool();
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ agency_id: uuidv7(), status: "PENDING", source: "demo" }, { status: 201 });
+  }
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const userId = uuidv7();
+    const agencyId = uuidv7();
+    const rawToken = crypto.randomBytes(24).toString("base64url");
+    const tokenHash = sha256Hex(rawToken);
+
+    await conn.query(
+      `INSERT INTO users (id, mobile, mobile_verified, role, account_status, full_name, email)
+       VALUES (?, ?, 0, 'AGENCY_ADMIN', 'PENDING', ?, ?)`,
+      [userId, cleanMobile, contact_person.trim(), email.trim()]
+    );
+    await conn.query(
+      `INSERT INTO agency_profiles
+         (id, user_id, agency_name, contact_person, city_id, staff_limit, commission_rate, gst_number, created_by, setup_token_hash, setup_expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(3), INTERVAL 48 HOUR))`,
+      [
+        agencyId,
+        userId,
+        agency_name.trim(),
+        contact_person.trim(),
+        city_id,
+        Math.max(1, Number(staff_limit) || 5),
+        commission_rate ?? null,
+        gst_number ? gst_number.toUpperCase() : null,
+        auth.user.sub,
+        tokenHash,
+      ]
+    );
+    await conn.commit();
+
+    const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://gurukhojo.com").replace(/\/$/, "");
+    const setupUrl = `${baseUrl}/agency/onboarding?token=${encodeURIComponent(rawToken)}`;
+
+    await notifyUserWithRetry(pool, {
+      userId,
+      mobile: cleanMobile,
+      email: email.trim(),
+      type: "SYSTEM",
+      title: "Complete Your GuruKhojo Agency Setup",
+      body: `Your agency "${agency_name.trim()}" is created. Complete onboarding within 48 hours: ${setupUrl}`,
+    });
+
+    await writeAuditLog({
+      actorId: auth.user.sub,
+      action: "AGENCY_CREATED",
+      entityType: "agency_profiles",
+      entityId: agencyId,
+      newValue: { agency_name: agency_name.trim(), city_id, staff_limit },
+      ipAddress: getClientIp(req),
+    });
+
+    return NextResponse.json({ agency_id: agencyId, user_id: userId, status: "PENDING" }, { status: 201 });
+  } catch (err) {
+    await conn.rollback();
+    console.error("[ADMIN:AGENCY_CREATE_ERROR]", err instanceof Error ? err.message : err);
+    return apiError("CONFLICT", "Could not create agency (name, mobile, or email may already exist).", 409);
+  } finally {
+    conn.release();
+  }
+}

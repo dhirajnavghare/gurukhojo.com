@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
-import { apiError, isDemoModeAllowed, requireAuth } from "@/lib/server/auth";
+import { apiError, isDemoModeAllowed, requireStaffPermission } from "@/lib/server/auth";
 
 export async function GET(req: NextRequest) {
-  const auth = await requireAuth(req, ["STAFF", "MAIN_ADMIN"]);
+  const auth = await requireStaffPermission(req, "DOC_VERIFICATION");
   if ("error" in auth) return auth.error;
   const pool = getMysqlPool();
   if (!pool) {

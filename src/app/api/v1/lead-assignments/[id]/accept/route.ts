@@ -14,7 +14,8 @@ export async function POST(
   const result = await acceptLeadAtomic(id, auth.user.sub);
   if (!result.ok) {
     const status =
-      result.code === "LEAD_ALREADY_ACCEPTED" ? 409 :
+      result.code === "LEAD_ALREADY_ACCEPTED" || result.code === "LEAD_ASSIGNMENT_EXPIRED" ? 409 :
+      result.code === "MYSQL_NOT_CONFIGURED" ? 503 :
       result.code === "FORBIDDEN" ? 403 :
       result.code === "LEAD_NOT_FOUND" ? 404 : 400;
     return apiError(result.code || "INTERNAL_ERROR", result.message || "Accept failed", status);

@@ -1,18 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
-import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth } from "@/lib/server/auth";
+import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth, sha256Hex } from "@/lib/server/auth";
 import { isValidGstin } from "@/lib/server/integrations";
 
 export async function POST(req: NextRequest) {
   if (!isSameOriginRequest(req)) return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
   const auth = await requireAuth(req, ["AGENCY_ADMIN"]);
   if ("error" in auth) return auth.error;
-  const { agency_name, contact_person, city_id, gst_number } = (await req.json().catch(() => ({}))) as {
+  const { agency_name, contact_person, city_id, gst_number, setup_token } = (await req.json().catch(() => ({}))) as {
     agency_name?: string;
     contact_person?: string;
     city_id?: string;
     gst_number?: string;
+    setup_token?: string;
   };
   if (!agency_name || !gst_number || !isValidGstin(gst_number)) {
     return apiError("VALIDATION_ERROR", "Valid agency_name and 15-char GSTIN required (§20.3).", 400);
@@ -23,10 +24,30 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ message: "Agency setup complete (demo)", status: "ACTIVE" });
   }
 
+  // Blueprint §13.8 Step 2: validate 48-hour setup link token if issued
+  const [agRows] = await pool.query<RowDataPacket[]>(
+    "SELECT setup_token_hash, setup_expires_at FROM agency_profiles WHERE user_id = ? AND deleted_at IS NULL LIMIT 1",
+    [auth.user.sub]
+  );
+  if (agRows.length === 0) return apiError("NOT_FOUND", "Agency profile not found.", 404);
+  if (agRows[0].setup_token_hash) {
+    const expired =
+      !agRows[0].setup_expires_at ||
+      new Date(agRows[0].setup_expires_at).getTime() < Date.now();
+    if (expired || !setup_token || sha256Hex(setup_token) !== agRows[0].setup_token_hash) {
+      return apiError(
+        "AGENCY_SETUP_LINK_EXPIRED",
+        "48-hour setup link is invalid or expired. Ask Main Admin to regenerate it.",
+        410
+      );
+    }
+  }
+
   await pool.query(
     `UPDATE agency_profiles
      SET agency_name = ?, contact_person = COALESCE(?, contact_person),
-         city_id = COALESCE(?, city_id), gst_number = ?, last_active_at = NOW(3)
+         city_id = COALESCE(?, city_id), gst_number = ?, last_active_at = NOW(3),
+         setup_token_hash = NULL, setup_expires_at = NULL
      WHERE user_id = ?`,
     [agency_name, contact_person ?? null, city_id ?? null, gst_number.toUpperCase(), auth.user.sub]
   );

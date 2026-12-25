@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
 import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth } from "@/lib/server/auth";
+import { cacheInvalidatePrefix } from "@/lib/server/cache";
+import { isAreaAtDensityCap } from "@/lib/server/governance";
+import { calculateCompletenessScore } from "@/lib/server/matching-utils";
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req, ["TUTOR"]);
@@ -76,6 +79,14 @@ export async function PUT(req: NextRequest) {
         await conn.rollback();
         return apiError("SERVICE_AREA_LIMIT_REACHED", "Max 5 service areas allowed.", 422);
       }
+      // Blueprint §13.4: Prevent bypassing density cap via service-area swap
+      for (const areaId of body.service_area_ids) {
+        const capCheck = await isAreaAtDensityCap(conn, tutorId, String(areaId));
+        if (capCheck.capped) {
+          await conn.rollback();
+          return apiError("SERVICE_AREA_CAP_REACHED", capCheck.detail || "Service area density cap reached.", 422);
+        }
+      }
       await conn.query("DELETE FROM tutor_service_areas WHERE tutor_id = ?", [tutorId]);
       for (const areaId of body.service_area_ids) {
         await conn.query(
@@ -83,6 +94,7 @@ export async function PUT(req: NextRequest) {
           [uuidv7(), tutorId, areaId]
         );
       }
+      cacheInvalidatePrefix("search:tutors:");
     }
     if (!isVerified && body.stream !== undefined) {
       await conn.query("UPDATE tutor_profiles SET stream = ? WHERE id = ?", [body.stream, tutorId]);
@@ -101,17 +113,32 @@ export async function PUT(req: NextRequest) {
       }
     }
 
-    // Recalculate completeness per Blueprint §2.3
+    // Recalculate completeness per exact Blueprint §2.3 formula
     const [[tp]] = await conn.query<RowDataPacket[]>("SELECT * FROM tutor_profiles WHERE id = ?", [tutorId]);
     const [[sc]] = await conn.query<RowDataPacket[]>("SELECT COUNT(*) AS cnt FROM tutor_subjects WHERE tutor_id = ?", [tutorId]);
     const [[ac]] = await conn.query<RowDataPacket[]>("SELECT COUNT(*) AS cnt FROM tutor_service_areas WHERE tutor_id = ?", [tutorId]);
-    const [[dc]] = await conn.query<RowDataPacket[]>("SELECT COUNT(*) AS cnt FROM tutor_documents WHERE tutor_id = ? AND status IN ('APPROVED','VIRUS_SCAN_OK')", [tutorId]);
+    const [docStats] = await conn.query<RowDataPacket[]>(
+      `SELECT doc_type, COUNT(*) AS cnt FROM tutor_documents
+       WHERE tutor_id = ? AND status IN ('APPROVED','VIRUS_SCAN_OK','PENDING')
+       GROUP BY doc_type`,
+      [tutorId]
+    );
+    const byType = new Map<string, number>();
+    for (const d of docStats) byType.set(String(d.doc_type), Number(d.cnt));
 
-    const score =
-      (tp.bio && tp.years_experience !== null && tp.photo_s3_key ? 25 : 0) +
-      (tp.stream && Number(sc.cnt) > 0 ? 30 : 0) +
-      (tp.teaching_mode && tp.class_type && Number(ac.cnt) > 0 ? 20 : 0) +
-      (Number(dc.cnt) >= 2 ? 25 : 0);
+    const score = calculateCompletenessScore({
+      bio: tp.bio,
+      yearsExperience: tp.years_experience === null ? null : Number(tp.years_experience),
+      photoS3Key: tp.photo_s3_key,
+      stream: tp.stream,
+      subjectCount: Number(sc.cnt),
+      teachingMode: tp.teaching_mode,
+      classType: tp.class_type,
+      serviceAreaCount: Number(ac.cnt),
+      govIdCount: (byType.get("AADHAAR") ?? 0) + (byType.get("PASSPORT") ?? 0) + (byType.get("VOTER_ID") ?? 0),
+      eduDocCount: (byType.get("DEGREE_CERTIFICATE") ?? 0) + (byType.get("MARKSHEET") ?? 0),
+      subjectQualDocCount: byType.get("SUBJECT_QUALIFICATION") ?? 0,
+    });
 
     await conn.query("UPDATE tutor_profiles SET profile_completeness = ? WHERE id = ?", [score, tutorId]);
     await conn.commit();

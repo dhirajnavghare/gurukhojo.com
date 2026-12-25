@@ -1,7 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
 import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth } from "@/lib/server/auth";
+import { checkTutorRejectionLock } from "@/lib/server/fraud";
+import { isTutorAtDensityCap, notifyMainAdmins } from "@/lib/server/governance";
 
+/**
+ * POST /api/v1/tutor/submit-for-verification
+ * Enforces profile completeness (100%), repeated-rejection lock (§18.6),
+ * and density-cap Waitlist routing (§6.2, §13.4).
+ */
 export async function POST(req: NextRequest) {
   if (!isSameOriginRequest(req)) return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
   const auth = await requireAuth(req, ["TUTOR"]);
@@ -12,6 +20,41 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ account_status: "UNDER_REVIEW", message: "Submitted (demo)" });
   }
 
-  await pool.query("UPDATE users SET account_status = 'UNDER_REVIEW' WHERE id = ?", [auth.user.sub]);
-  return NextResponse.json({ account_status: "UNDER_REVIEW", message: "Profile submitted for Admin verification." });
+  const [tpRows] = await pool.query<RowDataPacket[]>(
+    "SELECT id, profile_completeness FROM tutor_profiles WHERE user_id = ? AND deleted_at IS NULL LIMIT 1",
+    [auth.user.sub]
+  );
+  if (tpRows.length === 0) return apiError("TUTOR_NOT_FOUND", "Tutor profile not found.", 404);
+  const tutorId = tpRows[0].id;
+  if (Number(tpRows[0].profile_completeness) < 100) {
+    return apiError(
+      "PROFILE_INCOMPLETE",
+      `Complete all 4 wizard steps before submitting (current: ${tpRows[0].profile_completeness}%).`,
+      422
+    );
+  }
+
+  const rejectionCheck = await checkTutorRejectionLock(tutorId);
+  if (rejectionCheck.blocked) {
+    return apiError(
+      "FORBIDDEN",
+      "Account has been rejected 3 or more times and requires manual Main Admin review before resubmission.",
+      403
+    );
+  }
+
+  const atCap = await isTutorAtDensityCap(pool, tutorId);
+  const nextStatus = atCap ? "WAITLIST" : "UNDER_REVIEW";
+  await pool.query("UPDATE users SET account_status = ? WHERE id = ?", [nextStatus, auth.user.sub]);
+  await notifyMainAdmins(
+    pool,
+    atCap ? "Tutor Placed on Waitlist" : "New Tutor Verification Submission",
+    `Tutor ${tutorId} moved to ${nextStatus}.`
+  );
+  return NextResponse.json({
+    account_status: nextStatus,
+    message: atCap
+      ? "Density cap reached for your service area; profile placed on Waitlist."
+      : "Profile submitted for Admin verification.",
+  });
 }
