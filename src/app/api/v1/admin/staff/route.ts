@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import type { RowDataPacket } from "mysql2/promise";
+import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
 import {
   apiError,
@@ -127,9 +127,18 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ user_id, updated: true });
   }
 
+  const [targetRows] = await pool.query<RowDataPacket[]>(
+    "SELECT id FROM users WHERE id = ? AND role = 'STAFF' AND deleted_at IS NULL LIMIT 1",
+    [user_id]
+  );
+  if (targetRows.length === 0) {
+    return apiError("NOT_FOUND", "Staff account not found.", 404);
+  }
+
   if (Array.isArray(modules)) {
     const filtered = Array.from(new Set(modules.filter((m) => VALID_MODULES.has(m))));
-    await pool.query("DELETE FROM staff_permissions WHERE user_id = ?", [user_id]);
+    // Preserve AGENCY:<id> tenant scope rows when updating platform module rights.
+    await pool.query("DELETE FROM staff_permissions WHERE user_id = ? AND module_key NOT LIKE 'AGENCY:%'", [user_id]);
     for (const mod of filtered) {
       await pool.query("INSERT INTO staff_permissions (id, user_id, module_key) VALUES (?, ?, ?)", [
         uuidv7(),
@@ -139,10 +148,13 @@ export async function PUT(req: NextRequest) {
     }
   }
   if (account_status === "ACTIVE" || account_status === "SUSPENDED") {
-    await pool.query("UPDATE users SET account_status = ? WHERE id = ? AND role = 'STAFF'", [
-      account_status,
-      user_id,
-    ]);
+    const [upd] = await pool.query<ResultSetHeader>(
+      "UPDATE users SET account_status = ? WHERE id = ? AND role = 'STAFF'",
+      [account_status, user_id]
+    );
+    if (upd.affectedRows === 0) {
+      return apiError("NOT_FOUND", "Staff account not found.", 404);
+    }
     if (account_status === "SUSPENDED") {
       await pool.query("UPDATE sessions SET revoked_at = NOW(3) WHERE user_id = ? AND revoked_at IS NULL", [user_id]);
     }

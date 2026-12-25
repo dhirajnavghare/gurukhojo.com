@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
-import { getMysqlPool, uuidv7 } from "@/lib/db";
-import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth, sha256Hex } from "@/lib/server/auth";
+import { getMysqlPool } from "@/lib/db";
+import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth, safeEqual, sha256Hex } from "@/lib/server/auth";
 import { isValidGstin } from "@/lib/server/integrations";
 
 export async function POST(req: NextRequest) {
@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
 
   // Blueprint §13.8 Step 2: validate 48-hour setup link token if issued
   const [agRows] = await pool.query<RowDataPacket[]>(
-    "SELECT setup_token_hash, setup_expires_at FROM agency_profiles WHERE user_id = ? AND deleted_at IS NULL LIMIT 1",
+    "SELECT id, setup_token_hash, setup_expires_at FROM agency_profiles WHERE user_id = ? AND deleted_at IS NULL LIMIT 1",
     [auth.user.sub]
   );
   if (agRows.length === 0) return apiError("NOT_FOUND", "Agency profile not found.", 404);
@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
     const expired =
       !agRows[0].setup_expires_at ||
       new Date(agRows[0].setup_expires_at).getTime() < Date.now();
-    if (expired || !setup_token || sha256Hex(setup_token) !== agRows[0].setup_token_hash) {
+    if (expired || !setup_token || !safeEqual(sha256Hex(setup_token), String(agRows[0].setup_token_hash))) {
       return apiError(
         "AGENCY_SETUP_LINK_EXPIRED",
         "48-hour setup link is invalid or expired. Ask Main Admin to regenerate it.",
@@ -52,5 +52,5 @@ export async function POST(req: NextRequest) {
     [agency_name, contact_person ?? null, city_id ?? null, gst_number.toUpperCase(), auth.user.sub]
   );
   await pool.query("UPDATE users SET account_status = 'ACTIVE' WHERE id = ?", [auth.user.sub]);
-  return NextResponse.json({ id: uuidv7(), status: "ACTIVE", message: "Agency setup complete." });
+  return NextResponse.json({ id: agRows[0].id, status: "ACTIVE", message: "Agency setup complete." });
 }

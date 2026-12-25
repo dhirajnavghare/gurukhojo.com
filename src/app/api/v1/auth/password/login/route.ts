@@ -1,0 +1,135 @@
+import { NextRequest, NextResponse } from "next/server";
+import type { RowDataPacket } from "mysql2/promise";
+import { getMysqlPool, uuidv7 } from "@/lib/db";
+import {
+  apiError,
+  getClientIp,
+  isSameOriginRequest,
+  signJwt,
+  writeAuditLog,
+} from "@/lib/server/auth";
+import { getRuntimeConfig } from "@/lib/server/config-service";
+import { verifyPassword } from "@/lib/server/password";
+import { checkRateLimit } from "@/lib/server/rate-limit";
+import type { UserRole } from "@/lib/types";
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export async function POST(req: NextRequest) {
+  if (!isSameOriginRequest(req)) {
+    return apiError("FORBIDDEN", "Cross-origin login request rejected.", 403);
+  }
+  const ip = getClientIp(req) || "unknown";
+  const ipLimit = checkRateLimit(`pwd_login_ip:${ip}`, 15, 15 * 60 * 1000);
+  if (!ipLimit.allowed) {
+    return apiError(
+      "RATE_LIMIT_EXCEEDED",
+      `Too many sign-in attempts. Retry in ${ipLimit.retryAfterSecs}s.`,
+      429
+    );
+  }
+
+  const bundle = await getRuntimeConfig();
+  if (!bundle.capabilities.passwordAuthActive) {
+    return apiError(
+      "FEATURE_DISABLED",
+      "Password sign-in is disabled. Please sign in with a one-time verification code.",
+      503
+    );
+  }
+
+  const body = (await req.json().catch(() => ({}))) as {
+    email?: string;
+    password?: string;
+  };
+  const email = (body.email || "").trim().toLowerCase();
+  const password = typeof body.password === "string" ? body.password : "";
+  if (!EMAIL_RE.test(email) || !password || password.length > 128) {
+    return apiError("VALIDATION_ERROR", "Valid email and password are required.", 400);
+  }
+
+  const acctLimit = checkRateLimit(`pwd_login_acct:${email}`, 8, 15 * 60 * 1000);
+  if (!acctLimit.allowed) {
+    return apiError(
+      "RATE_LIMIT_EXCEEDED",
+      `Too many failed attempts for this account. Retry in ${acctLimit.retryAfterSecs}s.`,
+      429
+    );
+  }
+
+  const pool = getMysqlPool();
+  if (!pool) {
+    return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+  }
+
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT id, role, account_status, mobile, email, email_verified, password_hash
+     FROM users
+     WHERE email = ? AND deleted_at IS NULL
+     LIMIT 1`,
+    [email]
+  );
+  const user = rows[0];
+  // Always execute scrypt verify (even when account does not exist) to reduce timing side-channels.
+  const passwordOk = await verifyPassword(password, user?.password_hash ?? null);
+  if (!user || !passwordOk) {
+    await writeAuditLog({
+      actorId: user?.id ?? null,
+      action: "PASSWORD_LOGIN_FAILED",
+      entityType: "users",
+      entityId: user?.id ?? undefined,
+      ipAddress: ip,
+    });
+    return apiError("INVALID_CREDENTIALS", "Invalid email or password.", 401);
+  }
+
+  if (user.account_status === "SUSPENDED" || user.account_status === "DELETED") {
+    return apiError("FORBIDDEN", "This account is currently unavailable.", 403);
+  }
+
+  const sessionId = uuidv7();
+  const identifier = String(user.mobile || user.email || user.id);
+  const { token, tokenHash, expiresAt } = signJwt({
+    userId: String(user.id),
+    role: user.role as UserRole,
+    mobile: identifier,
+    sessionId,
+    expiryHours: bundle.capabilities.sessionExpiryHours,
+  });
+
+  await pool.query(
+    `INSERT INTO sessions (id, user_id, token_hash, role, expires_at, ip_address, user_agent)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [
+      sessionId,
+      user.id,
+      tokenHash,
+      user.role,
+      expiresAt,
+      ip === "unknown" ? null : ip,
+      (req.headers.get("user-agent") || "").slice(0, 255) || null,
+    ]
+  );
+  await pool.query("UPDATE users SET last_login_at = NOW(3) WHERE id = ?", [user.id]);
+  await writeAuditLog({
+    actorId: String(user.id),
+    action: "PASSWORD_LOGIN_SUCCESS",
+    entityType: "sessions",
+    entityId: sessionId,
+    ipAddress: ip,
+  });
+
+  const res = NextResponse.json({
+    user_id: user.id,
+    role: user.role,
+    session_id: sessionId,
+  });
+  res.cookies.set("gk_jwt", token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    expires: expiresAt,
+  });
+  return res;
+}

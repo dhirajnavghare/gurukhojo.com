@@ -16,11 +16,16 @@ export default function AuthPage() {
   const { setRole, setStudentSessionMode, showToast } = useRole();
 
   const [caps, setCaps] = useState<PublicCapabilities | null>(null);
+  const [authView, setAuthView] = useState<"OTP" | "PASSWORD" | "FORGOT" | "RESET">("OTP");
   const [channel, setChannel] = useState<"EMAIL" | "SMS">("SMS");
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [purpose, setPurpose] = useState<OtpPurpose>("LEAD_SUBMIT");
   const [mobile, setMobile] = useState("");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [resetToken, setResetToken] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [fullName, setFullName] = useState("");
   const [declaredAge, setDeclaredAge] = useState("20");
   const [consent, setConsent] = useState(false);
@@ -38,6 +43,13 @@ export default function AuthPage() {
 
   useEffect(() => {
     let active = true;
+    if (typeof window !== "undefined") {
+      const rt = new URLSearchParams(window.location.search).get("reset_token");
+      if (rt) {
+        setResetToken(rt);
+        setAuthView("RESET");
+      }
+    }
     fetchCapabilities().then((data) => {
       if (!active || !data) return;
       setCaps(data);
@@ -64,7 +76,8 @@ export default function AuthPage() {
   }, [resendCooldown]);
 
   const otpLength = caps?.otp_length ?? 6;
-  const authDisabled = Boolean(caps && caps.auth_mode === "DISABLED" && !isPreview);
+  const passwordEnabled = Boolean(caps?.password_auth_enabled);
+  const authDisabled = Boolean(caps && caps.auth_mode === "DISABLED" && !isPreview && !passwordEnabled);
   const showChannelToggle = Boolean(caps?.email_auth_enabled && caps?.sms_auth_enabled);
   const requireGuardian = caps?.require_guardian_for_minors ?? true;
   const isMinor = requireGuardian && Number(declaredAge) < 18;
@@ -189,25 +202,175 @@ export default function AuthPage() {
     }
   };
 
+  const handlePasswordLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setInfoMessage(null);
+    const cleanEmail = email.trim().toLowerCase();
+    if (!EMAIL_RE.test(cleanEmail) || !password) {
+      setError("Enter a valid email address and password.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch("/api/v1/auth/password/login", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: cleanEmail, password }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { role?: UserRole; message?: string };
+      if (!res.ok) {
+        setError(data.message || "Invalid email or password.");
+        return;
+      }
+      const mappedRole = data.role || "STUDENT";
+      setRole(mappedRole);
+      showToast(`Signed in as ${ROLE_META[mappedRole]?.label ?? mappedRole}`);
+      const nextParam =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("next")
+          : null;
+      const safeNext =
+        nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//") && !nextParam.includes("\\")
+          ? nextParam
+          : null;
+      router.push(safeNext ?? ROLE_META[mappedRole]?.homePath ?? "/");
+    } catch {
+      setError("Network error while signing in.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleForgotPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setInfoMessage(null);
+    const cleanEmail = email.trim().toLowerCase();
+    if (!EMAIL_RE.test(cleanEmail)) {
+      setError("Enter a valid email address.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch("/api/v1/auth/password/forgot", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: cleanEmail }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { message?: string };
+      if (!res.ok) {
+        setError(data.message || "Unable to send reset email right now.");
+        return;
+      }
+      setInfoMessage(
+        data.message || "If an eligible account exists, a password reset link has been sent."
+      );
+    } catch {
+      setError("Network error requesting reset link.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setInfoMessage(null);
+    if (newPassword.length < 10) {
+      setError("Password must be at least 10 characters with letters and a number or symbol.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch("/api/v1/auth/password/reset", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: resetToken, new_password: newPassword }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { message?: string };
+      if (!res.ok) {
+        setError(data.message || "Reset link is invalid or expired.");
+        return;
+      }
+      setInfoMessage(data.message || "Password reset complete. Please sign in.");
+      setNewPassword("");
+      setAuthView("PASSWORD");
+    } catch {
+      setError("Network error resetting password.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="max-w-lg mx-auto space-y-5">
       <div className="text-center space-y-1">
         <StatusBadge variant={authDisabled ? "amber" : "brand"}>
           {authDisabled
             ? "Verification Unavailable"
+            : authView === "PASSWORD"
+            ? "Password Sign-In · Secure Session"
+            : authView === "FORGOT" || authView === "RESET"
+            ? "Account Recovery"
             : channel === "EMAIL"
             ? "Email Verification · Secure Session"
             : "Mobile OTP · Secure Session"}
         </StatusBadge>
         <h1 className="text-2xl font-bold text-[var(--dark)]">
-          {channel === "EMAIL" ? "Verify Email Address" : "Verify Mobile Number"}
+          {authView === "PASSWORD"
+            ? "Sign In with Password"
+            : authView === "FORGOT"
+            ? "Reset Your Password"
+            : authView === "RESET"
+            ? "Set a New Password"
+            : channel === "EMAIL"
+            ? "Verify Email Address"
+            : "Verify Mobile Number"}
         </h1>
         <p className="text-xs text-[var(--mid)]">
-          {otpLength}-digit one-time code · Short-lived session · Zero passwords stored
+          {authView === "OTP"
+            ? `${otpLength}-digit one-time code · Short-lived session · Zero passwords required`
+            : "Protected with scrypt hashing, rate limiting, and session revocation"}
         </p>
       </div>
 
+      {passwordEnabled && (authView === "OTP" || authView === "PASSWORD") && (
+        <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
+          <button
+            type="button"
+            onClick={() => {
+              setAuthView("OTP");
+              setError(null);
+              setInfoMessage(null);
+            }}
+            className={`py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+              authView === "OTP" ? "bg-[var(--brand)] text-white" : "text-[var(--dark3)]"
+            }`}
+          >
+            One-Time Code
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAuthView("PASSWORD");
+              setError(null);
+              setInfoMessage(null);
+            }}
+            className={`py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+              authView === "PASSWORD" ? "bg-[var(--brand)] text-white" : "text-[var(--dark3)]"
+            }`}
+          >
+            Password
+          </button>
+        </div>
+      )}
+
       {/* Stepper */}
+      {authView === "OTP" && (
       <div className="flex items-center justify-center gap-3 text-xs font-semibold">
         {[1, 2, 3].map((n) => (
           <div
@@ -235,8 +398,14 @@ export default function AuthPage() {
           </div>
         ))}
       </div>
+      )}
 
       <div className="gk-card p-6 space-y-4">
+        {infoMessage && (
+          <div role="status" className="rounded-lg bg-[var(--green-light)] border border-[var(--green)]/25 px-3 py-2 text-xs text-[var(--green)] font-medium">
+            {infoMessage}
+          </div>
+        )}
         {authDisabled && (
           <div className="rounded-lg bg-[var(--amber-light)] border border-[var(--amber)]/30 p-3 text-xs text-[var(--dark3)] flex items-start gap-2">
             <AlertCircle className="w-4 h-4 text-[var(--amber)] shrink-0 mt-0.5" />
@@ -253,7 +422,99 @@ export default function AuthPage() {
           </div>
         )}
 
-        {step === 1 && (
+        {authView === "PASSWORD" && (
+          <form onSubmit={handlePasswordLogin} noValidate className="space-y-4">
+            <div>
+              <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Email Address</label>
+              <input
+                type="email"
+                className="gk-input"
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Password</label>
+              <input
+                type="password"
+                className="gk-input"
+                placeholder="Enter your password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </div>
+            <button type="submit" disabled={loading} className="gk-btn-primary w-full py-2.5 disabled:opacity-50">
+              {loading ? "Signing in…" : "Sign In"}
+            </button>
+            <div className="text-center">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthView("FORGOT");
+                  setError(null);
+                  setInfoMessage(null);
+                }}
+                className="text-xs font-semibold text-[var(--brand)] cursor-pointer"
+              >
+                Forgot password?
+              </button>
+            </div>
+          </form>
+        )}
+
+        {authView === "FORGOT" && (
+          <form onSubmit={handleForgotPassword} noValidate className="space-y-4">
+            <p className="text-xs text-[var(--mid)]">
+              Enter your registered email address and we will send a 30-minute one-time reset link if email recovery is enabled.
+            </p>
+            <div>
+              <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Email Address</label>
+              <input
+                type="email"
+                className="gk-input"
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+            <button type="submit" disabled={loading} className="gk-btn-primary w-full py-2.5 disabled:opacity-50">
+              {loading ? "Sending…" : "Send Reset Link"}
+            </button>
+            <div className="text-center">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthView("PASSWORD");
+                  setError(null);
+                }}
+                className="text-xs font-semibold text-[var(--brand)] cursor-pointer"
+              >
+                Back to Password Sign-In
+              </button>
+            </div>
+          </form>
+        )}
+
+        {authView === "RESET" && (
+          <form onSubmit={handleResetPassword} noValidate className="space-y-4">
+            <div>
+              <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">New Password</label>
+              <input
+                type="password"
+                className="gk-input"
+                placeholder="Min 10 chars, letters + number/symbol"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+              />
+            </div>
+            <button type="submit" disabled={loading} className="gk-btn-primary w-full py-2.5 disabled:opacity-50">
+              {loading ? "Saving…" : "Reset Password"}
+            </button>
+          </form>
+        )}
+
+        {authView === "OTP" && step === 1 && (
           <form onSubmit={handleSendOtp} noValidate className="space-y-4">
             {showChannelToggle && (
               <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
@@ -395,7 +656,7 @@ export default function AuthPage() {
           </form>
         )}
 
-        {step === 2 && (
+        {authView === "OTP" && step === 2 && (
           <form onSubmit={handleVerify} className="space-y-4">
             <div className="rounded-lg bg-[var(--blue-light)]/80 p-3 text-xs text-[var(--blue)] flex items-start gap-2">
               <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
@@ -443,7 +704,7 @@ export default function AuthPage() {
           </form>
         )}
 
-        {step === 3 && (
+        {authView === "OTP" && step === 3 && (
           <form onSubmit={handleVerify} noValidate className="space-y-4">
             <div className="rounded-lg bg-[var(--amber-light)] border border-[var(--amber)]/30 p-3 text-xs text-[var(--dark3)] flex items-start gap-2">
               <Lock className="w-4 h-4 text-[var(--amber)] shrink-0 mt-0.5" />

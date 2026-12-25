@@ -41,6 +41,12 @@ export async function POST(
       400
     );
   }
+  if (
+    resolution_note !== undefined &&
+    (typeof resolution_note !== "string" || resolution_note.length > 1000)
+  ) {
+    return apiError("VALIDATION_ERROR", "resolution_note must be a string up to 1000 characters.", 400);
+  }
 
   const pool = getMysqlPool();
   if (!pool) {

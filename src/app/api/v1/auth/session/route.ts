@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
   }
 
   const [users] = await pool.query<RowDataPacket[]>(
-    "SELECT id, role, account_status, full_name, mobile_verified FROM users WHERE id = ? LIMIT 1",
+    "SELECT id, role, account_status, full_name, email, mobile_verified, email_verified, (password_hash IS NOT NULL) AS password_configured FROM users WHERE id = ? LIMIT 1",
     [auth.user.sub]
   );
   if (users.length === 0) {
@@ -47,7 +47,10 @@ export async function GET(req: NextRequest) {
     role: users[0].role,
     account_status: users[0].account_status,
     full_name: users[0].full_name,
+    email: users[0].email ?? null,
     mobile_verified: Boolean(users[0].mobile_verified),
+    email_verified: Boolean(users[0].email_verified),
+    password_configured: Boolean(users[0].password_configured),
     entity_ids: {
       tutor_id: tp[0]?.id ?? null,
       student_id: sp[0]?.id ?? null,

@@ -27,8 +27,8 @@ export async function POST(req: NextRequest) {
     reason?: string;
   };
   const clean = (mobile || "").replace(/\D/g, "");
-  if (!/^[6-9]\d{9}$/.test(clean) || !reason) {
-    return apiError("VALIDATION_ERROR", "Valid 10-digit mobile and reason required.", 400);
+  if (!/^[6-9]\d{9}$/.test(clean) || !reason || typeof reason !== "string" || reason.length > 500) {
+    return apiError("VALIDATION_ERROR", "Valid 10-digit mobile and reason (max 500 chars) required.", 400);
   }
   const pool = getMysqlPool();
   if (!pool) {
@@ -64,6 +64,12 @@ export async function DELETE(req: NextRequest) {
   }
   if (mobile) {
     await pool.query("DELETE FROM student_blacklist WHERE mobile = ?", [mobile]);
+    await writeAuditLog({
+      actorId: auth.user.sub,
+      action: "STUDENT_UNBLACKLISTED",
+      entityType: "student_blacklist",
+      newValue: { mobile_last4: mobile.slice(-4) },
+    });
   }
   return NextResponse.json({ removed: mobile });
 }

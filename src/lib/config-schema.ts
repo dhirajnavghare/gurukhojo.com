@@ -63,6 +63,7 @@ export interface AdaptiveConfig {
     otpResendCooldownSecs: number;
     sessionExpiryHours: number;
     requireGuardianForMinors: boolean;
+    passwordEnabled: boolean;
   };
   features: Record<FeatureKey, boolean>;
   providers: {
@@ -126,6 +127,7 @@ export interface ResolvedCapabilities {
   otpResendCooldownSecs: number;
   sessionExpiryHours: number;
   requireGuardianForMinors: boolean;
+  passwordAuthActive: boolean;
   features: Record<FeatureKey, ResolvedFeatureState>;
   providers: ProviderStatus[];
   regional: AdaptiveConfig["regional"];
@@ -141,6 +143,7 @@ export const DEFAULT_ADAPTIVE_CONFIG: AdaptiveConfig = {
     otpResendCooldownSecs: 45,
     sessionExpiryHours: 24,
     requireGuardianForMinors: true,
+    passwordEnabled: false,
   },
   features: {
     student_registration: true,
@@ -241,6 +244,7 @@ export function buildConfigFromSettings(rows: Record<string, unknown>): Adaptive
         rows.auth_require_guardian_for_minors,
         d.auth.requireGuardianForMinors
       ),
+      passwordEnabled: asBool(rows.auth_password_enabled, d.auth.passwordEnabled),
     },
     features: {
       student_registration: asBool(rows.feature_student_registration, d.features.student_registration),
@@ -525,6 +529,7 @@ export function resolveCapabilities(
     otpResendCooldownSecs: config.auth.otpResendCooldownSecs,
     sessionExpiryHours: config.auth.sessionExpiryHours,
     requireGuardianForMinors: config.auth.requireGuardianForMinors,
+    passwordAuthActive: config.auth.passwordEnabled,
     features,
     providers,
     regional: config.regional,
@@ -544,6 +549,7 @@ export function toPublicCapabilities(caps: ResolvedCapabilities) {
     otp_ttl_seconds: caps.otpTtlSeconds,
     otp_resend_cooldown_secs: caps.otpResendCooldownSecs,
     require_guardian_for_minors: caps.requireGuardianForMinors,
+    password_auth_enabled: caps.passwordAuthActive,
     features: Object.fromEntries(
       Object.entries(caps.features).map(([k, v]) => [k, v.effective])
     ) as Record<FeatureKey, boolean>,
@@ -581,6 +587,7 @@ const ENUM_ALLOWED: Record<string, string[]> = {
 
 const BOOLEAN_KEYS = new Set([
   "auth_require_guardian_for_minors",
+  "auth_password_enabled",
   "feature_student_registration",
   "feature_tutor_registration",
   "feature_agency_registration",

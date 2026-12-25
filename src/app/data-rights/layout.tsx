@@ -3,12 +3,13 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: "Data & Privacy Rights",
   description:
-    "Request a copy of your personal data, request account deletion, view your consent history after signing in, or file a privacy grievance.",
+    "Review your privacy consents and submit data access, erasure, or grievance requests on GuruKhojo under the DPDP Act 2023.",
   alternates: { canonical: "/data-rights" },
   openGraph: {
     url: "/data-rights",
     title: "Data & Privacy Rights | GuruKhojo",
-    description: "Exercise your data access, erasure, and grievance rights on GuruKhojo.",
+    description:
+      "Submit data access, deletion, or grievance requests on GuruKhojo.",
   },
 };
 

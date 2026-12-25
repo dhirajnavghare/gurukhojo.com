@@ -71,6 +71,20 @@ export async function PUT(req: NextRequest) {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
+    if (body.bio !== undefined && (typeof body.bio !== "string" || body.bio.length > 2000)) {
+      await conn.rollback();
+      return apiError("VALIDATION_ERROR", "bio must be a string up to 2000 characters.", 400);
+    }
+    if (
+      body.years_experience !== undefined &&
+      body.years_experience !== null &&
+      (!Number.isFinite(Number(body.years_experience)) ||
+        Number(body.years_experience) < 0 ||
+        Number(body.years_experience) > 70)
+    ) {
+      await conn.rollback();
+      return apiError("VALIDATION_ERROR", "years_experience must be between 0 and 70.", 400);
+    }
     if (body.bio !== undefined || body.years_experience !== undefined || body.photo_s3_key !== undefined) {
       await conn.query(
         `UPDATE tutor_profiles
@@ -80,6 +94,20 @@ export async function PUT(req: NextRequest) {
          WHERE id = ?`,
         [body.bio ?? null, body.years_experience ?? null, body.photo_s3_key ?? null, tutorId]
       );
+    }
+    if (
+      body.teaching_mode !== undefined &&
+      !["ONLINE", "OFFLINE", "BOTH"].includes(String(body.teaching_mode))
+    ) {
+      await conn.rollback();
+      return apiError("VALIDATION_ERROR", "teaching_mode must be ONLINE, OFFLINE, or BOTH.", 400);
+    }
+    if (
+      body.class_type !== undefined &&
+      !["SINGLE", "GROUP"].includes(String(body.class_type))
+    ) {
+      await conn.rollback();
+      return apiError("VALIDATION_ERROR", "class_type must be SINGLE or GROUP.", 400);
     }
     if (body.teaching_mode !== undefined || body.class_type !== undefined) {
       await conn.query(
@@ -105,9 +133,17 @@ export async function PUT(req: NextRequest) {
       }
       await conn.query("DELETE FROM tutor_service_areas WHERE tutor_id = ?", [tutorId]);
       for (const areaId of body.service_area_ids) {
+        const [areaRows] = await conn.query<RowDataPacket[]>(
+          "SELECT pincode FROM areas WHERE id = ? AND is_active = 1 LIMIT 1",
+          [String(areaId)]
+        );
+        if (areaRows.length === 0) {
+          await conn.rollback();
+          return apiError("VALIDATION_ERROR", `Invalid or inactive service area: ${String(areaId)}.`, 400);
+        }
         await conn.query(
-          "INSERT INTO tutor_service_areas (id, tutor_id, area_id, pincode) VALUES (?, ?, ?, '')",
-          [uuidv7(), tutorId, areaId]
+          "INSERT INTO tutor_service_areas (id, tutor_id, area_id, pincode) VALUES (?, ?, ?, ?)",
+          [uuidv7(), tutorId, String(areaId), String(areaRows[0].pincode)]
         );
       }
       cacheInvalidatePrefix("search:tutors:");

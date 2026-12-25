@@ -34,8 +34,8 @@ jobs:
       - name: Check Playwright route coverage gaps
         run: npm run test:e2e:coverage
 
-      - name: Validate SQL migrations (dry run)
-        run: npm run db:migrate:dry
+      - name: Validate SQL migrations (dry run + static schema audit)
+        run: npm run db:migrate:dry && npm run db:verify:static
 
       - name: Build production bundle
         run: npm run build
@@ -100,11 +100,50 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Apply deploy-time migrations & seed on real MySQL 8.0
+      - name: Apply deploy-time migrations, verify schema & seed on real MySQL 8.0
         run: |
-          npm run db:migrate
+          # 1. Fresh DB install + idempotency + live information_schema verification
+          node scripts/migrate.mjs --report=migration-report.json
+          node scripts/migrate.mjs
           npm run db:seed
           npm run db:migrate:status
+          node scripts/schema-verify.mjs --report=schema-report.json
+
+      - name: Verify upgrade path (v001 -> latest) preserving legacy rows
+        env:
+          MYSQL_DATABASE: gurukhojo_upgrade_ci
+        run: |
+          node -e "
+            const mysql = require('mysql2/promise');
+            (async () => {
+              const c = await mysql.createConnection({ host: process.env.MYSQL_HOST, port: 3306, user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, allowPublicKeyRetrieval: true });
+              await c.query('CREATE DATABASE IF NOT EXISTS gurukhojo_upgrade_ci');
+              await c.end();
+            })();
+          "
+          node scripts/migrate.mjs --only-version=001
+          node -e "
+            const mysql = require('mysql2/promise');
+            (async () => {
+              const c = await mysql.createConnection({ host: process.env.MYSQL_HOST, port: 3306, user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: 'gurukhojo_upgrade_ci', allowPublicKeyRetrieval: true });
+              await c.query(\"INSERT INTO users (id, mobile, mobile_verified, role, account_status, full_name) VALUES ('01940000-0000-7000-9999-000000000001', '9999900001', 1, 'STUDENT', 'ACTIVE', 'Legacy Student')\");
+              await c.end();
+            })();
+          "
+          node scripts/migrate.mjs --report=upgrade-migration-report.json
+          node scripts/schema-verify.mjs --report=upgrade-schema-report.json
+          node -e "
+            const mysql = require('mysql2/promise');
+            (async () => {
+              const c = await mysql.createConnection({ host: process.env.MYSQL_HOST, port: 3306, user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: 'gurukhojo_upgrade_ci', allowPublicKeyRetrieval: true });
+              const [rows] = await c.query(\"SELECT id, full_name, email_verified, password_hash FROM users WHERE id = '01940000-0000-7000-9999-000000000001'\");
+              if (rows.length !== 1 || rows[0].full_name !== 'Legacy Student' || rows[0].email_verified !== 0 || rows[0].password_hash !== null) {
+                throw new Error('Legacy row was altered or lost during upgrade!');
+              }
+              await c.end();
+              console.log('UPGRADE_PATH_LEGACY_ROW=PRESERVED');
+            })();
+          "
 
       - name: Build & verify live MySQL connectivity
         run: |

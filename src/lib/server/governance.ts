@@ -1,6 +1,6 @@
 import type { Pool, PoolConnection, RowDataPacket } from "mysql2/promise";
 import { uuidv7 } from "@/lib/db";
-import { sendEmail, sendSms } from "./integrations";
+import { isSmtpConfigured, sendEmail, sendSms } from "./integrations";
 
 /** Fetch numeric value from platform_settings with safe fallback. */
 export async function getNumericSetting(
@@ -119,7 +119,7 @@ export async function notifyUserWithRetry(
   }
 ): Promise<void> {
   const notifId = await createInAppNotification(pool, params);
-  if (params.mobile) {
+  if (params.mobile && process.env.MSG91_AUTH_KEY) {
     const smsRes = await sendSms({ mobile: params.mobile, message: params.body });
     if (notifId) {
       await pool
@@ -138,7 +138,7 @@ export async function notifyUserWithRetry(
         .catch(() => {});
     }
   }
-  if (params.email) {
+  if (params.email && isSmtpConfigured()) {
     const emailRes = await sendEmail({
       to: params.email,
       subject: params.title,

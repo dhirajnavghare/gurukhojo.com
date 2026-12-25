@@ -27,17 +27,29 @@ export async function PUT(req: NextRequest) {
     full_name?: string;
     area_id?: string | null;
   };
+  if (full_name !== undefined && (typeof full_name !== "string" || full_name.length > 120)) {
+    return apiError("VALIDATION_ERROR", "full_name must be a string up to 120 characters.", 400);
+  }
   const pool = getMysqlPool();
   if (!pool) {
     if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
     return NextResponse.json({ message: "Saved (demo)", full_name, area_id });
+  }
+  if (area_id) {
+    const [areaRows] = await pool.query<RowDataPacket[]>(
+      "SELECT id FROM areas WHERE id = ? AND is_active = 1 LIMIT 1",
+      [area_id]
+    );
+    if (areaRows.length === 0) {
+      return apiError("VALIDATION_ERROR", "Selected area does not exist or is inactive.", 400);
+    }
   }
 
   await pool.query(
     `INSERT INTO student_profiles (id, user_id, full_name, area_id)
      VALUES (?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE full_name = VALUES(full_name), area_id = VALUES(area_id)`,
-    [uuidv7(), auth.user.sub, full_name ?? null, area_id ?? null]
+    [uuidv7(), auth.user.sub, full_name?.trim() || null, area_id || null]
   );
   return NextResponse.json({ message: "Student profile saved." });
 }

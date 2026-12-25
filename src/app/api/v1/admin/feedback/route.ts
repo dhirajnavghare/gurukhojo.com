@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import type { RowDataPacket } from "mysql2/promise";
+import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
 import {
   apiError,
+  getClientIp,
   isDemoModeAllowed,
   isSameOriginRequest,
   requireStaffPermission,
+  writeAuditLog,
 } from "@/lib/server/auth";
 
 const VALID_STATUSES = new Set(["OPEN", "REVIEWED", "RESOLVED"]);
@@ -38,14 +40,28 @@ export async function PATCH(req: NextRequest) {
   if (!id || !status || !VALID_STATUSES.has(status)) {
     return apiError("VALIDATION_ERROR", "Valid id and status (OPEN/REVIEWED/RESOLVED) required.", 400);
   }
+  if (admin_reply !== undefined && (typeof admin_reply !== "string" || admin_reply.length > 1000)) {
+    return apiError("VALIDATION_ERROR", "admin_reply must be a string up to 1000 characters.", 400);
+  }
   const pool = getMysqlPool();
   if (!pool) {
     if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
     return NextResponse.json({ id: id || uuidv7(), status });
   }
-  await pool.query(
+  const [upd] = await pool.query<ResultSetHeader>(
     "UPDATE feedback_items SET status = ?, admin_reply = ? WHERE id = ?",
     [status, admin_reply ?? null, id]
   );
+  if (upd.affectedRows === 0) {
+    return apiError("NOT_FOUND", "Feedback item not found.", 404);
+  }
+  await writeAuditLog({
+    actorId: auth.user.sub,
+    action: "FEEDBACK_UPDATED",
+    entityType: "feedback_items",
+    entityId: id,
+    newValue: { status },
+    ipAddress: getClientIp(req),
+  });
   return NextResponse.json({ id, status });
 }

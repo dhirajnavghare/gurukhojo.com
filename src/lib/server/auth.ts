@@ -155,8 +155,10 @@ export function isMockFallbackAllowed(): boolean {
   return process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true";
 }
 
-/** Reject cross-site state-changing browser requests when Origin header is present. */
+/** Reject cross-site state-changing browser requests via Fetch Metadata & Origin headers. */
 export function isSameOriginRequest(req: NextRequest): boolean {
+  const fetchSite = req.headers.get("sec-fetch-site");
+  if (fetchSite === "cross-site") return false;
   const origin = req.headers.get("origin");
   if (!origin) return true; // non-browser / curl / server-to-server
   const host = req.headers.get("host");
@@ -185,7 +187,7 @@ export async function getAuthUser(req: NextRequest): Promise<JwtClaims | null> {
   }
 
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT s.id, u.account_status
+    `SELECT s.id, u.account_status, u.role
      FROM sessions s
      JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > NOW(3)
@@ -195,6 +197,10 @@ export async function getAuthUser(req: NextRequest): Promise<JwtClaims | null> {
   );
   if (rows.length === 0) return null;
   if (rows[0].account_status === "SUSPENDED" || rows[0].account_status === "DELETED") {
+    return null;
+  }
+  // Force re-auth immediately if a user's role changed after token issuance
+  if (rows[0].role !== claims.role) {
     return null;
   }
 

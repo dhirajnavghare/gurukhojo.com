@@ -63,6 +63,7 @@ export async function POST(
     } else if (decision === "WAITLIST") {
       await conn.query("UPDATE users SET account_status = 'WAITLIST' WHERE id = ?", [userId]);
     } else if (decision === "REJECT") {
+      await conn.query("UPDATE tutor_profiles SET is_verified = 0 WHERE id = ?", [id]);
       await conn.query("UPDATE users SET account_status = 'REJECTED' WHERE id = ?", [userId]);
     } else if (decision === "SUSPEND") {
       await conn.query("UPDATE users SET account_status = 'SUSPENDED' WHERE id = ?", [userId]);

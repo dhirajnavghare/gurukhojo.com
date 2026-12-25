@@ -1,146 +1,85 @@
 #!/usr/bin/env node
 /**
- * GuruKhojo — Deploy-Time MySQL Migration Runner
+ * GuruKhojo — Deploy-Time MySQL Migration Runner (Hardened)
  *
  * STRICT POLICY: Run this ONLY during deployment (CI/CD or release step).
  * Never import or execute migrations from Next.js runtime/API routes.
  *
  * Usage:
- *   node scripts/migrate.mjs                 # apply pending schema migrations (fails if MYSQL_* missing)
- *   node scripts/migrate.mjs --if-configured # apply if MYSQL_* set; skip cleanly if absent (build hook)
- *   node scripts/migrate.mjs --status        # show applied vs pending migrations
- *   node scripts/migrate.mjs --dry-run       # parse & validate without executing
- *   node scripts/migrate.mjs --seed          # include *seed*.sql migrations
+ *   node scripts/migrate.mjs                  # apply pending schema migrations (fails if MYSQL_* missing)
+ *   node scripts/migrate.mjs --if-configured  # apply if MYSQL_* set; skip cleanly if absent (build hook)
+ *   node scripts/migrate.mjs --status         # show applied vs pending migrations + drift
+ *   node scripts/migrate.mjs --dry-run        # parse, validate order & destructive guards without executing
+ *   node scripts/migrate.mjs --seed           # include *seed*.sql migrations
+ *   node scripts/migrate.mjs --only-version=001 # apply migrations <= version (upgrade-path testing)
+ *   node scripts/migrate.mjs --report=out.json  # write structured JSON migration report
  */
 
 import fs from "node:fs";
-import path from "node:path";
-import crypto from "node:crypto";
 import mysql from "mysql2/promise";
+import {
+  detectDestructiveStatements,
+  listMigrations,
+  loadEnvFile,
+  splitSqlStatements,
+  validateMigrationSequence,
+} from "./migration-utils.mjs";
 
-const MIGRATIONS_DIR = path.resolve(process.cwd(), "database/mysql/migrations");
-const args = new Set(process.argv.slice(2));
-const STATUS_ONLY = args.has("--status");
-const DRY_RUN = args.has("--dry-run");
-const INCLUDE_SEED = args.has("--seed");
-const IF_CONFIGURED = args.has("--if-configured");
+const rawArgs = process.argv.slice(2);
+const flags = new Set(rawArgs.filter((a) => !a.includes("=")));
+const getOpt = (prefix) => {
+  const hit = rawArgs.find((a) => a.startsWith(prefix));
+  return hit ? hit.slice(prefix.length) : null;
+};
 
-/** Load .env.local / .env automatically if MYSQL_* vars are not already set. */
-function loadEnvFile(filename) {
-  const fullPath = path.resolve(process.cwd(), filename);
-  if (!fs.existsSync(fullPath)) return;
-  const content = fs.readFileSync(fullPath, "utf8");
-  for (const rawLine of content.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith("#")) continue;
-    const eq = line.indexOf("=");
-    if (eq === -1) continue;
-    const key = line.slice(0, eq).trim();
-    let val = line.slice(eq + 1).trim();
-    if (
-      (val.startsWith('"') && val.endsWith('"')) ||
-      (val.startsWith("'") && val.endsWith("'"))
-    ) {
-      val = val.slice(1, -1);
-    }
-    if (!(key in process.env)) {
-      process.env[key] = val;
-    }
-  }
-}
+const STATUS_ONLY = flags.has("--status");
+const DRY_RUN = flags.has("--dry-run");
+const INCLUDE_SEED = flags.has("--seed");
+const IF_CONFIGURED = flags.has("--if-configured");
+const MAX_VERSION = getOpt("--only-version=");
+const REPORT_PATH = getOpt("--report=");
+const ALLOW_DESTRUCTIVE = process.env.ALLOW_DESTRUCTIVE_MIGRATION === "true";
 
-function stripTrailingComment(line) {
-  let inSingle = false;
-  let inDouble = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (ch === "'" && !inDouble && line[i - 1] !== "\\") inSingle = !inSingle;
-    else if (ch === '"' && !inSingle && line[i - 1] !== "\\") inDouble = !inDouble;
-    else if (!inSingle && !inDouble && ch === "-" && line[i + 1] === "-") {
-      return line.slice(0, i);
-    }
-  }
-  return line;
-}
-
-/**
- * Split a MySQL script into executable statements, supporting `DELIMITER $$`
- * blocks used for triggers and stored procedures.
- */
-function splitSqlStatements(sql) {
-  const statements = [];
-  let delimiter = ";";
-  let buffer = "";
-
-  for (const rawLine of sql.split(/\r?\n/)) {
-    const trimmed = rawLine.trim();
-    const delimMatch = trimmed.match(/^DELIMITER\s+(.+)$/i);
-    if (delimMatch) {
-      if (buffer.trim()) {
-        statements.push(buffer.trim());
-        buffer = "";
-      }
-      delimiter = delimMatch[1].trim();
-      continue;
-    }
-
-    const codeOnly = stripTrailingComment(rawLine).trimEnd();
-    const codeTrimmed = codeOnly.trim();
-    if (!codeTrimmed) {
-      continue;
-    }
-
-    buffer += codeOnly + "\n";
-
-    if (codeTrimmed.endsWith(delimiter)) {
-      const idx = buffer.lastIndexOf(delimiter);
-      const stmt = buffer.slice(0, idx).trim();
-      if (stmt) statements.push(stmt);
-      buffer = "";
-    }
-  }
-
-  if (buffer.trim()) {
-    statements.push(buffer.trim());
-  }
-  return statements;
-}
-
-function sha256(content) {
-  return crypto.createHash("sha256").update(content).digest("hex");
-}
-
-function listMigrations() {
-  if (!fs.existsSync(MIGRATIONS_DIR)) {
-    throw new Error(`Migrations directory not found: ${MIGRATIONS_DIR}`);
-  }
-  return fs
-    .readdirSync(MIGRATIONS_DIR)
-    .filter((f) => f.endsWith(".sql"))
-    .filter((f) => INCLUDE_SEED || !f.toLowerCase().includes("seed"))
-    .sort()
-    .map((filename) => {
-      const fullPath = path.join(MIGRATIONS_DIR, filename);
-      const content = fs.readFileSync(fullPath, "utf8");
-      const version = filename.split("_")[0];
-      return {
-        version,
-        filename,
-        checksum: sha256(content),
-        content,
-      };
-    });
+function writeReport(report) {
+  if (!REPORT_PATH) return;
+  fs.writeFileSync(REPORT_PATH, JSON.stringify(report, null, 2) + "\n", "utf8");
 }
 
 async function main() {
   loadEnvFile(".env.local");
   loadEnvFile(".env");
 
-  const migrations = listMigrations();
+  let migrations = listMigrations({ includeSeed: INCLUDE_SEED });
   if (migrations.length === 0) {
     console.log("No migration files found.");
     return;
   }
+
+  const seqErrors = validateMigrationSequence(migrations);
+  if (seqErrors.length > 0) {
+    throw new Error(`Migration sequence validation failed:\n  - ${seqErrors.join("\n  - ")}`);
+  }
+
+  const destructiveHits = [];
+  for (const m of migrations) {
+    for (const hit of detectDestructiveStatements(m.content)) {
+      destructiveHits.push({ filename: m.filename, ...hit });
+    }
+  }
+  if (destructiveHits.length > 0 && !ALLOW_DESTRUCTIVE) {
+    const summary = destructiveHits
+      .map((h) => `${h.filename}: ${h.type} (${h.preview})`)
+      .join("\n  - ");
+    throw new Error(
+      `Destructive SQL blocked (set ALLOW_DESTRUCTIVE_MIGRATION=true only with explicit approval & verified backup):\n  - ${summary}`
+    );
+  }
+
+  if (MAX_VERSION) {
+    migrations = migrations.filter((m) => Number(m.version) <= Number(MAX_VERSION));
+  }
+
+  const expectedVersion = migrations[migrations.length - 1]?.version ?? null;
 
   if (DRY_RUN) {
     console.log(`[DRY RUN] Found ${migrations.length} migration file(s):`);
@@ -173,6 +112,19 @@ async function main() {
   const allowPublicKeyRetrieval =
     process.env.MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL === "true";
 
+  const report = {
+    timestamp: new Date().toISOString(),
+    database,
+    previous_version: null,
+    expected_version: expectedVersion,
+    applied: [],
+    skipped: [],
+    pending: [],
+    failed: null,
+    unknown_applied_versions: [],
+    status: "IN_PROGRESS",
+  };
+
   const conn = await mysql.createConnection({
     host,
     port: Number(process.env.MYSQL_PORT || 3306),
@@ -187,7 +139,7 @@ async function main() {
   });
 
   try {
-    // Acquire advisory lock so concurrent deploys never race migrations
+    // Advisory lock prevents concurrent deployments from corrupting migration state
     const [[lockRow]] = await conn.query(
       "SELECT GET_LOCK('gurukhojo_deploy_migrations', 30) AS acquired"
     );
@@ -209,18 +161,37 @@ async function main() {
       "SELECT version, filename, checksum, applied_at FROM schema_migrations ORDER BY version"
     );
     const appliedMap = new Map(appliedRows.map((r) => [r.version, r]));
+    const repoVersions = new Set(migrations.map((m) => m.version));
+    report.previous_version =
+      appliedRows.length > 0 ? appliedRows[appliedRows.length - 1].version : "NONE";
+
+    for (const r of appliedRows) {
+      if (!INCLUDE_SEED && String(r.filename).toLowerCase().includes("seed")) continue;
+      if (!MAX_VERSION && !repoVersions.has(r.version)) {
+        report.unknown_applied_versions.push(`${r.version} (${r.filename})`);
+      }
+    }
 
     if (STATUS_ONLY) {
-      console.log("Migration status:");
+      console.log(`Migration status (current=${report.previous_version}, expected=${expectedVersion}):`);
       for (const m of migrations) {
         const prev = appliedMap.get(m.version);
         if (prev) {
           const drift = prev.checksum !== m.checksum ? " [CHECKSUM DRIFT!]" : "";
           console.log(`  [APPLIED] ${m.filename} (${prev.applied_at})${drift}`);
+          report.skipped.push(m.filename);
         } else {
           console.log(`  [PENDING] ${m.filename}`);
+          report.pending.push(m.filename);
         }
       }
+      if (report.unknown_applied_versions.length > 0) {
+        console.warn(
+          `  [WARN] DB contains applied migration(s) absent from repo: ${report.unknown_applied_versions.join(", ")}`
+        );
+      }
+      report.status = report.pending.length === 0 ? "UP_TO_DATE" : "PENDING";
+      writeReport(report);
       return;
     }
 
@@ -229,11 +200,15 @@ async function main() {
       const prev = appliedMap.get(m.version);
       if (prev) {
         if (prev.checksum !== m.checksum) {
+          report.failed = { filename: m.filename, error: "CHECKSUM_DRIFT" };
+          report.status = "FAILED";
+          writeReport(report);
           throw new Error(
             `Checksum drift detected for already-applied migration ${m.filename}. Never edit applied migrations — create a new numbered file instead.`
           );
         }
         console.log(`  [SKIP] ${m.filename} (already applied)`);
+        report.skipped.push(m.filename);
         continue;
       }
 
@@ -244,9 +219,11 @@ async function main() {
           await conn.query(stmt);
         } catch (err) {
           const preview = stmt.replace(/\s+/g, " ").slice(0, 120);
-          throw new Error(
-            `${err instanceof Error ? err.message : err}\n    at statement: ${preview}...`
-          );
+          const msg = `${err instanceof Error ? err.message : err}\n    at statement: ${preview}...`;
+          report.failed = { filename: m.filename, error: msg };
+          report.status = "FAILED";
+          writeReport(report);
+          throw new Error(msg);
         }
       }
 
@@ -254,10 +231,13 @@ async function main() {
         "INSERT INTO schema_migrations (version, filename, checksum) VALUES (?, ?, ?)",
         [m.version, m.filename, m.checksum]
       );
+      report.applied.push(m.filename);
       appliedCount += 1;
       console.log(`  [DONE] ${m.filename}`);
     }
 
+    report.status = "SUCCESS";
+    writeReport(report);
     console.log(
       appliedCount === 0
         ? "Database is already up to date."
