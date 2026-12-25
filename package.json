@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "node scripts/migrate.mjs --if-configured && next build",
     "start": "next start",
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
@@ -19,7 +19,7 @@
     "db:migrate:status": "node scripts/migrate.mjs --status",
     "db:migrate:dry": "node scripts/migrate.mjs --dry-run",
     "db:seed": "node scripts/migrate.mjs --seed",
-    "deploy": "npm run db:migrate && npm run build"
+    "deploy": "npm run db:migrate && next build"
   },
   "dependencies": {
     "lucide-react": "^1.96.0",

@@ -6,10 +6,11 @@
  * Never import or execute migrations from Next.js runtime/API routes.
  *
  * Usage:
- *   node scripts/migrate.mjs             # apply pending schema migrations
- *   node scripts/migrate.mjs --status    # show applied vs pending migrations
- *   node scripts/migrate.mjs --dry-run   # parse & validate without executing
- *   node scripts/migrate.mjs --seed      # include *seed*.sql migrations
+ *   node scripts/migrate.mjs                 # apply pending schema migrations (fails if MYSQL_* missing)
+ *   node scripts/migrate.mjs --if-configured # apply if MYSQL_* set; skip cleanly if absent (build hook)
+ *   node scripts/migrate.mjs --status        # show applied vs pending migrations
+ *   node scripts/migrate.mjs --dry-run       # parse & validate without executing
+ *   node scripts/migrate.mjs --seed          # include *seed*.sql migrations
  */
 
 import fs from "node:fs";
@@ -22,6 +23,7 @@ const args = new Set(process.argv.slice(2));
 const STATUS_ONLY = args.has("--status");
 const DRY_RUN = args.has("--dry-run");
 const INCLUDE_SEED = args.has("--seed");
+const IF_CONFIGURED = args.has("--if-configured");
 
 /** Load .env.local / .env automatically if MYSQL_* vars are not already set. */
 function loadEnvFile(filename) {
@@ -149,10 +151,19 @@ async function main() {
     return;
   }
 
+  if (IF_CONFIGURED && process.env.RUN_MIGRATIONS_ON_BUILD === "false") {
+    console.log("[SKIP] RUN_MIGRATIONS_ON_BUILD=false — skipping deploy-time migrations during build.");
+    return;
+  }
+
   const host = process.env.MYSQL_HOST;
   const user = process.env.MYSQL_USER;
   const database = process.env.MYSQL_DATABASE;
   if (!host || !user || !database) {
+    if (IF_CONFIGURED) {
+      console.log("[SKIP] MYSQL_HOST / MYSQL_USER / MYSQL_DATABASE not set — skipping build-time migrations.");
+      return;
+    }
     throw new Error(
       "Missing MYSQL_HOST, MYSQL_USER, or MYSQL_DATABASE. Refusing to run deployment migrations."
     );
