@@ -113,10 +113,14 @@ jobs:
           retention-days: 14
 
       - name: Optional webhook alert on failure (no automatic rollback)
-        if: failure() && secrets.QA_ALERT_WEBHOOK_URL != ''
+        if: failure()
         env:
           WEBHOOK: ${{ secrets.QA_ALERT_WEBHOOK_URL }}
         run: |
+          if [ -z "$WEBHOOK" ]; then
+            echo "No QA_ALERT_WEBHOOK_URL configured — skipping webhook alert."
+            exit 0
+          fi
           VERDICT="FAILED"
           curl -fsS -X POST -H "Content-Type: application/json" \
             -d "{\"text\":\"GuruKhojo Staging QA ${VERDICT} (run ${GITHUB_RUN_ID}). View report: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}\"}" \
@@ -201,10 +205,14 @@ jobs:
           retention-days: 14
 
       - name: Optional webhook alert on failure (no automatic rollback)
-        if: failure() && secrets.QA_ALERT_WEBHOOK_URL != ''
+        if: failure()
         env:
           WEBHOOK: ${{ secrets.QA_ALERT_WEBHOOK_URL }}
         run: |
+          if [ -z "$WEBHOOK" ]; then
+            echo "No QA_ALERT_WEBHOOK_URL configured — skipping webhook alert."
+            exit 0
+          fi
           curl -fsS -X POST -H "Content-Type: application/json" \
             -d "{\"text\":\"GuruKhojo Production READ-ONLY QA FAILED (run ${GITHUB_RUN_ID}). No automatic rollback performed. Report: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}\"}" \
             "$WEBHOOK" || true
