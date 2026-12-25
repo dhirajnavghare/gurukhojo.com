@@ -26,9 +26,29 @@ export async function PUT(req: NextRequest) {
   if (!isSameOriginRequest(req)) return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
   const auth = await requireAuth(req, ["TUTOR"]);
   if ("error" in auth) return auth.error;
-  const { slots } = (await req.json().catch(() => ({ slots: [] }))) as {
-    slots: Array<{ day_of_week: number | null; slot_start: string; slot_end: string }>;
-  };
+  const body = (await req.json().catch(() => ({}))) as { slots?: unknown };
+  if (!Array.isArray(body.slots) || body.slots.length > 50) {
+    return apiError("VALIDATION_ERROR", "slots must be an array of up to 50 items.", 400);
+  }
+  const timeRe = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
+  const slots: Array<{ day_of_week: number | null; slot_start: string; slot_end: string }> = [];
+  for (const raw of body.slots) {
+    const item = raw as { day_of_week?: unknown; slot_start?: unknown; slot_end?: unknown };
+    const dow =
+      item.day_of_week === null || item.day_of_week === undefined
+        ? null
+        : Number(item.day_of_week);
+    if (dow !== null && (!Number.isInteger(dow) || dow < 0 || dow > 6)) {
+      return apiError("VALIDATION_ERROR", "day_of_week must be null or integer 0-6.", 400);
+    }
+    const start = String(item.slot_start || "");
+    const end = String(item.slot_end || "");
+    if (!timeRe.test(start) || !timeRe.test(end) || start >= end) {
+      return apiError("VALIDATION_ERROR", "slot_start and slot_end must be valid HH:MM with start < end.", 400);
+    }
+    slots.push({ day_of_week: dow, slot_start: start, slot_end: end });
+  }
+
   const pool = getMysqlPool();
   if (!pool) {
     if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
@@ -39,7 +59,7 @@ export async function PUT(req: NextRequest) {
     "SELECT id FROM tutor_profiles WHERE user_id = ? LIMIT 1",
     [auth.user.sub]
   );
-  if (tp.length === 0) return NextResponse.json({ error_code: "TUTOR_NOT_FOUND" }, { status: 404 });
+  if (tp.length === 0) return apiError("TUTOR_NOT_FOUND", "Tutor profile not found.", 404);
   const tutorId = tp[0].id;
 
   const conn = await pool.getConnection();
@@ -57,7 +77,8 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ message: "Busy slots updated.", count: slots.length });
   } catch (err) {
     await conn.rollback();
-    throw err;
+    console.error("[TUTOR:BUSY_SLOTS_ERROR]", err instanceof Error ? err.message : err);
+    return apiError("INTERNAL_ERROR", "Unable to save busy slots.", 500);
   } finally {
     conn.release();
   }

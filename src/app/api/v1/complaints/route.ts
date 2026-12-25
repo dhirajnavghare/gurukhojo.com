@@ -31,8 +31,8 @@ export async function POST(req: NextRequest) {
     category?: string;
     description?: string;
   };
-  if (!against_tutor_id || !description || !description.trim()) {
-    return apiError("VALIDATION_ERROR", "against_tutor_id and description are required.", 400);
+  if (!against_tutor_id || !description || !description.trim() || description.length > 2000) {
+    return apiError("VALIDATION_ERROR", "against_tutor_id and description (max 2000 chars) are required.", 400);
   }
   const cleanCategory = VALID_CATEGORIES.has(category) ? category : "OTHER";
   const pool = getMysqlPool();

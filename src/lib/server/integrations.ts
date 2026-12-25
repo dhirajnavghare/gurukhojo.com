@@ -18,10 +18,11 @@ export async function sendSms(params: {
 }): Promise<{ delivered: boolean; provider: "msg91" | "log" }> {
   const authKey = process.env.MSG91_AUTH_KEY;
   if (!authKey) {
+    // Never log message body (may contain OTP or one-time setup token) or claim delivery succeeded.
     console.info(
-      `[SMS:LOG] To +91${params.mobile.slice(0, 2)}****${params.mobile.slice(-4)}: ${params.message}`
+      `[SMS:SKIPPED] Provider unconfigured for +91${params.mobile.slice(0, 2)}****${params.mobile.slice(-4)}`
     );
-    return { delivered: true, provider: "log" };
+    return { delivered: false, provider: "log" };
   }
 
   try {
@@ -137,8 +138,9 @@ export async function sendEmail(params: {
   if (!isSmtpConfigured()) {
     const [local, domain] = params.to.split("@");
     const masked = local && domain ? `${local.slice(0, 2)}***@${domain}` : "***";
-    console.info(`[EMAIL:LOG] To ${masked} | Subject: ${params.subject}`);
-    return { delivered: true, provider: "log" };
+    // Never claim email delivery succeeded when SMTP is unconfigured.
+    console.info(`[EMAIL:SKIPPED] SMTP unconfigured for ${masked} | Subject: ${params.subject}`);
+    return { delivered: false, provider: "log" };
   }
 
   try {

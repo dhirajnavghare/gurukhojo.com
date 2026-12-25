@@ -35,6 +35,7 @@ interface CapabilitiesPayload {
   otpResendCooldownSecs: number;
   sessionExpiryHours: number;
   requireGuardianForMinors: boolean;
+  passwordAuthActive?: boolean;
   features: Record<string, FeatureState>;
   providers: ProviderRow[];
   regional: { timezone: string; currency: string; defaultLocale: string };
@@ -365,6 +366,22 @@ export default function AdminSettingsPage() {
                   className="gk-btn-outline text-xs py-1.5"
                 >
                   {raw.auth_require_guardian_for_minors !== false ? "Enabled (Click to Disable)" : "Disabled (Click to Enable)"}
+                </button>
+              </div>
+
+              <div className="p-4 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <div className="text-sm font-bold text-[var(--dark)]">Optional Password Sign-In &amp; Email Reset (scrypt)</div>
+                  <div className="text-xs text-[var(--mid)]">
+                    Adds password login alongside OTP without native dependencies. Requires Migration 007; reset emails require SMTP.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => saveSetting("auth_password_enabled", !(raw.auth_password_enabled === true))}
+                  className="gk-btn-outline text-xs py-1.5"
+                >
+                  {raw.auth_password_enabled === true ? "Enabled (Click to Disable)" : "Disabled (Click to Enable)"}
                 </button>
               </div>
 

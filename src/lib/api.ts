@@ -161,6 +161,7 @@ export interface PublicCapabilities {
   otp_ttl_seconds: number;
   otp_resend_cooldown_secs: number;
   require_guardian_for_minors: boolean;
+  password_auth_enabled?: boolean;
   features: Record<string, boolean>;
   regional: { timezone: string; currency: string; defaultLocale: string };
 }

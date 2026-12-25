@@ -5,6 +5,14 @@ on:
     branches: [main, qa]
   workflow_dispatch:
 
+# Never overlap concurrent deployments / migration runs on the same target branch
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -24,12 +32,12 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Validate migration files (dry run)
-        run: npm run db:migrate:dry
+      - name: Validate migrations & static schema expectations
+        run: npm run db:migrate:dry && npm run db:verify:static
 
       # Migrations run strictly during deployment — NEVER at app startup or request time
       # `qa` branch uses QA_MYSQL_* secrets so staging never migrates production accidentally
-      - name: Run MySQL migrations (production / main)
+      - name: Apply & verify MySQL migrations (production / main)
         if: github.ref == 'refs/heads/main'
         env:
           MYSQL_HOST: ${{ secrets.MYSQL_HOST }}
@@ -40,12 +48,17 @@ jobs:
           MYSQL_SSL: ${{ secrets.MYSQL_SSL || 'true' }}
         run: |
           if [ -z "$MYSQL_HOST" ] || [ -z "$MYSQL_USER" ] || [ -z "$MYSQL_DATABASE" ]; then
-            echo "::warning::Skipping live deploy-time migrations: MYSQL_HOST / MYSQL_USER / MYSQL_DATABASE secrets are not configured in GitHub Settings → Secrets and variables → Actions."
+            echo "::warning::Skipping GitHub-side migrations: MYSQL_* secrets are not configured. Hostinger build hook (migrate.mjs --if-configured) remains responsible for deploy-time migrations. Backup status: Hostinger automated/manual backup required."
+            echo "## Deployment Migration Report (production / main)" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Status: SKIPPED (GitHub MYSQL_* secrets not configured; Hostinger build runs migrations)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          npm run db:migrate
+          node -e "const mysql=require('mysql2/promise'); (async()=>{ const c=await mysql.createConnection({host:process.env.MYSQL_HOST,port:Number(process.env.MYSQL_PORT||3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD||'',database:process.env.MYSQL_DATABASE,...(process.env.MYSQL_SSL==='true'?{ssl:{rejectUnauthorized:true}}:{})}); await c.query('SELECT 1'); await c.end(); console.log('DB_CONNECTIVITY=OK'); })();"
+          npm run db:migrate:status
+          node scripts/migrate.mjs --report=migration-report.json
+          node scripts/schema-verify.mjs --report=schema-report.json
 
-      - name: Run MySQL migrations (staging / qa)
+      - name: Apply & verify MySQL migrations (staging / qa)
         if: github.ref == 'refs/heads/qa'
         env:
           MYSQL_HOST: ${{ secrets.QA_MYSQL_HOST }}
@@ -56,10 +69,24 @@ jobs:
           MYSQL_SSL: ${{ secrets.QA_MYSQL_SSL || 'true' }}
         run: |
           if [ -z "$MYSQL_HOST" ] || [ -z "$MYSQL_USER" ] || [ -z "$MYSQL_DATABASE" ]; then
-            echo "::warning::Skipping staging deploy-time migrations: QA_MYSQL_HOST / QA_MYSQL_USER / QA_MYSQL_DATABASE secrets are not configured."
+            echo "::warning::Skipping GitHub-side staging migrations: QA_MYSQL_* secrets are not configured. Hostinger staging build hook remains responsible."
+            echo "## Deployment Migration Report (staging / qa)" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Status: SKIPPED (GitHub QA_MYSQL_* secrets not configured; Hostinger build runs migrations)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          npm run db:migrate
+          node -e "const mysql=require('mysql2/promise'); (async()=>{ const c=await mysql.createConnection({host:process.env.MYSQL_HOST,port:Number(process.env.MYSQL_PORT||3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD||'',database:process.env.MYSQL_DATABASE,...(process.env.MYSQL_SSL==='true'?{ssl:{rejectUnauthorized:true}}:{})}); await c.query('SELECT 1'); await c.end(); console.log('QA_DB_CONNECTIVITY=OK'); })();"
+          npm run db:migrate:status
+          node scripts/migrate.mjs --report=migration-report.json
+          node scripts/schema-verify.mjs --report=schema-report.json
+
+      - name: Publish migration & schema verification report
+        if: always()
+        run: |
+          if [ -f migration-report.json ] || [ -f schema-report.json ]; then
+            echo "## Database Migration & Schema Verification Report" >> "$GITHUB_STEP_SUMMARY"
+            [ -f migration-report.json ] && { echo '```json'; cat migration-report.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            [ -f schema-report.json ] && { echo '```json'; cat schema-report.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Build Next.js production bundle
         run: npm run build

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import type { RowDataPacket } from "mysql2/promise";
+import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
 import {
   apiError,
@@ -55,8 +55,16 @@ export async function POST(req: NextRequest) {
 
   if (action === "toggle") {
     if (!id) return apiError("VALIDATION_ERROR", "id is required to toggle area.", 400);
-    await pool.query("UPDATE areas SET is_active = ? WHERE id = ?", [is_active ? 1 : 0, id]);
+    const [upd] = await pool.query<ResultSetHeader>("UPDATE areas SET is_active = ? WHERE id = ?", [is_active ? 1 : 0, id]);
+    if (upd.affectedRows === 0) return apiError("NOT_FOUND", "Area not found.", 404);
     cacheInvalidatePrefix("search:");
+    await writeAuditLog({
+      actorId: auth.user.sub,
+      action: "AREA_TOGGLED",
+      entityType: "areas",
+      entityId: id,
+      newValue: { is_active: Boolean(is_active) },
+    });
     return NextResponse.json({ id, is_active: Boolean(is_active) });
   }
 

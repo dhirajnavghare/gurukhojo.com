@@ -9,6 +9,7 @@ import {
   writeAuditLog,
 } from "@/lib/server/auth";
 import { buildPermanentDocKey, movePrivateObject } from "@/lib/server/storage";
+import { notifyUserWithRetry } from "@/lib/server/governance";
 
 /**
  * POST /api/v1/staff/documents/[id]
@@ -81,6 +82,18 @@ export async function POST(
     return NextResponse.json({ id, status: "PENDING", promoted_to_permanent: moved });
   }
   if (action === "reject") {
+    if (rejection_note !== undefined && (typeof rejection_note !== "string" || rejection_note.length > 500)) {
+      return apiError("VALIDATION_ERROR", "rejection_note must be up to 500 characters.", 400);
+    }
+    const [docRows] = await pool.query<RowDataPacket[]>(
+      `SELECT td.original_name, tp.user_id, u.mobile, u.email
+       FROM tutor_documents td
+       JOIN tutor_profiles tp ON tp.id = td.tutor_id
+       JOIN users u ON u.id = tp.user_id
+       WHERE td.id = ? LIMIT 1`,
+      [id]
+    );
+    if (docRows.length === 0) return apiError("NOT_FOUND", "Document not found.", 404);
     const [res] = await pool.query<ResultSetHeader>(
       `UPDATE tutor_documents
        SET status = 'REJECTED', redaction_locked_by = NULL, redaction_locked_at = NULL,
@@ -91,6 +104,21 @@ export async function POST(
     if (res.affectedRows === 0) {
       return apiError("CONFLICT", "Document is locked by another staff member.", 409);
     }
+    await writeAuditLog({
+      actorId: auth.user.sub,
+      action: "DOC_MANUAL_REJECTED",
+      entityType: "tutor_documents",
+      entityId: id,
+      newValue: { rejection_note: rejection_note ?? null },
+    });
+    await notifyUserWithRetry(pool, {
+      userId: docRows[0].user_id,
+      mobile: docRows[0].mobile,
+      email: docRows[0].email,
+      type: "VERIFICATION",
+      title: "Document Rejected — Please Re-Upload",
+      body: `Your document "${docRows[0].original_name}" was rejected${rejection_note ? `: ${rejection_note}` : ""}.`,
+    });
     return NextResponse.json({ id, status: "REJECTED" });
   }
   return apiError("VALIDATION_ERROR", "action must be lock, redact, approve, or reject.", 400);

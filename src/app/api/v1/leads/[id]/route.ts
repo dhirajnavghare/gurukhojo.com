@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
-import { getMysqlPool } from "@/lib/db";
+import { getMysqlPool, uuidv7 } from "@/lib/db";
 import { apiError, isSameOriginRequest, requireAuth } from "@/lib/server/auth";
 
 export async function GET(
@@ -96,5 +96,9 @@ export async function DELETE(
       409
     );
   }
+  await pool.query(
+    "INSERT INTO lead_events (id, lead_id, event_type, actor_id, payload) VALUES (?, ?, 'CLOSED', ?, ?)",
+    [uuidv7(), id, auth.user.sub, JSON.stringify({ close_reason: "STUDENT_CANCELLED" })]
+  );
   return NextResponse.json({ id, status: "CLOSED" });
 }

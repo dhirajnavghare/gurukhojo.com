@@ -1,15 +1,10 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Sign In with Mobile OTP",
+  title: "Sign In",
   description:
-    "Verify your Indian mobile number with a one-time code to submit tuition requirements or manage your GuruKhojo account.",
+    "Sign in to GuruKhojo using your active verification channel to post tuition requirements, manage tutor profiles, or access your portal.",
   alternates: { canonical: "/auth" },
-  openGraph: {
-    url: "/auth",
-    title: "Sign In with Mobile OTP | GuruKhojo",
-    description: "Verify your mobile number to access your GuruKhojo account.",
-  },
   robots: { index: false, follow: true },
 };
 
