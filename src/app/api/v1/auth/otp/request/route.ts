@@ -6,7 +6,7 @@ import {
   generateOtpCode,
   generateSalt,
   getClientIp,
-  hashOtp,
+  hashOtpKeyed,
   isDemoModeAllowed,
   isSameOriginRequest,
 } from "@/lib/server/auth";
@@ -100,7 +100,7 @@ export async function POST(req: NextRequest) {
 
   const otpCode = generateOtpCode();
   const salt = generateSalt();
-  const otpHash = hashOtp(otpCode, salt);
+  const otpHash = hashOtpKeyed(otpCode, salt);
   const otpId = uuidv7();
 
   await pool.query(

@@ -10,6 +10,7 @@ import {
   generateOtpCode,
   generateSalt,
   hashOtp,
+  hmacSha256Hex,
   safeEqual,
   sanitizeRedirectPath,
   sha256Hex,
@@ -20,6 +21,7 @@ export {
   generateOtpCode,
   generateSalt,
   hashOtp,
+  hmacSha256Hex,
   safeEqual,
   sanitizeRedirectPath,
   sha256Hex,
@@ -48,6 +50,22 @@ function getJwtSecret(): string {
 }
 const JWT_EXPIRY_HOURS = Number(process.env.JWT_EXPIRY_HOURS || 24);
 
+function getHashSecret(): string {
+  const hashSecret = process.env.HASH_SECRET;
+  if (hashSecret && !hashSecret.startsWith("CHANGE_ME")) return hashSecret;
+  return getJwtSecret();
+}
+
+/** Keyed HMAC-SHA-256 for low-entropy values (mobile numbers, guardian mobiles). */
+export function hmacKeyedHash(value: string): string {
+  return hmacSha256Hex(value, getHashSecret());
+}
+
+/** Keyed HMAC-SHA-256 OTP hash (prevents offline brute-force if DB leaks). */
+export function hashOtpKeyed(otp: string, salt: string): string {
+  return hashOtp(otp, salt, getHashSecret());
+}
+
 export function signJwt(payload: {
   userId: string;
   role: UserRole;
@@ -62,7 +80,7 @@ export function signJwt(payload: {
     JSON.stringify({
       sub: payload.userId,
       role: payload.role,
-      mobile_hash: sha256Hex(payload.mobile),
+      mobile_hash: hmacKeyedHash(payload.mobile),
       jti: payload.sessionId,
       iat: now,
       exp,

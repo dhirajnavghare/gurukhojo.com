@@ -32,6 +32,14 @@ export async function POST(
   }
 
   const user = await getAuthUser(req);
+  // Require verified session for account access/erasure requests; grievances stay open with rate limiting.
+  if ((reqType === "ACCESS" || reqType === "ERASURE") && !user) {
+    return apiError(
+      "UNAUTHORIZED",
+      "Please sign in via mobile OTP before submitting an account access or erasure request.",
+      401
+    );
+  }
   const { details } = (await req.json().catch(() => ({}))) as { details?: string };
   if (details !== undefined && (typeof details !== "string" || details.length > 2000)) {
     return apiError("VALIDATION_ERROR", "details must be a string up to 2000 characters.", 400);

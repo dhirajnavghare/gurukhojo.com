@@ -3,8 +3,14 @@ import Link from "next/link";
 import { Mail, MapPin, Clock, AlertCircle } from "lucide-react";
 
 export const metadata = {
-  title: "Contact & Grievance Redressal — GuruKhojo",
-  description: "Operator contact details and grievance redressal channel.",
+  title: "Contact & Grievance Redressal",
+  description: "Operator contact details and grievance redressal channel for GuruKhojo.",
+  alternates: { canonical: "/contact" },
+  openGraph: {
+    url: "/contact",
+    title: "Contact & Grievance Redressal | GuruKhojo",
+    description: "Operator contact details and grievance redressal channel for GuruKhojo.",
+  },
 };
 
 export default function ContactPage() {

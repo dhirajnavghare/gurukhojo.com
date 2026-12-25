@@ -173,6 +173,7 @@ async function main() {
     "/api/v1/admin/privacy-requests",
     "/api/v1/agency/staff",
     "/api/v1/tutor/documents/doc-1/download",
+    "/api/v1/privacy/consents",
   ];
   for (const endpoint of protectedGets) {
     await check(`GET ${endpoint} rejects unauthenticated -> 401`, async () => {
@@ -296,6 +297,33 @@ async function main() {
   await check("POST /api/v1/privacy/unknown-type -> 404", async () => {
     const res = await fetch(`${BASE}/api/v1/privacy/unknown-type`, { method: "POST" });
     assert.equal(res.status, 404);
+  });
+
+  await check("POST /api/v1/privacy/access-requests requires auth -> 401", async () => {
+    const res = await fetch(`${BASE}/api/v1/privacy/access-requests`, { method: "POST" });
+    assert.equal(res.status, 401);
+  });
+
+  await check("POST /api/v1/privacy/erasure-requests requires auth -> 401", async () => {
+    const res = await fetch(`${BASE}/api/v1/privacy/erasure-requests`, { method: "POST" });
+    assert.equal(res.status, 401);
+  });
+
+  await check("Public /data-rights never leaks mock consent records", async () => {
+    const html = await (await fetch(`${BASE}/data-rights`)).text();
+    assert.equal(html.includes("LEAD_SUBMIT_PROCESSING"), false);
+    assert.equal(html.includes("consent_logs"), false);
+  });
+
+  await check("SEO: inner pages have unique canonicals and no duplicated brand title", async () => {
+    for (const route of ["/privacy", "/terms", "/disclaimer", "/search", "/auth", "/data-rights", "/contact"]) {
+      const html = await (await fetch(`${BASE}${route}`)).text();
+      assert.equal(html.includes("GuruKhojo | GuruKhojo"), false, `Duplicate brand in title on ${route}`);
+      assert.ok(
+        html.includes(`rel="canonical" href="https://gurukhojo.com${route}"`),
+        `Expected canonical for ${route}`
+      );
+    }
   });
 
   if (process.exitCode) {

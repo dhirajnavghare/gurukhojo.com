@@ -12,6 +12,7 @@ import {
   safeEqual,
   sanitizeRedirectPath,
   hashOtp,
+  hmacSha256Hex,
   generateOtpCode,
   b64urlEncode,
   b64urlDecode,
@@ -86,6 +87,10 @@ test("src/lib/server/auth-crypto.ts: safeEqual, sanitizeRedirectPath, hashOtp, g
   assert.match(otp, /^\d{6}$/);
   assert.equal(hashOtp(otp, "salt1"), hashOtp(otp, "salt1"));
   assert.notEqual(hashOtp(otp, "salt1"), hashOtp(otp, "salt2"));
+  assert.notEqual(hashOtp(otp, "salt1", "secretA"), hashOtp(otp, "salt1", "secretB"));
+  assert.notEqual(hashOtp(otp, "salt1", "secretA"), hashOtp(otp, "salt1"));
+  assert.equal(hmacSha256Hex("9876543210", "k1").length, 64);
+  assert.notEqual(hmacSha256Hex("9876543210", "k1"), sha256Hex("9876543210"));
 
   const encoded = b64urlEncode('{"alg":"HS256","role":"STUDENT+1"}');
   assert.equal(encoded.includes("="), false);

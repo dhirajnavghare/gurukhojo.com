@@ -27,8 +27,13 @@ export function sha256Hex(value: string): string {
   return crypto.createHash("sha256").update(value).digest("hex");
 }
 
-export function hashOtp(otp: string, salt: string): string {
-  return sha256Hex(`${otp}||${salt}`);
+export function hmacSha256Hex(value: string, secret: string): string {
+  return crypto.createHmac("sha256", secret).update(value).digest("hex");
+}
+
+export function hashOtp(otp: string, salt: string, secret?: string): string {
+  const payload = `${otp}||${salt}`;
+  return secret ? hmacSha256Hex(payload, secret) : sha256Hex(payload);
 }
 
 export function generateOtpCode(): string {

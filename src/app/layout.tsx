@@ -20,13 +20,9 @@ export const metadata: Metadata = {
   },
   description:
     "Discover local tutors across subjects, boards, and areas in India. Browse anonymously without creating an account and request tutors via mobile OTP verification.",
-  alternates: {
-    canonical: "/",
-  },
   openGraph: {
     type: "website",
     locale: "en_IN",
-    url: siteUrl,
     siteName: "GuruKhojo",
     title: "GuruKhojo — Local Tutor Discovery Platform",
     description:

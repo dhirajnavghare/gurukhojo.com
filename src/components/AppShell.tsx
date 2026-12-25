@@ -286,70 +286,80 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {theme === "light" ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
         </button>
 
-        {/* Notifications */}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => {
-              setNotifOpen((v) => !v);
-              setRoleOpen(false);
-            }}
-            className="relative w-9 h-9 rounded-full flex items-center justify-center hover:bg-[var(--surface2)] text-[var(--dark3)] cursor-pointer"
-            aria-label="Notifications"
-          >
-            <Bell className="w-4 h-4" />
-            {unread > 0 && (
-              <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-[var(--brand)] text-white text-[10px] font-bold flex items-center justify-center">
-                {unread}
-              </span>
-            )}
-          </button>
-          {notifOpen && (
-            <div className="absolute right-0 mt-2 w-80 max-w-[90vw] rounded-xl bg-[var(--white)] border border-[var(--border)] shadow-xl overflow-hidden z-50">
-              <div className="px-4 py-2.5 flex items-center justify-between bg-[var(--surface)] border-b border-[var(--border)]">
-                <span className="text-xs font-bold text-[var(--dark)]">
-                  Notifications
+        {/* Notifications (shown only when signed in or in preview mode) */}
+        {(showRoleSwitcher || role !== "PUBLIC") && (
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setNotifOpen((v) => !v);
+                setRoleOpen(false);
+              }}
+              className="relative w-9 h-9 rounded-full flex items-center justify-center hover:bg-[var(--surface2)] text-[var(--dark3)] cursor-pointer"
+              aria-label="Notifications"
+            >
+              <Bell className="w-4 h-4" />
+              {unread > 0 && (
+                <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-[var(--brand)] text-white text-[10px] font-bold flex items-center justify-center">
+                  {unread}
                 </span>
-                <button
-                  type="button"
-                  onClick={markAllRead}
-                  className="text-[11px] font-semibold text-[var(--brand)] hover:underline cursor-pointer"
-                >
-                  Mark all read
-                </button>
-              </div>
-              <div className="divide-y divide-[var(--border)] max-h-72 overflow-y-auto">
-                {notifications.map((n) => (
-                  <div
-                    key={n.id}
-                    className={`px-4 py-3 text-xs ${
-                      n.is_read ? "bg-[var(--white)]" : "bg-[var(--brand-pale)]"
-                    }`}
+              )}
+            </button>
+            {notifOpen && (
+              <div className="absolute right-0 mt-2 w-80 max-w-[90vw] rounded-xl bg-[var(--white)] border border-[var(--border)] shadow-xl overflow-hidden z-50">
+                <div className="px-4 py-2.5 flex items-center justify-between bg-[var(--surface)] border-b border-[var(--border)]">
+                  <span className="text-xs font-bold text-[var(--dark)]">
+                    Notifications
+                  </span>
+                  <button
+                    type="button"
+                    onClick={markAllRead}
+                    className="text-[11px] font-semibold text-[var(--brand)] hover:underline cursor-pointer"
                   >
-                    <div className="flex items-center justify-between gap-2 mb-0.5">
-                      <span className="font-semibold text-[var(--dark)]">
-                        {n.title}
-                      </span>
-                      <span className="text-[10px] text-[var(--mid)]">
-                        {n.created_at}
-                      </span>
+                    Mark all read
+                  </button>
+                </div>
+                <div className="divide-y divide-[var(--border)] max-h-72 overflow-y-auto">
+                  {notifications.length === 0 ? (
+                    <div className="px-4 py-4 text-xs text-[var(--mid)] text-center">
+                      No notifications yet.
                     </div>
-                    <p className="text-[var(--dark3)] leading-relaxed">{n.body}</p>
-                  </div>
-                ))}
+                  ) : (
+                    notifications.map((n) => (
+                      <div
+                        key={n.id}
+                        className={`px-4 py-3 text-xs ${
+                          n.is_read ? "bg-[var(--white)]" : "bg-[var(--brand-pale)]"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-0.5">
+                          <span className="font-semibold text-[var(--dark)]">
+                            {n.title}
+                          </span>
+                          <span className="text-[10px] text-[var(--mid)]">
+                            {n.created_at}
+                          </span>
+                        </div>
+                        <p className="text-[var(--dark3)] leading-relaxed">{n.body}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
               </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
 
-        {/* Avatar */}
-        <div
-          className="w-8 h-8 rounded-full text-white text-xs font-bold flex items-center justify-center shrink-0"
-          style={{ backgroundColor: meta.color }}
-          title={meta.userName}
-        >
-          {meta.initials}
-        </div>
+        {/* Avatar (shown only when signed in or in preview mode) */}
+        {(showRoleSwitcher || role !== "PUBLIC") && (
+          <div
+            className="w-8 h-8 rounded-full text-white text-xs font-bold flex items-center justify-center shrink-0"
+            style={{ backgroundColor: meta.color }}
+            title={meta.userName}
+          >
+            {meta.initials}
+          </div>
+        )}
       </header>
 
       {/* Mobile Overlay */}
@@ -411,7 +421,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="font-semibold text-[var(--dark)]">
             Independent Platform
           </div>
-          <div>Next.js · MySQL (Hostinger)</div>
+          <div>Maharashtra, India</div>
           <div>No tracking or ad cookies</div>
         </div>
       </aside>

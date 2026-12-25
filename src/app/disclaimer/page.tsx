@@ -1,8 +1,14 @@
 import React from "react";
 
 export const metadata = {
-  title: "Disclaimer — GuruKhojo",
+  title: "Disclaimer",
   description: "Service limitations, verification scope, and preview data disclaimer for GuruKhojo.",
+  alternates: { canonical: "/disclaimer" },
+  openGraph: {
+    url: "/disclaimer",
+    title: "Disclaimer | GuruKhojo",
+    description: "Service limitations, verification scope, and preview data disclaimer for GuruKhojo.",
+  },
 };
 
 export default function DisclaimerPage() {
