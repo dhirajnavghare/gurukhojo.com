@@ -13,9 +13,14 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ cities: [], caps: [], agencies: [] });
   }
 
-  const [cities] = await pool.query<RowDataPacket[]>("SELECT id, name, state, is_active FROM cities ORDER BY name");
+  const [cities] = await pool.query<RowDataPacket[]>(
+    `SELECT c.id, c.name, c.state, c.is_active,
+            (SELECT COUNT(*) FROM areas a WHERE a.city_id = c.id AND a.is_active = 1) AS area_count,
+            (SELECT COUNT(*) FROM tutor_profiles tp JOIN users u ON u.id = tp.user_id WHERE tp.city_id = c.id AND tp.deleted_at IS NULL AND u.account_status = 'ACTIVE' AND tp.is_verified = 1) AS active_tutors
+     FROM cities c ORDER BY c.name`
+  );
   const [caps] = await pool.query<RowDataPacket[]>(
-    `SELECT dc.id, s.name AS subject_name, l.name AS level_name, dc.pincode, dc.max_tutors
+    `SELECT dc.id, dc.subject_id, dc.level_id, s.name AS subject_name, l.name AS level_name, dc.pincode, dc.max_tutors
      FROM tutor_density_caps dc
      JOIN subjects s ON s.id = dc.subject_id
      JOIN levels l ON l.id = dc.level_id

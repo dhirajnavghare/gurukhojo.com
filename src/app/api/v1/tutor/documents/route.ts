@@ -163,5 +163,5 @@ export async function POST(req: NextRequest) {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
     [docId, tutorId, docType, s3Key, originalName.slice(0, 255), fileSizeBytes ?? null, mimeType ?? null, 1, initialStatus]
   );
-  return NextResponse.json({ document_id: docId, status: initialStatus, scan }, { status: 201 });
+  return NextResponse.json({ document_id: docId, s3_key: s3Key, status: initialStatus, scan }, { status: 201 });
 }

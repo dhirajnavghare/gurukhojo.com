@@ -13,13 +13,16 @@ export async function GET(req: NextRequest) {
   }
 
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT l.id, l.status, l.agency_routed_at, s.name AS subject_name, lv.name AS level_name, a.name AS area_name
+    `SELECT l.id, l.status, l.agency_routed_at, s.name AS subject_name, lv.name AS level_name, a.name AS area_name,
+            tu.full_name AS assigned_tutor_name
      FROM leads l
      JOIN agency_profiles ap ON ap.id = l.assigned_to_agency_id
      JOIN student_requirements sr ON sr.id = l.requirement_id
      JOIN subjects s ON s.id = sr.subject_id
      JOIN levels lv ON lv.id = sr.level_id
      JOIN areas a ON a.id = sr.area_id
+     LEFT JOIN tutor_profiles tp ON tp.id = l.accepted_by_tutor_id
+     LEFT JOIN users tu ON tu.id = tp.user_id
      WHERE ap.user_id = ? ORDER BY l.created_at DESC`,
     [auth.user.sub]
   );

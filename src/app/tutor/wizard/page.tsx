@@ -1,11 +1,29 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, FileUp, ShieldCheck } from "lucide-react";
-import { MOCK_AREAS } from "@/lib/mock-data";
+import { fetchSearchData } from "@/lib/api";
 import { useRole } from "@/lib/role-context";
 import { StatusBadge } from "@/components/StatusBadge";
-import type { ClassType, TeachingMode } from "@/lib/types";
+import type {
+  AreaPublic,
+  ClassType,
+  SubjectHierarchyFull,
+  TeachingMode,
+} from "@/lib/types";
+
+interface SubjectOption {
+  subject_id: string;
+  level_id: string;
+  label: string;
+}
+
+interface TutorDocRow {
+  id: string;
+  doc_type: string;
+  original_name: string;
+  status: string;
+}
 
 const STEP_META = [
   { step: 1, title: "Personal", weight: 25 },
@@ -14,46 +32,137 @@ const STEP_META = [
   { step: 4, title: "Documents", weight: 25 },
 ];
 
+function flattenSubjects(categories: SubjectHierarchyFull[]): SubjectOption[] {
+  const out: SubjectOption[] = [];
+  for (const cat of categories) {
+    for (const board of cat.boards) {
+      for (const lvl of board.levels) {
+        for (const s of lvl.subjects) {
+          out.push({
+            subject_id: s.id,
+            level_id: lvl.id,
+            label: `${s.name} · ${lvl.name}`,
+          });
+        }
+      }
+    }
+  }
+  return out;
+}
+
 export default function TutorWizardPage() {
   const { showToast } = useRole();
   const [step, setStep] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // Reference metadata from live API
+  const [areas, setAreas] = useState<AreaPublic[]>([]);
+  const [subjectOptions, setSubjectOptions] = useState<SubjectOption[]>([]);
 
   // Step 1
-  const [bio, setBio] = useState("M.Sc. Physics tutor specializing in CBSE Class 11–12 & JEE.");
-  const [yearsExp, setYearsExp] = useState("6");
-  const [hasPhoto, setHasPhoto] = useState(true);
+  const [bio, setBio] = useState("");
+  const [yearsExp, setYearsExp] = useState("0");
+  const [photoKey, setPhotoKey] = useState("");
+  const [isVerified, setIsVerified] = useState(false);
 
   // Step 2 (max 20 subjects)
   const [stream, setStream] = useState("Science");
-  const [selectedSubjects, setSelectedSubjects] = useState<string[]>([
-    "Physics (Class 11–12)",
-    "Mathematics (Class 9–10)",
-  ]);
+  const [selectedSubjectKeys, setSelectedSubjectKeys] = useState<string[]>([]);
 
   // Step 3 (max 5 single-city service areas)
   const [teachingMode, setTeachingMode] = useState<TeachingMode>("BOTH");
   const [classType, setClassType] = useState<ClassType>("SINGLE");
-  const [selectedAreas, setSelectedAreas] = useState<string[]>(["area-dharampeth", "area-ramdaspeth"]);
+  const [selectedAreas, setSelectedAreas] = useState<string[]>([]);
 
   // Step 4
-  const [govIdUploaded, setGovIdUploaded] = useState(false);
-  const [eduUploaded, setEduUploaded] = useState(false);
-  const [subjDocUploaded, setSubjDocUploaded] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
+  const [docs, setDocs] = useState<TutorDocRow[]>([]);
+  const [serverCompleteness, setServerCompleteness] = useState<number | null>(null);
+  const [submittedStatus, setSubmittedStatus] = useState<string | null>(null);
 
-  const step1Complete = Boolean(bio.trim() && yearsExp && hasPhoto);
-  const step2Complete = Boolean(stream && selectedSubjects.length > 0);
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [{ data }, profileRes, docsRes] = await Promise.all([
+        fetchSearchData(),
+        fetch("/api/v1/tutor/profile", { credentials: "same-origin" }),
+        fetch("/api/v1/tutor/documents", { credentials: "same-origin" }),
+      ]);
+      setAreas(data.areas);
+      setSubjectOptions(flattenSubjects(data.categories));
+
+      if (profileRes.ok) {
+        const p = await profileRes.json();
+        if (typeof p.bio === "string") setBio(p.bio);
+        if (p.years_experience !== null && p.years_experience !== undefined) {
+          setYearsExp(String(p.years_experience));
+        }
+        if (typeof p.photo_s3_key === "string") setPhotoKey(p.photo_s3_key);
+        if (typeof p.stream === "string" && p.stream) setStream(p.stream);
+        if (p.teaching_mode) setTeachingMode(p.teaching_mode as TeachingMode);
+        if (p.class_type) setClassType(p.class_type as ClassType);
+        if (p.is_verified) setIsVerified(true);
+        if (typeof p.profile_completeness === "number") {
+          setServerCompleteness(p.profile_completeness);
+        }
+        if (Array.isArray(p.subject_pairs)) {
+          setSelectedSubjectKeys(
+            p.subject_pairs.map((pair: { subject_id: string; level_id: string }) => `${pair.subject_id}|${pair.level_id}`)
+          );
+        }
+        if (Array.isArray(p.service_area_ids)) {
+          setSelectedAreas(p.service_area_ids.map(String));
+        }
+      } else {
+        const body = await profileRes.json().catch(() => null);
+        setError(body?.message || "Unable to load tutor profile.");
+      }
+
+      if (docsRes.ok) {
+        const d = await docsRes.json();
+        setDocs(Array.isArray(d.documents) ? d.documents : []);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load onboarding data.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  const docCounts = useMemo(() => {
+    const valid = docs.filter((d) =>
+      ["APPROVED", "VIRUS_SCAN_OK", "PENDING", "MANUAL_REDACTION_REQUIRED"].includes(d.status)
+    );
+    const govId = valid.filter((d) => ["AADHAAR", "PASSPORT", "VOTER_ID"].includes(d.doc_type)).length;
+    const edu = valid.filter((d) => ["DEGREE_CERTIFICATE", "MARKSHEET"].includes(d.doc_type)).length;
+    const subj = valid.filter((d) => d.doc_type === "SUBJECT_QUALIFICATION").length;
+    return { govId, edu, subj };
+  }, [docs]);
+
+  const step1Complete = Boolean(bio.trim() && yearsExp !== "" && photoKey);
+  const step2Complete = Boolean(stream && selectedSubjectKeys.length > 0);
   const step3Complete = Boolean(teachingMode && classType && selectedAreas.length > 0);
-  const step4Complete = govIdUploaded && eduUploaded && subjDocUploaded;
+  const step4Complete =
+    docCounts.govId >= 1 &&
+    docCounts.edu >= 1 &&
+    selectedSubjectKeys.length > 0 &&
+    docCounts.subj >= selectedSubjectKeys.length;
 
-  const completeness =
+  const computedCompleteness =
     (step1Complete ? 25 : 0) +
     (step2Complete ? 30 : 0) +
     (step3Complete ? 20 : 0) +
     (step4Complete ? 25 : 0);
 
   const toggleArea = (id: string) => {
-    const area = MOCK_AREAS.find((a) => a.id === id);
+    const area = areas.find((a) => a.id === id);
     if (!area) return;
     if (selectedAreas.includes(id)) {
       setSelectedAreas((prev) => prev.filter((x) => x !== id));
@@ -63,7 +172,7 @@ export default function TutorWizardPage() {
       showToast("SERVICE_AREA_LIMIT_REACHED: Max 5 service areas allowed.");
       return;
     }
-    const existingCity = MOCK_AREAS.find((a) => a.id === selectedAreas[0])?.city_id;
+    const existingCity = areas.find((a) => a.id === selectedAreas[0])?.city_id;
     if (existingCity && existingCity !== area.city_id) {
       showToast("Single-city constraint: all service areas must be within the same city.");
       return;
@@ -71,11 +180,141 @@ export default function TutorWizardPage() {
     setSelectedAreas((prev) => [...prev, id]);
   };
 
-  const toggleSubject = (label: string) => {
-    if (selectedSubjects.includes(label)) {
-      setSelectedSubjects((prev) => prev.filter((x) => x !== label));
-    } else if (selectedSubjects.length < 20) {
-      setSelectedSubjects((prev) => [...prev, label]);
+  const toggleSubject = (key: string) => {
+    if (isVerified) {
+      showToast("Subjects are locked post-approval. Submit an Update Request from /tutor/profile.");
+      return;
+    }
+    if (selectedSubjectKeys.includes(key)) {
+      setSelectedSubjectKeys((prev) => prev.filter((x) => x !== key));
+    } else if (selectedSubjectKeys.length < 20) {
+      setSelectedSubjectKeys((prev) => [...prev, key]);
+    } else {
+      showToast("SUBJECT_LIMIT_REACHED: Max 20 subjects allowed.");
+    }
+  };
+
+  const uploadDocument = async (
+    file: File,
+    docType: "AADHAAR" | "DEGREE_CERTIFICATE" | "SUBJECT_QUALIFICATION" | "OTHER"
+  ) => {
+    setError(null);
+    setUploading(docType);
+    try {
+      const form = new FormData();
+      form.append("doc_type", docType);
+      form.append("file", file);
+      const res = await fetch("/api/v1/tutor/documents", {
+        method: "POST",
+        credentials: "same-origin",
+        body: form,
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(body?.message || "Document upload failed.");
+        return;
+      }
+      if (docType === "OTHER" && body?.s3_key) {
+        setPhotoKey(body.s3_key);
+        const saveRes = await fetch("/api/v1/tutor/profile", {
+          method: "PUT",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            bio: bio.trim() || undefined,
+            years_experience: Number(yearsExp),
+            photo_s3_key: body.s3_key,
+          }),
+        });
+        const saveBody = await saveRes.json().catch(() => null);
+        if (saveRes.ok && typeof saveBody?.profile_completeness === "number") {
+          setServerCompleteness(saveBody.profile_completeness);
+        }
+        showToast("Profile photo uploaded and saved.");
+      } else {
+        setDocs((prev) => [
+          {
+            id: String(body?.document_id || Date.now()),
+            doc_type: docType,
+            original_name: file.name,
+            status: String(body?.status || "VIRUS_SCAN_OK"),
+          },
+          ...prev,
+        ]);
+        showToast(`Uploaded ${file.name} (${body?.status || "staged"}).`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Upload request failed.");
+    } finally {
+      setUploading(null);
+    }
+  };
+
+  const saveStep = async (targetStep: number) => {
+    setError(null);
+    setSaving(true);
+    try {
+      const payload: Record<string, unknown> = {};
+      if (step === 1) {
+        payload.bio = bio.trim();
+        payload.years_experience = Math.max(0, Number(yearsExp) || 0);
+        if (photoKey) payload.photo_s3_key = photoKey;
+      } else if (step === 2 && !isVerified) {
+        payload.stream = stream;
+        payload.subjects = selectedSubjectKeys.map((k) => {
+          const [subject_id, level_id] = k.split("|");
+          return { subject_id, level_id };
+        });
+      } else if (step === 3) {
+        payload.teaching_mode = teachingMode;
+        payload.class_type = classType;
+        payload.service_area_ids = selectedAreas;
+      }
+
+      if (Object.keys(payload).length > 0) {
+        const res = await fetch("/api/v1/tutor/profile", {
+          method: "PUT",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const body = await res.json().catch(() => null);
+        if (!res.ok) {
+          setError(body?.message || "Failed to save step.");
+          return;
+        }
+        if (typeof body?.profile_completeness === "number") {
+          setServerCompleteness(body.profile_completeness);
+        }
+        showToast(`Step ${step} saved.`);
+      }
+      setStep(targetStep);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to save changes.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSubmitForVerification = async () => {
+    setError(null);
+    setSaving(true);
+    try {
+      const res = await fetch("/api/v1/tutor/submit-for-verification", {
+        method: "POST",
+        credentials: "same-origin",
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(body?.message || "Could not submit profile for verification.");
+        return;
+      }
+      setSubmittedStatus(body?.account_status || "UNDER_REVIEW");
+      showToast(body?.message || "Profile submitted for Admin verification.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Submission failed.");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -87,18 +326,24 @@ export default function TutorWizardPage() {
             4-Step Tutor Profile Wizard
           </h1>
           <p className="text-sm text-[var(--mid)]">
-            Exact Blueprint §2.3 completeness weights: Personal (25%) · Academic (30%) · Logistics (20%) · Documents (25%).
+            Completeness weights: Personal (25%) · Academic (30%) · Logistics (20%) · Documents (25%).
           </p>
         </div>
         <div className="gk-card px-4 py-2 text-center">
           <div className="text-xl font-extrabold text-[var(--brand)]">
-            {completeness}%
+            {serverCompleteness ?? computedCompleteness}%
           </div>
           <div className="text-[10px] font-semibold uppercase text-[var(--mid)]">
             Completeness
           </div>
         </div>
       </div>
+
+      {error && (
+        <div className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
+          {error}
+        </div>
+      )}
 
       {/* Stepper */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -131,14 +376,20 @@ export default function TutorWizardPage() {
         })}
       </div>
 
-      {submitted ? (
+      {loading ? (
+        <div className="gk-card p-8 text-center text-xs text-[var(--mid)]">
+          Loading onboarding profile…
+        </div>
+      ) : submittedStatus ? (
         <div className="gk-card p-8 text-center space-y-3">
           <CheckCircle2 className="w-10 h-10 mx-auto text-[var(--green)]" />
           <h2 className="text-lg font-bold text-[var(--dark)]">
-            Submitted for Main Admin Verification!
+            {submittedStatus === "WAITLIST"
+              ? "Placed on Local Waitlist"
+              : "Submitted for Main Admin Verification!"}
           </h2>
           <p className="text-xs text-[var(--mid)] max-w-md mx-auto">
-            Account status transitioned from <strong>PENDING → UNDER_REVIEW</strong>. Documents are staged for admin review (with ClamAV/OCR masking when configured).
+            Account status updated to <strong>{submittedStatus}</strong>. Uploaded documents are stored privately outside the public web root for review.
           </p>
         </div>
       ) : (
@@ -156,6 +407,7 @@ export default function TutorWizardPage() {
                   className="gk-input min-h-[100px]"
                   value={bio}
                   onChange={(e) => setBio(e.target.value)}
+                  placeholder="Describe your qualifications, teaching style, and boards covered."
                 />
               </div>
               <div className="grid sm:grid-cols-2 gap-4">
@@ -167,25 +419,33 @@ export default function TutorWizardPage() {
                     className="gk-input"
                     type="number"
                     min={0}
+                    max={60}
                     value={yearsExp}
                     onChange={(e) => setYearsExp(e.target.value)}
                   />
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
-                    Profile Photo
+                    Profile Photo (JPEG / PNG)
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHasPhoto(true);
-                      showToast("Photo uploaded to private S3 key.");
-                    }}
-                    className="gk-btn-outline w-full text-xs"
-                  >
+                  <label className="gk-btn-outline w-full text-xs flex items-center justify-center gap-2 cursor-pointer">
                     <FileUp className="w-3.5 h-3.5" />
-                    {hasPhoto ? "Photo Uploaded (Click to Replace)" : "Upload Photo"}
-                  </button>
+                    {uploading === "OTHER"
+                      ? "Uploading…"
+                      : photoKey
+                      ? "Photo Uploaded (Replace)"
+                      : "Upload Photo"}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) uploadDocument(file, "OTHER");
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
                 </div>
               </div>
             </div>
@@ -197,7 +457,9 @@ export default function TutorWizardPage() {
                 <h2 className="text-base font-bold text-[var(--dark)]">
                   Step 2 — Academic Profile (30%)
                 </h2>
-                <StatusBadge variant="amber">Locked Post-Approval</StatusBadge>
+                <StatusBadge variant="amber">
+                  {isVerified ? "Locked Post-Approval" : "Locks After Approval"}
+                </StatusBadge>
               </div>
               <div>
                 <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
@@ -206,6 +468,7 @@ export default function TutorWizardPage() {
                 <select
                   className="gk-input"
                   value={stream}
+                  disabled={isVerified}
                   onChange={(e) => setStream(e.target.value)}
                 >
                   <option>Science</option>
@@ -216,34 +479,34 @@ export default function TutorWizardPage() {
               </div>
               <div>
                 <label className="text-xs font-semibold text-[var(--dark3)] block mb-2">
-                  Select Subjects (Max 20 · {selectedSubjects.length} selected)
+                  Select Subjects (Max 20 · {selectedSubjectKeys.length} selected)
                 </label>
-                <div className="flex flex-wrap gap-2">
-                  {[
-                    "Physics (Class 11–12)",
-                    "Mathematics (Class 9–10)",
-                    "Chemistry (Class 11–12)",
-                    "Biology (NEET UG)",
-                    "Accountancy (Class 11–12)",
-                    "Python (Beginner)",
-                  ].map((label) => {
-                    const active = selectedSubjects.includes(label);
-                    return (
-                      <button
-                        key={label}
-                        type="button"
-                        onClick={() => toggleSubject(label)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
-                          active
-                            ? "bg-[var(--brand)] text-white border-[var(--brand)]"
-                            : "bg-white text-[var(--dark3)] border-[var(--border)]"
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
+                {subjectOptions.length === 0 ? (
+                  <div className="text-xs text-[var(--mid)]">
+                    No active subjects available in database yet.
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {subjectOptions.map((opt) => {
+                      const key = `${opt.subject_id}|${opt.level_id}`;
+                      const active = selectedSubjectKeys.includes(key);
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => toggleSubject(key)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                            active
+                              ? "bg-[var(--brand)] text-white border-[var(--brand)]"
+                              : "bg-white text-[var(--dark3)] border-[var(--border)]"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -286,25 +549,31 @@ export default function TutorWizardPage() {
                 <label className="text-xs font-semibold text-[var(--dark3)] block mb-2">
                   Service Areas (Max 5 · Single-city constraint · {selectedAreas.length}/5)
                 </label>
-                <div className="flex flex-wrap gap-2">
-                  {MOCK_AREAS.map((area) => {
-                    const active = selectedAreas.includes(area.id);
-                    return (
-                      <button
-                        key={area.id}
-                        type="button"
-                        onClick={() => toggleArea(area.id)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
-                          active
-                            ? "bg-[var(--brand-light)] text-[var(--brand)] border-[var(--brand)]"
-                            : "bg-white text-[var(--dark3)] border-[var(--border)]"
-                        }`}
-                      >
-                        {area.name} ({area.city_name})
-                      </button>
-                    );
-                  })}
-                </div>
+                {areas.length === 0 ? (
+                  <div className="text-xs text-[var(--mid)]">
+                    No active localities available yet.
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {areas.map((area) => {
+                      const active = selectedAreas.includes(area.id);
+                      return (
+                        <button
+                          key={area.id}
+                          type="button"
+                          onClick={() => toggleArea(area.id)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                            active
+                              ? "bg-[var(--brand-light)] text-[var(--brand)] border-[var(--brand)]"
+                              : "bg-white text-[var(--dark3)] border-[var(--border)]"
+                          }`}
+                        >
+                          {area.name} ({area.city_name})
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -317,18 +586,13 @@ export default function TutorWizardPage() {
               <div className="rounded-lg bg-[var(--blue-light)]/70 p-3 text-xs text-[var(--blue)] flex items-start gap-2">
                 <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
                 <div>
-                  Private staging upload (S3 optional) → <strong>Optional ClamAV virus scan</strong> (when configured) → <strong>ID redaction review</strong> (low-confidence docs route to Staff Manual Redaction Queue).
+                  Real JPEG, PNG, or PDF files are magic-byte verified and stored privately outside the public directory. Government ID documents route to the Staff Manual Redaction Queue before approval.
                 </div>
               </div>
               <div className="grid sm:grid-cols-3 gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setGovIdUploaded(true);
-                    showToast("Government ID staged for review");
-                  }}
-                  className={`p-4 rounded-xl border text-left space-y-1 cursor-pointer ${
-                    govIdUploaded
+                <label
+                  className={`p-4 rounded-xl border text-left space-y-1 cursor-pointer block ${
+                    docCounts.govId >= 1
                       ? "bg-[var(--green-light)]/60 border-[var(--green)]/30"
                       : "bg-[var(--surface)] border-[var(--border)]"
                   }`}
@@ -337,17 +601,26 @@ export default function TutorWizardPage() {
                     Government ID (5MB max)
                   </div>
                   <div className="text-[11px] text-[var(--mid)]">
-                    {govIdUploaded ? "✓ Staged (VIRUS_SCAN_OK)" : "Aadhaar / Passport / Voter ID"}
+                    {uploading === "AADHAAR"
+                      ? "Uploading…"
+                      : docCounts.govId >= 1
+                      ? `✓ ${docCounts.govId} uploaded (routed for redaction review)`
+                      : "Aadhaar / Passport / Voter ID (JPEG/PNG/PDF)"}
                   </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEduUploaded(true);
-                    showToast("Educational degree staged for review");
-                  }}
-                  className={`p-4 rounded-xl border text-left space-y-1 cursor-pointer ${
-                    eduUploaded
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,application/pdf"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) uploadDocument(f, "AADHAAR");
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+                <label
+                  className={`p-4 rounded-xl border text-left space-y-1 cursor-pointer block ${
+                    docCounts.edu >= 1
                       ? "bg-[var(--green-light)]/60 border-[var(--green)]/30"
                       : "bg-[var(--surface)] border-[var(--border)]"
                   }`}
@@ -356,17 +629,26 @@ export default function TutorWizardPage() {
                     Educational Doc (10MB max)
                   </div>
                   <div className="text-[11px] text-[var(--mid)]">
-                    {eduUploaded ? "✓ Staged (VIRUS_SCAN_OK)" : "Degree / Marksheet"}
+                    {uploading === "DEGREE_CERTIFICATE"
+                      ? "Uploading…"
+                      : docCounts.edu >= 1
+                      ? `✓ ${docCounts.edu} uploaded`
+                      : "Degree / Marksheet (JPEG/PNG/PDF)"}
                   </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSubjDocUploaded(true);
-                    showToast("Subject qualification doc staged");
-                  }}
-                  className={`p-4 rounded-xl border text-left space-y-1 cursor-pointer ${
-                    subjDocUploaded
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,application/pdf"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) uploadDocument(f, "DEGREE_CERTIFICATE");
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+                <label
+                  className={`p-4 rounded-xl border text-left space-y-1 cursor-pointer block ${
+                    selectedSubjectKeys.length > 0 && docCounts.subj >= selectedSubjectKeys.length
                       ? "bg-[var(--green-light)]/60 border-[var(--green)]/30"
                       : "bg-[var(--surface)] border-[var(--border)]"
                   }`}
@@ -375,17 +657,47 @@ export default function TutorWizardPage() {
                     Subject Qualification
                   </div>
                   <div className="text-[11px] text-[var(--mid)]">
-                    {subjDocUploaded ? "✓ Staged (VIRUS_SCAN_OK)" : "At least 1 per subject"}
+                    {uploading === "SUBJECT_QUALIFICATION"
+                      ? "Uploading…"
+                      : `${docCounts.subj} / ${selectedSubjectKeys.length || 1} uploaded (1 per selected subject)`}
                   </div>
-                </button>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,application/pdf"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) uploadDocument(f, "SUBJECT_QUALIFICATION");
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
               </div>
+              {docs.length > 0 && (
+                <div className="space-y-1.5 pt-2">
+                  <div className="text-xs font-semibold text-[var(--dark3)]">Uploaded Documents</div>
+                  {docs.map((doc) => (
+                    <div
+                      key={doc.id}
+                      className="flex items-center justify-between text-xs border border-[var(--border)] rounded-lg px-3 py-2"
+                    >
+                      <span>
+                        <strong>{doc.doc_type}</strong> · {doc.original_name}
+                      </span>
+                      <StatusBadge variant={doc.status === "MANUAL_REDACTION_REQUIRED" ? "amber" : "green"}>
+                        {doc.status}
+                      </StatusBadge>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
           <div className="flex justify-between pt-3 border-t border-[var(--border)]">
             <button
               type="button"
-              disabled={step === 1}
+              disabled={step === 1 || saving}
               onClick={() => setStep((s) => s - 1)}
               className="gk-btn-outline text-xs disabled:opacity-40"
             >
@@ -394,26 +706,22 @@ export default function TutorWizardPage() {
             {step < 4 ? (
               <button
                 type="button"
-                onClick={() => setStep((s) => s + 1)}
+                disabled={saving}
+                onClick={() => saveStep(step + 1)}
                 className="gk-btn-primary text-xs"
               >
-                Save &amp; Next Step
+                {saving ? "Saving…" : "Save & Next Step"}
               </button>
             ) : (
               <button
                 type="button"
-                disabled={completeness < 100}
-                onClick={async () => {
-                  await fetch("/api/v1/tutor/submit-for-verification", {
-                    method: "POST",
-                    credentials: "same-origin",
-                  }).catch(() => {});
-                  setSubmitted(true);
-                  showToast("Profile submitted for Main Admin verification!");
-                }}
-                className="gk-btn-primary text-xs"
+                disabled={saving || computedCompleteness < 100}
+                onClick={handleSubmitForVerification}
+                className="gk-btn-primary text-xs disabled:opacity-50"
               >
-                Submit for Verification ({completeness}%)
+                {saving
+                  ? "Submitting…"
+                  : `Submit for Verification (${computedCompleteness}%)`}
               </button>
             )}
           </div>

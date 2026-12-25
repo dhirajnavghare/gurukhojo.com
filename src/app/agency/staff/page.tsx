@@ -1,42 +1,99 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { UserPlus } from "lucide-react";
-import { MOCK_STAFF } from "@/lib/mock-data";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useRole } from "@/lib/role-context";
 
+interface AgencyStaffRow {
+  id: string;
+  full_name: string;
+  mobile: string;
+  account_status: string;
+  last_login_at: string | null;
+}
+
+const MODULE_OPTIONS = ["DOC_VERIFICATION", "TUTOR_LEADS", "COMPLAINT_MGMT"];
+
 export default function AgencyStaffPage() {
   const { showToast } = useRole();
-  const [staff, setStaff] = useState(MOCK_STAFF.filter((s) => s.scope === "AGENCY"));
+  const [staff, setStaff] = useState<AgencyStaffRow[]>([]);
+  const [staffUsed, setStaffUsed] = useState(0);
+  const [staffLimit, setStaffLimit] = useState(5);
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
-  const staffLimit = 10;
-  const currentUsed = 7 + staff.length;
+  const [modules, setModules] = useState<string[]>(["TUTOR_LEADS"]);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleAdd = (e: React.FormEvent) => {
+  const loadStaff = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/v1/agency/staff", { credentials: "same-origin" });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(body?.message || "Unable to load agency staff.");
+        return;
+      }
+      setStaff(Array.isArray(body?.staff) ? body.staff : []);
+      setStaffUsed(Number(body?.staff_used ?? 0));
+      setStaffLimit(Number(body?.staff_limit ?? 5));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load staff.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadStaff();
+  }, [loadStaff]);
+
+  const toggleModule = (mod: string) => {
+    setModules((prev) =>
+      prev.includes(mod) ? prev.filter((m) => m !== mod) : [...prev, mod]
+    );
+  };
+
+  const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (currentUsed >= staffLimit) {
-      showToast("AGENCY_STAFF_LIMIT_REACHED");
+    setError(null);
+    if (staffUsed >= staffLimit) {
+      setError("AGENCY_STAFF_LIMIT_REACHED: Maximum staff limit reached.");
       return;
     }
-    if (!name.trim() || !/^[6-9]\d{9}$/.test(mobile.trim())) return;
-    setStaff((prev) => [
-      ...prev,
-      {
-        id: `st-${Date.now()}`,
-        full_name: name.trim(),
-        mobile: `+91 ${mobile.trim()}`,
-        scope: "AGENCY",
-        agency_name: "Bright Minds Academy",
-        modules: ["Agency Lead Queue"],
-        account_status: "ACTIVE",
-        last_login_at: "Just now",
-      },
-    ]);
-    setName("");
-    setMobile("");
-    showToast("Agency staff member added");
+    if (!name.trim() || !/^[6-9]\d{9}$/.test(mobile.trim())) {
+      setError("Enter a full name and a valid 10-digit Indian mobile number.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/v1/agency/staff", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          full_name: name.trim(),
+          mobile: mobile.trim(),
+          modules,
+        }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(body?.message || "Could not add agency staff.");
+        return;
+      }
+      setName("");
+      setMobile("");
+      showToast("Agency staff member added.");
+      await loadStaff();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Network error.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -45,51 +102,98 @@ export default function AgencyStaffPage() {
         <div>
           <h1 className="text-2xl font-bold text-[var(--dark)]">Agency Staff</h1>
           <p className="text-sm text-[var(--mid)]">
-            Scoped strictly to Bright Minds Academy · Capped at limit set by Main Admin (§13.7).
+            Scoped strictly to your agency · Capped at the staff limit configured by Main Admin.
           </p>
         </div>
-        <StatusBadge variant={currentUsed >= staffLimit ? "red" : "purple"}>
-          {currentUsed} / {staffLimit} staff used
+        <StatusBadge variant={staffUsed >= staffLimit ? "red" : "purple"}>
+          {staffUsed} / {staffLimit} staff used
         </StatusBadge>
       </div>
 
-      <form onSubmit={handleAdd} className="gk-card p-5 grid sm:grid-cols-3 gap-3 items-end">
-        <div>
-          <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Full Name</label>
-          <input className="gk-input text-xs" value={name} onChange={(e) => setName(e.target.value)} placeholder="Staff name" />
+      {error && (
+        <div className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
+          {error}
         </div>
-        <div>
-          <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Mobile</label>
-          <input className="gk-input text-xs font-mono" maxLength={10} value={mobile} onChange={(e) => setMobile(e.target.value.replace(/\D/g, ""))} placeholder="9822001122" />
+      )}
+
+      <form onSubmit={handleAdd} className="gk-card p-5 space-y-3">
+        <div className="grid sm:grid-cols-3 gap-3 items-end">
+          <div>
+            <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Full Name</label>
+            <input
+              className="gk-input text-xs"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Staff name"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Mobile</label>
+            <input
+              className="gk-input text-xs font-mono"
+              maxLength={10}
+              value={mobile}
+              onChange={(e) => setMobile(e.target.value.replace(/\D/g, ""))}
+              placeholder="9XXXXXXXXX"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={submitting || staffUsed >= staffLimit}
+            className="gk-btn-primary text-xs py-2"
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            {submitting ? "Adding…" : "Add Agency Staff"}
+          </button>
         </div>
-        <button type="submit" disabled={currentUsed >= staffLimit} className="gk-btn-primary text-xs py-2">
-          <UserPlus className="w-3.5 h-3.5" /> Add Agency Staff
-        </button>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-semibold text-[var(--dark3)]">Permissions:</span>
+          {MODULE_OPTIONS.map((mod) => (
+            <label key={mod} className="inline-flex items-center gap-1.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={modules.includes(mod)}
+                onChange={() => toggleModule(mod)}
+              />
+              <span>{mod}</span>
+            </label>
+          ))}
+        </div>
       </form>
 
       <div className="gk-card overflow-x-auto">
-        <table className="w-full text-xs text-left">
-          <thead className="bg-[var(--surface)] text-[var(--mid)] border-b border-[var(--border)]">
-            <tr>
-              <th className="py-2.5 px-4">Name</th>
-              <th className="py-2.5 px-4">Mobile</th>
-              <th className="py-2.5 px-4">Modules</th>
-              <th className="py-2.5 px-4">Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[var(--border)]">
-            {staff.map((m) => (
-              <tr key={m.id}>
-                <td className="py-3 px-4 font-semibold">{m.full_name}</td>
-                <td className="py-3 px-4 font-mono">{m.mobile}</td>
-                <td className="py-3 px-4">{m.modules.join(", ")}</td>
-                <td className="py-3 px-4">
-                  <StatusBadge variant="green">{m.account_status}</StatusBadge>
-                </td>
+        {loading ? (
+          <div className="p-6 text-center text-xs text-[var(--mid)]">Loading staff…</div>
+        ) : staff.length === 0 ? (
+          <div className="p-6 text-center text-xs text-[var(--mid)]">No agency staff added yet.</div>
+        ) : (
+          <table className="w-full text-xs text-left">
+            <thead className="bg-[var(--surface)] text-[var(--mid)] border-b border-[var(--border)]">
+              <tr>
+                <th className="py-2.5 px-4">Name</th>
+                <th className="py-2.5 px-4">Mobile</th>
+                <th className="py-2.5 px-4">Last Login</th>
+                <th className="py-2.5 px-4">Status</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-[var(--border)]">
+              {staff.map((m) => (
+                <tr key={m.id}>
+                  <td className="py-3 px-4 font-semibold">{m.full_name}</td>
+                  <td className="py-3 px-4 font-mono">{m.mobile}</td>
+                  <td className="py-3 px-4 text-[var(--mid)]">
+                    {m.last_login_at ? String(m.last_login_at).slice(0, 10) : "Never"}
+                  </td>
+                  <td className="py-3 px-4">
+                    <StatusBadge variant={m.account_status === "ACTIVE" ? "green" : "amber"}>
+                      {m.account_status}
+                    </StatusBadge>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
     </div>
   );
