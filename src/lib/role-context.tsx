@@ -67,7 +67,7 @@ export const ROLE_META: Record<
 };
 
 export function RoleProvider({ children }: { children: React.ReactNode }) {
-  const [role, setRole] = useState<UserRole>("MAIN_ADMIN");
+  const [role, setRole] = useState<UserRole>("PUBLIC");
   const [studentSessionMode, setStudentSessionMode] =
     useState<StudentSessionMode>("ANONYMOUS");
   const [notifications, setNotifications] =

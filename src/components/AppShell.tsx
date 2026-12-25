@@ -159,6 +159,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const meta = ROLE_META[role];
   const navItems = ROLE_NAV[role];
 
+  const showRoleSwitcher = process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK !== "false";
+
   const handleSelectRole = (nextRole: UserRole) => {
     setRole(nextRole);
     setRoleOpen(false);
@@ -214,7 +216,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           Public Tutor Search
         </Link>
 
-        {/* Role Switcher */}
+        {/* Role Switcher (preview/dev mode only) */}
+        {showRoleSwitcher ? (
         <div className="relative">
           <button
             type="button"
@@ -263,6 +266,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           )}
         </div>
+        ) : (
+          <Link
+            href="/auth"
+            className="px-3 py-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] hover:border-[var(--brand)] text-xs font-semibold text-[var(--dark3)] transition-colors"
+          >
+            {role === "PUBLIC" ? "Sign In" : meta.label}
+          </Link>
+        )}
 
         {/* Theme Toggle */}
         <button
