@@ -26,14 +26,15 @@ export async function POST(req: NextRequest) {
 
   // Blueprint §13.8 Step 2: validate 48-hour setup link token if issued
   const [agRows] = await pool.query<RowDataPacket[]>(
-    "SELECT id, setup_token_hash, setup_expires_at FROM agency_profiles WHERE user_id = ? AND deleted_at IS NULL LIMIT 1",
+    `SELECT id, setup_token_hash, setup_expires_at,
+            IF(setup_expires_at IS NULL OR setup_expires_at <= NOW(3), 1, 0) AS is_expired
+     FROM agency_profiles
+     WHERE user_id = ? AND deleted_at IS NULL LIMIT 1`,
     [auth.user.sub]
   );
   if (agRows.length === 0) return apiError("NOT_FOUND", "Agency profile not found.", 404);
   if (agRows[0].setup_token_hash) {
-    const expired =
-      !agRows[0].setup_expires_at ||
-      new Date(agRows[0].setup_expires_at).getTime() < Date.now();
+    const expired = Number(agRows[0].is_expired) === 1;
     if (expired || !setup_token || !safeEqual(sha256Hex(setup_token), String(agRows[0].setup_token_hash))) {
       return apiError(
         "AGENCY_SETUP_LINK_EXPIRED",
