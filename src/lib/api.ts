@@ -137,9 +137,12 @@ export async function fetchTutorProfile(
   id: string
 ): Promise<{ tutor: TutorCard | null; source: "api" | "demo" }> {
   try {
-    const tutor = await apiFetch<TutorCard>(`/search/tutors/${id}`);
+    const tutor = await apiFetch<TutorCard>(`/search/tutors/${encodeURIComponent(id)}`);
     return { tutor, source: "api" };
   } catch (err) {
+    if (err instanceof ApiClientError && err.status === 404) {
+      return { tutor: null, source: "api" };
+    }
     if (!ALLOW_FALLBACK) throw err;
     return {
       tutor: MOCK_TUTORS.find((t) => t.id === id) ?? null,

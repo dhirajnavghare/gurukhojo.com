@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import type { RowDataPacket } from "mysql2/promise";
+import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
 import { apiError, isSameOriginRequest, requireAuth } from "@/lib/server/auth";
 
@@ -85,9 +85,16 @@ export async function DELETE(
     return apiError("FORBIDDEN", "You can only cancel your own lead.", 403);
   }
 
-  await pool.query(
-    "UPDATE leads SET status = 'CLOSED', close_reason = 'STUDENT_CANCELLED' WHERE id = ? AND status IN ('UNASSIGNED','ASSIGNED')",
+  const [result] = await pool.query<ResultSetHeader>(
+    "UPDATE leads SET status = 'CLOSED', close_reason = 'STUDENT_CANCELLED', closed_at = NOW(3) WHERE id = ? AND status IN ('UNASSIGNED','ASSIGNED')",
     [id]
   );
+  if (result.affectedRows === 0) {
+    return apiError(
+      "CONFLICT",
+      "Only UNASSIGNED or ASSIGNED leads can be cancelled.",
+      409
+    );
+  }
   return NextResponse.json({ id, status: "CLOSED" });
 }

@@ -2,9 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, qa]
   push:
-    branches: [main]
+    branches: [main, qa]
 
 jobs:
   verify:
@@ -28,8 +28,11 @@ jobs:
       - name: Typecheck & lint
         run: npm run typecheck && npm run lint
 
-      - name: Unit tests
-        run: npm run test:unit
+      - name: Unit tests & coverage
+        run: npm run test:coverage
+
+      - name: Check Playwright route coverage gaps
+        run: npm run test:e2e:coverage
 
       - name: Validate SQL migrations (dry run)
         run: npm run db:migrate:dry

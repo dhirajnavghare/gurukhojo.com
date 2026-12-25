@@ -313,7 +313,7 @@ export default function TutorDashboardPage() {
                           : "—"}
                       </td>
                       <td className="py-2.5 px-3">
-                        <StatusBadge variant={leadStatusVariant(item.status as never)}>
+                        <StatusBadge variant={leadStatusVariant(item.status)}>
                           {item.status}
                         </StatusBadge>
                       </td>

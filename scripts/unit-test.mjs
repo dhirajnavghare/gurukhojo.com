@@ -334,3 +334,48 @@ test("Functional audit regression: zero MOCK_* imports and real API wiring acros
   assert.match(adminTs, /\/api\/v1\/admin\/complaints/);
   assert.match(adminTs, /\/resolve/);
 });
+
+test("Production readiness regression: no as-never casts, no hardcoded search IDs, safe 404/DELETE/env wiring", () => {
+  const root = process.cwd();
+  const walk = (dir) =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name);
+      return entry.isDirectory() ? walk(full) : full;
+    });
+  for (const file of walk(path.join(root, "src"))) {
+    if (!/\.(ts|tsx)$/.test(file)) continue;
+    const src = fs.readFileSync(file, "utf8");
+    assert.equal(/\bas never\b|\bas any\b/.test(src), false, `Unsafe cast found in ${file}`);
+  }
+
+  const searchPage = fs.readFileSync(path.join(root, "src/app/search/page.tsx"), "utf8");
+  assert.equal(searchPage.includes('"sub-phy"'), false);
+  assert.equal(searchPage.includes('"lvl-cbse-11-12"'), false);
+
+  const tutorProfile = fs.readFileSync(path.join(root, "src/app/tutors/[id]/page.tsx"), "utf8");
+  assert.match(tutorProfile, /\.catch\(/);
+
+  const apiClient = fs.readFileSync(path.join(root, "src/lib/api.ts"), "utf8");
+  assert.match(apiClient, /encodeURIComponent\(id\)/);
+  assert.match(apiClient, /err\.status === 404/);
+
+  const leadDelete = fs.readFileSync(path.join(root, "src/app/api/v1/leads/[id]/route.ts"), "utf8");
+  assert.match(leadDelete, /closed_at = NOW\(3\)/);
+  assert.match(leadDelete, /affectedRows === 0/);
+
+  const leadStatus = fs.readFileSync(path.join(root, "src/app/api/v1/leads/[id]/status/route.ts"), "utf8");
+  assert.match(leadStatus, /close_reason\.length > 500/);
+
+  const appShell = fs.readFileSync(path.join(root, "src/components/AppShell.tsx"), "utf8");
+  assert.match(appShell, /showRoleSwitcher \? meta\.userName : meta\.label/);
+
+  assert.equal(fs.existsSync(path.join(root, "src/app/loading.tsx")), true);
+
+  for (const f of ["src/app/robots.ts", "src/app/sitemap.ts", "src/app/layout.tsx", "src/app/api/v1/ready/route.ts"]) {
+    assert.match(fs.readFileSync(path.join(root, f), "utf8"), /@\/lib\/env/, `Missing env helper in ${f}`);
+  }
+
+  const ci = fs.readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
+  assert.match(ci, /branches: \[main, qa\]/);
+  assert.match(ci, /test:e2e:coverage/);
+});

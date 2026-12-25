@@ -549,9 +549,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div
             className="w-8 h-8 rounded-full text-white text-xs font-bold flex items-center justify-center shrink-0"
             style={{ backgroundColor: meta.color }}
-            title={meta.userName}
+            title={showRoleSwitcher ? meta.userName : meta.label}
           >
-            {meta.initials}
+            {showRoleSwitcher ? meta.initials : meta.label.slice(0, 1)}
           </div>
         )}
       </header>

@@ -597,8 +597,8 @@ export default function SearchPage() {
         open={reqModalOpen}
         onClose={() => setReqModalOpen(false)}
         preselectedTutorName={reqTutorName}
-        defaultSubjectId={subjectId || "sub-phy"}
-        defaultLevelId={levelId || "lvl-cbse-11-12"}
+        defaultSubjectId={subjectId}
+        defaultLevelId={levelId}
       />
     </div>
   );
