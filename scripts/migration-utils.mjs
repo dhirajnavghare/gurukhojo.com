@@ -161,6 +161,7 @@ export function parseExpectedSchema(migrations) {
   const tables = new Map(); // tableName -> { columns: Map<col, { nullable: boolean | null, def: string }>, indexes: Set<string>, fks: Set<string> }
   const views = new Set();
   const triggers = new Set();
+  const duplicateColumns = [];
 
   const ensureTable = (name) => {
     const key = name.toLowerCase();
@@ -235,11 +236,16 @@ export function parseExpectedSchema(migrations) {
       // ALTER TABLE
       const at = stmt.match(/ALTER\s+TABLE\s+`?([a-z_][a-z0-9_]*)`?\s+([\s\S]+)$/i);
       if (at) {
-        const tbl = ensureTable(at[1]);
+        const tblName = at[1].toLowerCase();
+        const tbl = ensureTable(tblName);
         for (const clause of splitTopLevelCommas(at[2])) {
           const addCol = clause.match(/^ADD\s+(?:COLUMN\s+)?`?([a-z_][a-z0-9_]*)`?\s+([\s\S]+)$/i);
           if (addCol && !/^(INDEX|KEY|UNIQUE|CONSTRAINT|FOREIGN|PRIMARY)$/i.test(addCol[1])) {
-            tbl.columns.set(addCol[1].toLowerCase(), {
+            const colName = addCol[1].toLowerCase();
+            if (tbl.columns.has(colName)) {
+              duplicateColumns.push(`${m.filename}: ${tblName}.${colName} already exists`);
+            }
+            tbl.columns.set(colName, {
               nullable: parseNullability(addCol[2]),
               def: addCol[2].replace(/\s+/g, " ").trim(),
             });
@@ -267,7 +273,7 @@ export function parseExpectedSchema(migrations) {
     }
   }
 
-  return { tables, views, triggers };
+  return { tables, views, triggers, duplicateColumns };
 }
 
 /** Find table names referenced in SQL inside `src/` that do not exist in migrations. */

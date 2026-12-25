@@ -77,7 +77,8 @@ test("Schema manifest captures all tables, altered columns, nullability, views, 
   assert.equal(schema.tables.get("student_requirements").columns.get("contact_mobile").nullable, true);
   assert.equal(schema.tables.get("student_requirements").columns.get("contact_email").nullable, true);
 
-  // Migration 007 added optional password_hash
+  // Migration 007 reuses users.password_hash (from 001) and adds password_updated_at
+  assert.deepEqual(schema.duplicateColumns, []);
   assert.equal(schema.tables.get("users").columns.get("password_hash").nullable, true);
   assert.equal(schema.tables.get("users").columns.get("password_updated_at").nullable, true);
 

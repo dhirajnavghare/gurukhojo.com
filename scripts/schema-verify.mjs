@@ -73,6 +73,7 @@ async function main() {
 
   const staticErrors = [
     ...seqErrors,
+    ...schema.duplicateColumns.map((d) => `Duplicate ADD COLUMN detected: ${d}.`),
     ...(destructiveHits.length > 0 && process.env.ALLOW_DESTRUCTIVE_MIGRATION !== "true"
       ? [`Destructive SQL detected: ${destructiveHits.join(", ")}`]
       : []),

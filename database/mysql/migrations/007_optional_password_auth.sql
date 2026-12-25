@@ -5,8 +5,9 @@
 -- Preserves passwordless OTP auth as the default (auth_password_enabled=false).
 -- ============================================================================
 
+-- `users.password_hash` (TEXT NULL) already exists from Migration 001.
+-- Add only `password_updated_at` alongside the recovery token table.
 ALTER TABLE users
-  ADD COLUMN password_hash VARCHAR(255) NULL AFTER email_verified,
   ADD COLUMN password_updated_at DATETIME(3) NULL AFTER password_hash;
 
 CREATE TABLE IF NOT EXISTS password_reset_tokens (
