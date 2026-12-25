@@ -270,6 +270,53 @@ export async function requireStaffPermission(
   return auth;
 }
 
+/**
+ * Resolve strictly scoped agency ID for AGENCY_ADMIN or agency-affiliated STAFF.
+ * Platform-only STAFF (no `AGENCY:<id>` permission) and other roles receive 403.
+ */
+export async function resolveAgencyScope(
+  req: NextRequest
+): Promise<
+  | { user: JwtClaims; agencyId: string; isAgencyAdmin: boolean }
+  | { error: NextResponse }
+> {
+  const auth = await requireAuth(req, ["AGENCY_ADMIN", "STAFF"]);
+  if ("error" in auth) return auth;
+
+  const pool = getMysqlPool();
+  if (!pool) {
+    return isDemoModeAllowed()
+      ? { user: auth.user, agencyId: "demo-agency", isAgencyAdmin: auth.user.role === "AGENCY_ADMIN" }
+      : { error: apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503) };
+  }
+
+  if (auth.user.role === "AGENCY_ADMIN") {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      "SELECT id FROM agency_profiles WHERE user_id = ? AND deleted_at IS NULL LIMIT 1",
+      [auth.user.sub]
+    );
+    if (rows.length === 0) {
+      return { error: apiError("NOT_FOUND", "Agency profile not found.", 404) };
+    }
+    return { user: auth.user, agencyId: String(rows[0].id), isAgencyAdmin: true };
+  }
+
+  const [permRows] = await pool.query<RowDataPacket[]>(
+    "SELECT module_key FROM staff_permissions WHERE user_id = ? AND module_key LIKE 'AGENCY:%' LIMIT 1",
+    [auth.user.sub]
+  );
+  if (permRows.length === 0) {
+    return {
+      error: apiError("FORBIDDEN", "Staff account is not scoped to an agency.", 403),
+    };
+  }
+  const agencyId = String(permRows[0].module_key).slice("AGENCY:".length);
+  if (!agencyId) {
+    return { error: apiError("FORBIDDEN", "Invalid agency staff scope.", 403) };
+  }
+  return { user: auth.user, agencyId, isAgencyAdmin: false };
+}
+
 /** Never pass raw Aadhaar digits into oldValue/newValue (UIDAI §8.2 / §16.1). */
 export async function writeAuditLog(params: {
   actorId: string | null;

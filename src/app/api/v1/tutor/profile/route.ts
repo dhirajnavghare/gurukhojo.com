@@ -52,12 +52,16 @@ export async function PUT(req: NextRequest) {
   }
 
   const [tpRows] = await pool.query<RowDataPacket[]>(
-    "SELECT id, is_verified FROM tutor_profiles WHERE user_id = ? LIMIT 1",
+    `SELECT tp.id, tp.is_verified, tp.agency_id, ap.city_id AS agency_city_id
+     FROM tutor_profiles tp
+     LEFT JOIN agency_profiles ap ON ap.id = tp.agency_id
+     WHERE tp.user_id = ? LIMIT 1`,
     [auth.user.sub]
   );
   if (tpRows.length === 0) return apiError("TUTOR_NOT_FOUND", "Tutor profile not found.", 404);
   const tutorId = tpRows[0].id;
   const isVerified = Boolean(tpRows[0].is_verified);
+  const agencyCityId = tpRows[0].agency_city_id ? String(tpRows[0].agency_city_id) : null;
 
   // Enforce locked fields post-approval (§8.4)
   if (isVerified && (body.stream !== undefined || body.subjects !== undefined)) {
@@ -131,20 +135,49 @@ export async function PUT(req: NextRequest) {
           return apiError("SERVICE_AREA_CAP_REACHED", capCheck.detail || "Service area density cap reached.", 422);
         }
       }
-      await conn.query("DELETE FROM tutor_service_areas WHERE tutor_id = ?", [tutorId]);
+      const resolvedAreas: Array<{ id: string; pincode: string; cityId: string }> = [];
+      const distinctCities = new Set<string>();
       for (const areaId of body.service_area_ids) {
         const [areaRows] = await conn.query<RowDataPacket[]>(
-          "SELECT pincode FROM areas WHERE id = ? AND is_active = 1 LIMIT 1",
+          "SELECT city_id, pincode FROM areas WHERE id = ? AND is_active = 1 LIMIT 1",
           [String(areaId)]
         );
         if (areaRows.length === 0) {
           await conn.rollback();
           return apiError("VALIDATION_ERROR", `Invalid or inactive service area: ${String(areaId)}.`, 400);
         }
+        const areaCityId = String(areaRows[0].city_id);
+        distinctCities.add(areaCityId);
+        resolvedAreas.push({ id: String(areaId), pincode: String(areaRows[0].pincode), cityId: areaCityId });
+      }
+      if (distinctCities.size > 1) {
+        await conn.rollback();
+        return apiError(
+          "SINGLE_CITY_VIOLATION",
+          "All service areas must belong to the same city.",
+          422
+        );
+      }
+      if (agencyCityId && distinctCities.size === 1 && !distinctCities.has(agencyCityId)) {
+        await conn.rollback();
+        return apiError(
+          "SINGLE_CITY_VIOLATION",
+          "Affiliated tutor service areas must remain inside their agency's assigned city.",
+          422
+        );
+      }
+      await conn.query("DELETE FROM tutor_service_areas WHERE tutor_id = ?", [tutorId]);
+      for (const area of resolvedAreas) {
         await conn.query(
           "INSERT INTO tutor_service_areas (id, tutor_id, area_id, pincode) VALUES (?, ?, ?, ?)",
-          [uuidv7(), tutorId, String(areaId), String(areaRows[0].pincode)]
+          [uuidv7(), tutorId, area.id, area.pincode]
         );
+      }
+      if (resolvedAreas.length > 0) {
+        await conn.query("UPDATE tutor_profiles SET city_id = ? WHERE id = ?", [
+          resolvedAreas[0].cityId,
+          tutorId,
+        ]);
       }
       cacheInvalidatePrefix("search:tutors:");
     }
@@ -170,13 +203,22 @@ export async function PUT(req: NextRequest) {
     const [[sc]] = await conn.query<RowDataPacket[]>("SELECT COUNT(*) AS cnt FROM tutor_subjects WHERE tutor_id = ?", [tutorId]);
     const [[ac]] = await conn.query<RowDataPacket[]>("SELECT COUNT(*) AS cnt FROM tutor_service_areas WHERE tutor_id = ?", [tutorId]);
     const [docStats] = await conn.query<RowDataPacket[]>(
-      `SELECT doc_type, COUNT(*) AS cnt FROM tutor_documents
+      `SELECT doc_type, subject_id, COUNT(*) AS cnt FROM tutor_documents
        WHERE tutor_id = ? AND status IN ('APPROVED','VIRUS_SCAN_OK','PENDING')
-       GROUP BY doc_type`,
+       GROUP BY doc_type, subject_id`,
       [tutorId]
     );
     const byType = new Map<string, number>();
-    for (const d of docStats) byType.set(String(d.doc_type), Number(d.cnt));
+    const mappedSubjects = new Set<string>();
+    let hasExplicitMapping = false;
+    for (const d of docStats) {
+      const dt = String(d.doc_type);
+      byType.set(dt, (byType.get(dt) ?? 0) + Number(d.cnt));
+      if (dt === "SUBJECT_QUALIFICATION" && d.subject_id) {
+        hasExplicitMapping = true;
+        mappedSubjects.add(String(d.subject_id));
+      }
+    }
 
     const score = calculateCompletenessScore({
       bio: tp.bio,
@@ -190,6 +232,8 @@ export async function PUT(req: NextRequest) {
       govIdCount: (byType.get("AADHAAR") ?? 0) + (byType.get("PASSPORT") ?? 0) + (byType.get("VOTER_ID") ?? 0),
       eduDocCount: (byType.get("DEGREE_CERTIFICATE") ?? 0) + (byType.get("MARKSHEET") ?? 0),
       subjectQualDocCount: byType.get("SUBJECT_QUALIFICATION") ?? 0,
+      mappedSubjectQualCount: mappedSubjects.size,
+      enforcePerSubjectDocs: hasExplicitMapping,
     });
 
     await conn.query("UPDATE tutor_profiles SET profile_completeness = ? WHERE id = ?", [score, tutorId]);

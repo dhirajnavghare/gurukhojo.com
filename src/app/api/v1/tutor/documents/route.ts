@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
   }
 
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT td.id, td.doc_type, td.original_name, td.status, td.virus_scan_ok, td.ocr_confidence, td.created_at
+    `SELECT td.id, td.doc_type, td.subject_id, td.original_name, td.status, td.virus_scan_ok, td.ocr_confidence, td.created_at
      FROM tutor_documents td
      JOIN tutor_profiles tp ON tp.id = td.tutor_id
      WHERE tp.user_id = ? ORDER BY td.created_at DESC`,
@@ -64,6 +64,7 @@ export async function POST(req: NextRequest) {
 
   const contentType = req.headers.get("content-type") || "";
   let docType = "";
+  let subjectId: string | null = null;
   let originalName = "";
   let mimeType: string | undefined;
   let fileSizeBytes: number | undefined;
@@ -73,6 +74,8 @@ export async function POST(req: NextRequest) {
     const formData = await req.formData().catch(() => null);
     if (!formData) return apiError("VALIDATION_ERROR", "Invalid multipart form data.", 400);
     docType = String(formData.get("doc_type") || "");
+    const rawSubj = formData.get("subject_id");
+    subjectId = typeof rawSubj === "string" && rawSubj.trim() ? rawSubj.trim() : null;
     if (!docType || !ALLOWED_DOC_TYPES.has(docType)) {
       return apiError("VALIDATION_ERROR", "Invalid doc_type.", 400);
     }
@@ -104,11 +107,13 @@ export async function POST(req: NextRequest) {
   } else {
     const body = (await req.json().catch(() => ({}))) as {
       doc_type?: string;
+      subject_id?: string | null;
       original_name?: string;
       mime_type?: string;
       file_size_bytes?: number;
     };
     docType = body.doc_type || "";
+    subjectId = typeof body.subject_id === "string" && body.subject_id.trim() ? body.subject_id.trim() : null;
     originalName = body.original_name || "";
     mimeType = body.mime_type;
     fileSizeBytes = body.file_size_bytes;
@@ -143,11 +148,40 @@ export async function POST(req: NextRequest) {
   }
 
   const [tp] = await pool.query<RowDataPacket[]>(
-    "SELECT id FROM tutor_profiles WHERE user_id = ? LIMIT 1",
+    "SELECT id, is_verified FROM tutor_profiles WHERE user_id = ? LIMIT 1",
     [auth.user.sub]
   );
   if (tp.length === 0) return apiError("TUTOR_NOT_FOUND", "Tutor profile not found.", 404);
   const tutorId = tp[0].id;
+  // Lock Educational Documents post-approval unless Main Admin approved an Update Request within 7 days
+  if (
+    Boolean(tp[0].is_verified) &&
+    (docType === "DEGREE_CERTIFICATE" || docType === "MARKSHEET")
+  ) {
+    const [unlockRows] = await pool.query<RowDataPacket[]>(
+      `SELECT id FROM profile_change_requests
+       WHERE tutor_id = ? AND field_name = 'educational_documents'
+         AND status = 'APPROVED' AND reviewed_at >= DATE_SUB(NOW(3), INTERVAL 7 DAY)
+       LIMIT 1`,
+      [tutorId]
+    );
+    if (unlockRows.length === 0) {
+      return apiError(
+        "LOCKED_FIELD_CHANGE_REQUIRES_REQUEST",
+        "Educational documents are locked after approval. Submit an Update Request to modify them.",
+        403
+      );
+    }
+  }
+  if (subjectId) {
+    const [subjRows] = await pool.query<RowDataPacket[]>(
+      "SELECT subject_id FROM tutor_subjects WHERE tutor_id = ? AND subject_id = ? LIMIT 1",
+      [tutorId, subjectId]
+    );
+    if (subjRows.length === 0) {
+      return apiError("VALIDATION_ERROR", "Selected subject_id is not listed under your taught subjects.", 400);
+    }
+  }
 
   const [[cnt]] = await pool.query<RowDataPacket[]>(
     "SELECT COUNT(*) AS cnt FROM tutor_documents WHERE tutor_id = ?",
@@ -174,9 +208,23 @@ export async function POST(req: NextRequest) {
 
   await pool.query(
     `INSERT INTO tutor_documents
-       (id, tutor_id, doc_type, s3_key, original_name, file_size_bytes, mime_type, virus_scan_ok, ocr_confidence, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
-    [docId, tutorId, docType, s3Key, originalName.slice(0, 255), fileSizeBytes ?? null, mimeType ?? null, 1, initialStatus]
+       (id, tutor_id, doc_type, subject_id, s3_key, original_name, file_size_bytes, mime_type, virus_scan_ok, ocr_confidence, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+    [
+      docId,
+      tutorId,
+      docType,
+      docType === "SUBJECT_QUALIFICATION" ? subjectId : null,
+      s3Key,
+      originalName.slice(0, 255),
+      fileSizeBytes ?? null,
+      mimeType ?? null,
+      1,
+      initialStatus,
+    ]
   );
-  return NextResponse.json({ document_id: docId, s3_key: s3Key, status: initialStatus, scan }, { status: 201 });
+  return NextResponse.json(
+    { document_id: docId, s3_key: s3Key, subject_id: docType === "SUBJECT_QUALIFICATION" ? subjectId : null, status: initialStatus, scan },
+    { status: 201 }
+  );
 }

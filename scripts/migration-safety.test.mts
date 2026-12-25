@@ -81,6 +81,9 @@ test("Schema manifest captures all tables, altered columns, nullability, views, 
   assert.deepEqual(schema.duplicateColumns, []);
   assert.equal(schema.tables.get("users").columns.get("password_hash").nullable, true);
   assert.equal(schema.tables.get("users").columns.get("password_updated_at").nullable, true);
+  // Migration 008 adds agency tutor_limit and tutor_documents.subject_id
+  assert.equal(schema.tables.get("agency_profiles").columns.get("tutor_limit").nullable, false);
+  assert.equal(schema.tables.get("tutor_documents").columns.get("subject_id").nullable, true);
   // Generated columns with `IS NOT NULL` inside AS(...) remain nullable
   assert.equal(schema.tables.get("users").columns.get("active_mobile").nullable, true);
   assert.equal(schema.tables.get("users").columns.get("active_email").nullable, true);

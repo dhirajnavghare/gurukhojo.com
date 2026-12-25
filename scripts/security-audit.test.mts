@@ -84,7 +84,8 @@ test("Static OWASP regressions: role check, Sec-Fetch-Site CSRF, honest notifica
     "utf8"
   );
   assert.equal(tutorProfileSrc.includes("VALUES (?, ?, ?, '')"), false, "Must never insert empty pincode");
-  assert.match(tutorProfileSrc, /SELECT pincode FROM areas/);
+  assert.match(tutorProfileSrc, /SELECT city_id, pincode FROM areas/);
+  assert.match(tutorProfileSrc, /SINGLE_CITY_VIOLATION/);
 
   const tutorDocsSrc = fs.readFileSync(
     path.join(root, "src/app/api/v1/tutor/documents/route.ts"),

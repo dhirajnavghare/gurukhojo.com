@@ -1,0 +1,179 @@
+import { NextRequest, NextResponse } from "next/server";
+import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
+import { getMysqlPool } from "@/lib/db";
+import {
+  apiError,
+  getClientIp,
+  isDemoModeAllowed,
+  isSameOriginRequest,
+  requireAuth,
+  sha256Hex,
+  writeAuditLog,
+} from "@/lib/server/auth";
+import { cacheInvalidatePrefix } from "@/lib/server/cache";
+import { notifyMainAdmins } from "@/lib/server/governance";
+import { deletePrivateObject } from "@/lib/server/storage";
+
+/**
+ * DELETE /api/v1/admin/users/[id]
+ * Main Admin permanent account removal for AGENCY_ADMIN, STAFF, TUTOR, or STUDENT.
+ * Requires header `X-Confirm-Permanent-Delete: YES` to prevent accidental deletion.
+ * Performs irreversible PII erasure, removes private doc objects, revokes all sessions,
+ * reclassifies agency tutors / open leads, and preserves immutable audit_logs & consent_logs.
+ */
+export async function DELETE(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  if (!isSameOriginRequest(req)) {
+    return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
+  }
+  const auth = await requireAuth(req, ["MAIN_ADMIN"]);
+  if ("error" in auth) return auth.error;
+
+  if (req.headers.get("x-confirm-permanent-delete") !== "YES") {
+    return apiError(
+      "VALIDATION_ERROR",
+      "Missing required confirmation header: X-Confirm-Permanent-Delete: YES",
+      400
+    );
+  }
+
+  const { id: targetUserId } = await context.params;
+  if (targetUserId === auth.user.sub) {
+    return apiError("VALIDATION_ERROR", "Main Admin cannot delete their own active account.", 400);
+  }
+
+  const pool = getMysqlPool();
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ user_id: targetUserId, deleted: true, source: "demo" });
+  }
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [uRows] = await conn.query<RowDataPacket[]>(
+      "SELECT id, role, mobile, email FROM users WHERE id = ? AND deleted_at IS NULL FOR UPDATE",
+      [targetUserId]
+    );
+    if (uRows.length === 0) {
+      await conn.rollback();
+      return apiError("NOT_FOUND", "Account not found or already deleted.", 404);
+    }
+
+    const u = uRows[0];
+    if (u.role === "MAIN_ADMIN") {
+      await conn.rollback();
+      return apiError("FORBIDDEN", "Cannot delete another MAIN_ADMIN account via this endpoint.", 403);
+    }
+
+    const identifierHashPrefix = sha256Hex(String(u.mobile || u.email || u.id)).slice(0, 12);
+    let deletedDocs = 0;
+    let reclassifiedTutors = 0;
+    let escalatedLeads = 0;
+
+    await conn.query("UPDATE sessions SET revoked_at = NOW(3) WHERE user_id = ? AND revoked_at IS NULL", [u.id]);
+    await conn.query("DELETE FROM password_reset_tokens WHERE user_id = ?", [u.id]);
+
+    if (u.role === "TUTOR") {
+      const [tpRows] = await conn.query<RowDataPacket[]>(
+        "SELECT id FROM tutor_profiles WHERE user_id = ? LIMIT 1",
+        [u.id]
+      );
+      if (tpRows.length > 0) {
+        const tutorId = String(tpRows[0].id);
+        const [docs] = await conn.query<RowDataPacket[]>(
+          "SELECT s3_key FROM tutor_documents WHERE tutor_id = ?",
+          [tutorId]
+        );
+        for (const doc of docs) {
+          await deletePrivateObject(String(doc.s3_key));
+          deletedDocs += 1;
+        }
+        await conn.query(
+          `UPDATE tutor_profiles
+           SET bio = NULL, photo_s3_key = NULL, years_experience = NULL,
+               is_verified = 0, agency_id = NULL, deleted_at = NOW(3)
+           WHERE id = ?`,
+          [tutorId]
+        );
+        cacheInvalidatePrefix("search:tutors:");
+        await notifyMainAdmins(
+          pool,
+          "Tutor Account Permanently Deleted",
+          `Tutor ${tutorId} was permanently deleted by Main Admin. Check any open assigned leads.`
+        );
+      }
+    } else if (u.role === "STUDENT") {
+      await conn.query(
+        `UPDATE student_requirements
+         SET contact_name = 'REDACTED',
+             contact_mobile = IF(contact_mobile IS NULL, NULL, 'REDACTED'),
+             contact_email = IF(contact_email IS NULL, NULL, 'REDACTED')
+         WHERE user_id = ?`,
+        [u.id]
+      );
+      await conn.query("UPDATE student_profiles SET full_name = NULL, area_id = NULL WHERE user_id = ?", [u.id]);
+    } else if (u.role === "AGENCY_ADMIN") {
+      const [agRows] = await conn.query<RowDataPacket[]>(
+        "SELECT id FROM agency_profiles WHERE user_id = ? AND deleted_at IS NULL LIMIT 1",
+        [u.id]
+      );
+      if (agRows.length > 0) {
+        const agencyId = String(agRows[0].id);
+        const [tr] = await conn.query<ResultSetHeader>(
+          "UPDATE tutor_profiles SET agency_id = NULL WHERE agency_id = ?",
+          [agencyId]
+        );
+        reclassifiedTutors = tr.affectedRows;
+        const [lr] = await conn.query<ResultSetHeader>(
+          "UPDATE leads SET assigned_to_agency_id = NULL, agency_routed_at = NULL WHERE assigned_to_agency_id = ? AND status IN ('UNASSIGNED','ASSIGNED')",
+          [agencyId]
+        );
+        escalatedLeads = lr.affectedRows;
+        await conn.query("UPDATE agency_profiles SET deleted_at = NOW(3) WHERE id = ?", [agencyId]);
+      }
+    } else if (u.role === "STAFF") {
+      await conn.query("DELETE FROM staff_permissions WHERE user_id = ?", [u.id]);
+    }
+
+    await conn.query(
+      `UPDATE users
+       SET full_name = NULL, email = NULL, mobile = NULL, password_hash = NULL,
+           account_status = 'DELETED', deleted_at = NOW(3)
+       WHERE id = ?`,
+      [u.id]
+    );
+    await conn.commit();
+
+    await writeAuditLog({
+      actorId: auth.user.sub,
+      action: `ADMIN_DELETED_${String(u.role)}`,
+      entityType: "users",
+      entityId: String(u.id),
+      newValue: {
+        identifier_hash_prefix: identifierHashPrefix,
+        deleted_docs: deletedDocs,
+        reclassified_tutors: reclassifiedTutors,
+        escalated_leads: escalatedLeads,
+      },
+      ipAddress: getClientIp(req),
+    });
+
+    return NextResponse.json({
+      user_id: String(u.id),
+      role: String(u.role),
+      deleted: true,
+      deleted_docs: deletedDocs,
+      reclassified_tutors: reclassifiedTutors,
+      escalated_leads: escalatedLeads,
+    });
+  } catch (err) {
+    await conn.rollback();
+    console.error("[ADMIN:USER_DELETE_ERROR]", err instanceof Error ? err.message : err);
+    return apiError("INTERNAL_ERROR", "Unable to delete account.", 500);
+  } finally {
+    conn.release();
+  }
+}

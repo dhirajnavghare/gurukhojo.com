@@ -160,7 +160,10 @@ export async function POST(
       email: reqRow.email,
       type: "VERIFICATION",
       title: `Update Request ${nextStatus}`,
-      body: `Your request to update ${reqRow.field_name} was ${nextStatus.toLowerCase()}${review_note ? `: ${review_note}` : ""}.`,
+      body:
+        decision === "APPROVE" && reqRow.field_name === "educational_documents"
+          ? `Your educational documents update request was approved. Uploading updated documents is unlocked for 7 days.${review_note ? ` Note: ${review_note}` : ""}`
+          : `Your request to update ${reqRow.field_name} was ${nextStatus.toLowerCase()}${review_note ? `: ${review_note}` : ""}.`,
     });
 
     return NextResponse.json({ id, kind, status: nextStatus });
