@@ -2,7 +2,7 @@ name: Build & Deploy (with Deploy-Time Migrations)
 
 on:
   push:
-    branches: [main]
+    branches: [main, qa]
   workflow_dispatch:
 
 jobs:
@@ -28,7 +28,9 @@ jobs:
         run: npm run db:migrate:dry
 
       # Migrations run strictly during deployment — NEVER at app startup or request time
-      - name: Run MySQL migrations
+      # `qa` branch uses QA_MYSQL_* secrets so staging never migrates production accidentally
+      - name: Run MySQL migrations (production / main)
+        if: github.ref == 'refs/heads/main'
         env:
           MYSQL_HOST: ${{ secrets.MYSQL_HOST }}
           MYSQL_PORT: ${{ secrets.MYSQL_PORT || '3306' }}
@@ -39,6 +41,22 @@ jobs:
         run: |
           if [ -z "$MYSQL_HOST" ] || [ -z "$MYSQL_USER" ] || [ -z "$MYSQL_DATABASE" ]; then
             echo "::warning::Skipping live deploy-time migrations: MYSQL_HOST / MYSQL_USER / MYSQL_DATABASE secrets are not configured in GitHub Settings → Secrets and variables → Actions."
+            exit 0
+          fi
+          npm run db:migrate
+
+      - name: Run MySQL migrations (staging / qa)
+        if: github.ref == 'refs/heads/qa'
+        env:
+          MYSQL_HOST: ${{ secrets.QA_MYSQL_HOST }}
+          MYSQL_PORT: ${{ secrets.QA_MYSQL_PORT || '3306' }}
+          MYSQL_USER: ${{ secrets.QA_MYSQL_USER }}
+          MYSQL_PASSWORD: ${{ secrets.QA_MYSQL_PASSWORD }}
+          MYSQL_DATABASE: ${{ secrets.QA_MYSQL_DATABASE }}
+          MYSQL_SSL: ${{ secrets.QA_MYSQL_SSL || 'true' }}
+        run: |
+          if [ -z "$MYSQL_HOST" ] || [ -z "$MYSQL_USER" ] || [ -z "$MYSQL_DATABASE" ]; then
+            echo "::warning::Skipping staging deploy-time migrations: QA_MYSQL_HOST / QA_MYSQL_USER / QA_MYSQL_DATABASE secrets are not configured."
             exit 0
           fi
           npm run db:migrate

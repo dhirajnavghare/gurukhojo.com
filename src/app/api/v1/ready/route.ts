@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getMysqlPool, isMysqlConfigured } from "@/lib/db";
+import { getAppEnv } from "@/lib/env";
 import { cacheStats } from "@/lib/server/cache";
 import { isSmtpConfigured } from "@/lib/server/integrations";
 
@@ -9,10 +10,12 @@ import { isSmtpConfigured } from "@/lib/server/integrations";
  */
 export async function GET() {
   const configured = isMysqlConfigured();
+  const env = getAppEnv();
   if (!configured) {
     return NextResponse.json(
       {
         status: "degraded",
+        env,
         db: "unconfigured",
         smtp_configured: isSmtpConfigured(),
         sms_configured: Boolean(process.env.MSG91_AUTH_KEY),
@@ -27,6 +30,7 @@ export async function GET() {
     await pool.query("SELECT 1");
     return NextResponse.json({
       status: "ready",
+      env,
       db: "ok",
       smtp_configured: isSmtpConfigured(),
       sms_configured: Boolean(process.env.MSG91_AUTH_KEY),
@@ -35,6 +39,6 @@ export async function GET() {
     });
   } catch (err) {
     console.error("[READY:MYSQL_ERROR]", err instanceof Error ? err.message : err);
-    return NextResponse.json({ status: "degraded", db: "error" }, { status: 503 });
+    return NextResponse.json({ status: "degraded", env, db: "error" }, { status: 503 });
   }
 }

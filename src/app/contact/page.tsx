@@ -70,9 +70,9 @@ export default function ContactPage() {
         <div className="flex items-start gap-3">
           <Clock className="w-4 h-4 text-[var(--brand)] mt-0.5 shrink-0" />
           <div>
-            <div className="font-bold text-[var(--dark)]">Response Targets</div>
+            <div className="font-bold text-[var(--dark)]">Response Targets &amp; Grievance Escalation</div>
             <p className="mt-0.5 leading-relaxed">
-              Grievance acknowledgement target: within <strong>24 hours</strong>. Resolution target: within <strong>15 days</strong> (aligned with standard IT Rules 2021 grievance timelines where applicable). For personal data access or deletion requests, you can also use the{" "}
+              In alignment with the Information Technology (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021 (as amended): complaint acknowledgement within <strong>24 hours</strong>; general grievance resolution within <strong>7 days</strong>; complaints seeking removal of prohibited content under Rule 3(1)(b) within <strong>36 hours</strong>; sensitive impersonation/intimate-imagery complaints within <strong>2 hours</strong>; and valid court or government orders within <strong>3 hours</strong>. If you are dissatisfied with a grievance outcome under applicable IT Rules, you may appeal to the central government&apos;s Grievance Appellate Committee (GAC) within 30 days under Rule 3A. For personal data access, correction, or erasure requests, use the{" "}
               <Link href="/data-rights" className="text-[var(--brand)] underline font-semibold">
                 Data &amp; Privacy Rights page
               </Link>

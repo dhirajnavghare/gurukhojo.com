@@ -25,6 +25,9 @@ export async function PATCH(
   if (!status || !ALLOWED.has(status)) {
     return apiError("VALIDATION_ERROR", "Allowed status: DEMO_SCHEDULED, CONVERTED, CLOSED", 400);
   }
+  if (close_reason !== undefined && (typeof close_reason !== "string" || close_reason.length > 500)) {
+    return apiError("VALIDATION_ERROR", "close_reason must be a string up to 500 characters.", 400);
+  }
   const pool = getMysqlPool();
   if (!pool) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
 

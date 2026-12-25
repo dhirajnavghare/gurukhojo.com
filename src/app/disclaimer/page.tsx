@@ -30,9 +30,9 @@ export default function DisclaimerPage() {
         </section>
 
         <section className="space-y-1.5">
-          <h2 className="text-sm font-bold text-[var(--dark)]">2. Scope of &ldquo;Verified&rdquo; Profiles</h2>
+          <h2 className="text-sm font-bold text-[var(--dark)]">2. Scope of &ldquo;Verified&rdquo; Profiles &amp; Child Safeguarding</h2>
           <p>
-            A &ldquo;Verified&rdquo; label on a live listing indicates only that a platform reviewer completed the platform&apos;s onboarding review process for submitted profile fields at the time of review. It is <strong>not</strong> a government accreditation, police background check, statutory certification, or guarantee of teaching ability, safety, or conduct. Parents and students should exercise independent judgment, especially before offline/in-person meetings or engaging tutors for minors.
+            A &ldquo;Verified&rdquo; label on a live listing indicates only that a platform reviewer completed the platform&apos;s onboarding review process for submitted profile fields at the time of review. It is <strong>not</strong> a government accreditation, police background check, statutory certification, or guarantee of teaching ability, safety, or conduct. Parents and guardians should exercise independent judgment before in-person tuition — especially for students under 18, we recommend checking credentials directly, holding offline sessions in a common household area with a parent/guardian present, and immediately contacting local police or Childline (<strong>1098</strong>) in any emergency involving a minor.
           </p>
         </section>
 

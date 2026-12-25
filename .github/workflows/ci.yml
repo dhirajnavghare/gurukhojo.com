@@ -2,9 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, qa]
   push:
-    branches: [main]
+    branches: [main, qa]
 
 jobs:
   verify:
@@ -28,8 +28,11 @@ jobs:
       - name: Typecheck & lint
         run: npm run typecheck && npm run lint
 
-      - name: Unit tests
-        run: npm run test:unit
+      - name: Unit tests & coverage
+        run: npm run test:coverage
+
+      - name: Check Playwright route coverage gaps
+        run: npm run test:e2e:coverage
 
       - name: Validate SQL migrations (dry run)
         run: npm run db:migrate:dry
@@ -42,6 +45,11 @@ jobs:
           JWT_SECRET: ci-only-secret-at-least-32-characters-long
           SMOKE_JWT_SECRET: ci-only-secret-at-least-32-characters-long
           NEXT_PUBLIC_USE_MOCK_FALLBACK: "true"
+          # CI-only dummy provider env so adaptive auth validates payloads at 400 (no send ever occurs)
+          SMTP_HOST: smtp.ci.invalid
+          SMTP_USER: ci@example.invalid
+          SMTP_PASSWORD: ci-only-dummy-password
+          MSG91_AUTH_KEY: ci-only-dummy-msg91-key
         run: |
           PORT=3099 npx next start -p 3099 >/tmp/gk-ci.log 2>&1 &
           PID=$!
@@ -101,14 +109,36 @@ jobs:
       - name: Build & verify live MySQL connectivity
         run: |
           npm run build
-          PORT=3099 npx next start -p 3099 >/tmp/gk-mysql-ci.log 2>&1 &
-          PID=$!
-          trap "kill $PID 2>/dev/null || true" EXIT
+          # 1. Verify fail-closed behavior with real MySQL 8.0 and NO communication providers
+          PORT=3098 npx next start -H 127.0.0.1 -p 3098 >/tmp/gk-mysql-disabled.log 2>&1 &
+          PID_DISABLED=$!
+          trap "kill $PID_DISABLED 2>/dev/null || true; kill \${PID_ENABLED:-} 2>/dev/null || true" EXIT
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:3098/api/health >/dev/null 2>&1 && break
+            sleep 0.5
+          done
+          HEALTH=$(curl -fsS http://127.0.0.1:3098/api/health)
+          echo "$HEALTH"
+          echo "$HEALTH" | grep -q '"db":"connected"'
+          CAPS_OFF=$(curl -fsS http://127.0.0.1:3098/api/v1/capabilities)
+          echo "$CAPS_OFF"
+          echo "$CAPS_OFF" | grep -q '"auth_mode":"DISABLED"'
+          OTP_REQ_CODE=$(curl -sS -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" -H "Origin: http://127.0.0.1:3098" -d '{"mobile":"9876543210","purpose":"LEAD_SUBMIT"}' http://127.0.0.1:3098/api/v1/auth/otp/request)
+          test "$OTP_REQ_CODE" = "503"
+          LEADS_CODE=$(curl -sS -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" -H "Origin: http://127.0.0.1:3098" -d '{"consent_accepted":false}' http://127.0.0.1:3098/api/v1/leads)
+          test "$LEADS_CODE" = "503"
+          kill $PID_DISABLED 2>/dev/null || true
+          wait $PID_DISABLED 2>/dev/null || true
+
+          # 2. Run full smoke suite with CI-only provider env (payloads fail at 400 before any send)
+          SMTP_HOST=smtp.ci.invalid \
+          SMTP_USER=ci@example.invalid \
+          SMTP_PASSWORD=ci-only-dummy-password \
+          MSG91_AUTH_KEY=ci-only-dummy-msg91-key \
+          PORT=3099 npx next start -H 127.0.0.1 -p 3099 >/tmp/gk-mysql-ci.log 2>&1 &
+          PID_ENABLED=$!
           for i in $(seq 1 30); do
             curl -fsS http://127.0.0.1:3099/api/health >/dev/null 2>&1 && break
             sleep 0.5
           done
-          HEALTH=$(curl -fsS http://127.0.0.1:3099/api/health)
-          echo "$HEALTH"
-          echo "$HEALTH" | grep -q '"db":"connected"'
           BASE_URL=http://127.0.0.1:3099 npm run test:smoke

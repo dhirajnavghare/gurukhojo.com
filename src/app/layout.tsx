@@ -4,6 +4,7 @@ import "./globals.css";
 import { RoleProvider } from "@/lib/role-context";
 import { AppShell } from "@/components/AppShell";
 import { StorageNotice } from "@/components/StorageNotice";
+import { isProductionEnv } from "@/lib/env";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -11,6 +12,7 @@ const inter = Inter({
 });
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://gurukhojo.com";
+const allowIndexing = isProductionEnv();
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -29,8 +31,8 @@ export const metadata: Metadata = {
       "Browse local tutors by subject, board, class, and area. No account needed to search.",
   },
   robots: {
-    index: true,
-    follow: true,
+    index: allowIndexing,
+    follow: allowIndexing,
   },
 };
 

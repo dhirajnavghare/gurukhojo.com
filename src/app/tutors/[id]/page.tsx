@@ -23,9 +23,20 @@ export default function TutorProfilePage() {
 
   useEffect(() => {
     if (!params?.id) return;
+    let active = true;
     fetchTutorProfile(params.id)
-      .then(({ tutor: data }) => setTutor(data))
-      .finally(() => setLoading(false));
+      .then(({ tutor: data }) => {
+        if (active) setTutor(data);
+      })
+      .catch(() => {
+        if (active) setTutor(null);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [params?.id]);
 
   if (loading) {

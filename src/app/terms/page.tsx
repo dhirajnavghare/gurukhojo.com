@@ -40,9 +40,9 @@ export default function TermsPage() {
         </section>
 
         <section className="space-y-1.5">
-          <h2 className="text-sm font-bold text-[var(--dark)]">3. Eligibility &amp; Accounts</h2>
+          <h2 className="text-sm font-bold text-[var(--dark)]">3. Eligibility, Independent Tutors &amp; Accounts</h2>
           <p>
-            You must provide accurate information when registering or submitting a requirement. Users under 18 must use the platform with verifiable parent/guardian involvement and consent. Accounts may be suspended or removed for spam, abusive behavior, misrepresentation, or policy violations.
+            You must provide accurate information when registering or submitting a requirement. Users under 18 must use the platform with verifiable parent/guardian involvement and consent. Tutors and tutoring agencies listed on GuruKhojo act solely as <strong>independent service providers</strong> — never as employees, partners, or agents of GuruKhojo — and remain solely responsible for their teaching qualifications, applicable coaching-centre or local registrations (if they cross statutory student thresholds), tax/GST obligations, safe conduct around minors, and compliance with the CCPA Coaching Guidelines, 2024 on any claims they publish. Accounts may be suspended or removed for spam, abusive behavior, misrepresentation, or policy violations.
           </p>
         </section>
 

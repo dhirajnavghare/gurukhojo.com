@@ -10,13 +10,15 @@ import {
   isDemoModeAllowed,
   isSameOriginRequest,
 } from "@/lib/server/auth";
+import { getRuntimeConfig } from "@/lib/server/config-service";
 import { checkRateLimit } from "@/lib/server/rate-limit";
 import {
   checkOtpFailureStreak,
   checkTutorRegistrationIpFraud,
   isMobileAbuseBlocked,
 } from "@/lib/server/fraud";
-import { sendEmail, sendSms } from "@/lib/server/integrations";
+import { deliverOtp } from "@/lib/server/providers";
+import type { AuthChannel } from "@/lib/config-schema";
 
 const VALID_PURPOSES = new Set([
   "REGISTRATION",
@@ -24,12 +26,12 @@ const VALID_PURPOSES = new Set([
   "LEAD_SUBMIT",
   "PARENTAL_CONSENT",
 ]);
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function POST(req: NextRequest) {
   if (!isSameOriginRequest(req)) {
     return apiError("FORBIDDEN", "Cross-origin OTP request rejected.", 403);
   }
-  // Fast in-memory IP backpressure before touching MySQL
   const ip = getClientIp(req) || "unknown";
   const rl = checkRateLimit(`otp_ip:${ip}`, 20, 60 * 60 * 1000);
   if (!rl.allowed) {
@@ -40,17 +42,70 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { mobile, purpose, email } = (await req.json().catch(() => ({}))) as {
+  const body = (await req.json().catch(() => ({}))) as {
     mobile?: string;
-    purpose?: string;
     email?: string;
+    channel?: string;
+    purpose?: string;
   };
-  const cleanMobile = (mobile || "").replace(/\D/g, "");
-  if (!/^[6-9]\d{9}$/.test(cleanMobile)) {
-    return apiError("VALIDATION_ERROR", "Enter a valid 10-digit Indian mobile number.", 400);
-  }
-  if (!purpose || !VALID_PURPOSES.has(purpose)) {
+  const purpose = body.purpose || "";
+  if (!VALID_PURPOSES.has(purpose)) {
     return apiError("VALIDATION_ERROR", "Invalid OTP purpose.", 400);
+  }
+
+  const bundle = await getRuntimeConfig();
+  const caps = bundle.capabilities;
+
+  // Fail closed when no verification provider is active (never bypass auth!)
+  if (caps.effectiveAuthMode === "DISABLED" && !isDemoModeAllowed()) {
+    return apiError(
+      "AUTH_UNAVAILABLE",
+      caps.authUnavailableReason || "Verification services are temporarily unavailable.",
+      503
+    );
+  }
+  if (purpose === "REGISTRATION" && !caps.features.tutor_registration.effective && !isDemoModeAllowed()) {
+    return apiError(
+      "FEATURE_DISABLED",
+      caps.features.tutor_registration.reason || "Tutor registration is currently disabled.",
+      503
+    );
+  }
+  if (purpose === "LEAD_SUBMIT" && !caps.features.student_registration.effective && !isDemoModeAllowed()) {
+    return apiError(
+      "FEATURE_DISABLED",
+      caps.features.student_registration.reason || "Student verification is currently disabled.",
+      503
+    );
+  }
+
+  const cleanMobile = (body.mobile || "").replace(/\D/g, "");
+  const cleanEmail = (body.email || "").trim().toLowerCase();
+  const requestedChannel = (body.channel || "").toUpperCase();
+
+  let channel: AuthChannel;
+  if (requestedChannel === "EMAIL") channel = "EMAIL";
+  else if (requestedChannel === "SMS") channel = "SMS";
+  else if (caps.effectiveAuthMode === "EMAIL_ONLY") channel = "EMAIL";
+  else if (caps.effectiveAuthMode === "SMS_ONLY") channel = "SMS";
+  else if (cleanEmail && !cleanMobile) channel = "EMAIL";
+  else channel = "SMS";
+
+  if (!isDemoModeAllowed()) {
+    if (channel === "EMAIL" && !caps.emailAuthActive) {
+      return apiError("PROVIDER_UNAVAILABLE", "Email verification is not enabled on this platform.", 503);
+    }
+    if (channel === "SMS" && !caps.smsAuthActive) {
+      return apiError("PROVIDER_UNAVAILABLE", "SMS verification is not enabled on this platform.", 503);
+    }
+  }
+
+  const destination = channel === "EMAIL" ? cleanEmail : cleanMobile;
+  if (channel === "EMAIL" && !EMAIL_RE.test(destination)) {
+    return apiError("VALIDATION_ERROR", "Enter a valid email address.", 400);
+  }
+  if (channel === "SMS" && !/^[6-9]\d{9}$/.test(destination)) {
+    return apiError("VALIDATION_ERROR", "Enter a valid 10-digit Indian mobile number.", 400);
   }
 
   const pool = getMysqlPool();
@@ -59,19 +114,23 @@ export async function POST(req: NextRequest) {
       return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
     }
     return NextResponse.json({
-      message: `Demo OTP sent to +91 ${cleanMobile} (use 123456)`,
+      message: `Demo OTP sent via ${channel} (use ${"123456".slice(0, caps.otpLength)})`,
       otp_id: `demo-otp-${uuidv7()}`,
+      channel,
+      otp_length: caps.otpLength,
+      resend_cooldown_secs: caps.otpResendCooldownSecs,
       source: "demo",
     });
   }
 
-  // Fraud rules (§18.6): OTP brute-force streak & 3+ tutor registrations/IP/24h
-  if ((await isMobileAbuseBlocked(cleanMobile)) || (await checkOtpFailureStreak(cleanMobile)).blocked) {
-    return apiError(
-      "OTP_RATE_LIMIT_EXCEEDED",
-      "OTP requests temporarily blocked due to repeated failed attempts. Retry after 1 hour.",
-      429
-    );
+  if (channel === "SMS") {
+    if ((await isMobileAbuseBlocked(cleanMobile)) || (await checkOtpFailureStreak(cleanMobile)).blocked) {
+      return apiError(
+        "OTP_RATE_LIMIT_EXCEEDED",
+        "OTP requests temporarily blocked due to repeated failed attempts. Retry after 1 hour.",
+        429
+      );
+    }
   }
   if (purpose === "REGISTRATION") {
     const ipFraud = await checkTutorRegistrationIpFraud(ip);
@@ -84,48 +143,80 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Enforce 5 OTP requests / mobile / hour (Blueprint §2.4, §16.7)
-  const [rateRows] = await pool.query<RowDataPacket[]>(
-    `SELECT COUNT(*) AS cnt FROM otp_verifications
-     WHERE mobile = ? AND created_at >= DATE_SUB(NOW(3), INTERVAL 1 HOUR)`,
-    [cleanMobile]
+  // Enforce configurable resend cooldown
+  const [recentRows] = await pool.query<RowDataPacket[]>(
+    `SELECT created_at FROM otp_verifications
+     WHERE channel = ? AND COALESCE(destination, mobile) = ?
+       AND created_at >= DATE_SUB(NOW(3), INTERVAL ? SECOND)
+     ORDER BY created_at DESC LIMIT 1`,
+    [channel, destination, caps.otpResendCooldownSecs]
   );
-  if (Number(rateRows[0]?.cnt ?? 0) >= 5) {
+  if (recentRows.length > 0) {
     return apiError(
-      "OTP_RATE_LIMIT_EXCEEDED",
-      "More than 5 OTP requests from this mobile in 1 hour.",
+      "OTP_COOLDOWN_ACTIVE",
+      `Please wait ${caps.otpResendCooldownSecs} seconds before requesting another code.`,
       429
     );
   }
 
-  const otpCode = generateOtpCode();
+  // Enforce configurable hourly limit
+  const [rateRows] = await pool.query<RowDataPacket[]>(
+    `SELECT COUNT(*) AS cnt FROM otp_verifications
+     WHERE channel = ? AND COALESCE(destination, mobile) = ?
+       AND created_at >= DATE_SUB(NOW(3), INTERVAL 1 HOUR)`,
+    [channel, destination]
+  );
+  if (Number(rateRows[0]?.cnt ?? 0) >= bundle.config.business.otp_hourly_limit) {
+    return apiError(
+      "OTP_RATE_LIMIT_EXCEEDED",
+      `More than ${bundle.config.business.otp_hourly_limit} OTP requests in 1 hour.`,
+      429
+    );
+  }
+
+  const otpCode = generateOtpCode(caps.otpLength);
   const salt = generateSalt();
   const otpHash = hashOtpKeyed(otpCode, salt);
   const otpId = uuidv7();
 
   await pool.query(
-    `INSERT INTO otp_verifications (id, mobile, otp_hash, salt, purpose, expires_at)
-     VALUES (?, ?, ?, ?, ?, DATE_ADD(NOW(3), INTERVAL 5 MINUTE))`,
-    [otpId, cleanMobile, otpHash, salt, purpose]
+    `INSERT INTO otp_verifications (id, channel, mobile, destination, otp_hash, salt, purpose, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(3), INTERVAL ? SECOND))`,
+    [
+      otpId,
+      channel,
+      channel === "SMS" ? cleanMobile : null,
+      destination,
+      otpHash,
+      salt,
+      purpose,
+      caps.otpTtlSeconds,
+    ]
   );
 
-  await sendSms({
-    mobile: cleanMobile,
-    otp: otpCode,
-    message: `Your GuruKhojo OTP is ${otpCode}. Valid for 5 minutes.`,
+  // Real delivery via channel adapter — delete pending OTP & fail closed if provider fails!
+  const delivery = await deliverOtp({
+    channel,
+    destination,
+    otpCode,
+    ttlSeconds: caps.otpTtlSeconds,
   });
-
-  if (email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-    await sendEmail({
-      to: email.trim(),
-      subject: "Your GuruKhojo Verification Code",
-      text: `Your GuruKhojo OTP is ${otpCode}. Valid for 5 minutes. Do not share this code with anyone.`,
-    });
+  if (!delivery.delivered) {
+    await pool.query("DELETE FROM otp_verifications WHERE id = ?", [otpId]).catch(() => {});
+    return apiError(
+      "PROVIDER_UNAVAILABLE",
+      `Could not deliver verification code via ${channel === "EMAIL" ? "email" : "SMS"}. Please try again later.`,
+      503
+    );
   }
 
   return NextResponse.json({
-    message: "OTP sent successfully.",
+    message: `Verification code sent via ${channel === "EMAIL" ? "email" : "SMS"}.`,
     otp_id: otpId,
+    channel,
+    otp_length: caps.otpLength,
+    ttl_seconds: caps.otpTtlSeconds,
+    resend_cooldown_secs: caps.otpResendCooldownSecs,
     source: "mysql",
   });
 }

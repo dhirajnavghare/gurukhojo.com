@@ -7,6 +7,7 @@ import {
   isSameOriginRequest,
   requireAuth,
 } from "@/lib/server/auth";
+import { requireFeatureEnabled } from "@/lib/server/config-service";
 import { buildPrivateDocKey, scanBufferWithClamAV } from "@/lib/server/integrations";
 import { detectMagicBytes } from "@/lib/server/matching-utils";
 import { savePrivateObject } from "@/lib/server/storage";
@@ -58,6 +59,8 @@ export async function POST(req: NextRequest) {
   }
   const auth = await requireAuth(req, ["TUTOR"]);
   if ("error" in auth) return auth.error;
+  const docBlock = await requireFeatureEnabled("tutor_document_verification");
+  if (docBlock && !isDemoModeAllowed()) return docBlock;
 
   const contentType = req.headers.get("content-type") || "";
   let docType = "";

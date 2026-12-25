@@ -11,6 +11,7 @@ import {
   sha256Hex,
   writeAuditLog,
 } from "@/lib/server/auth";
+import { requireFeatureEnabled } from "@/lib/server/config-service";
 import { isValidGstin } from "@/lib/server/integrations";
 import { notifyUserWithRetry } from "@/lib/server/governance";
 
@@ -45,6 +46,8 @@ export async function POST(req: NextRequest) {
   if (!isSameOriginRequest(req)) return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
   const auth = await requireAuth(req, ["MAIN_ADMIN"]);
   if ("error" in auth) return auth.error;
+  const agencyBlock = await requireFeatureEnabled("agency_registration");
+  if (agencyBlock && !isDemoModeAllowed()) return agencyBlock;
 
   const {
     agency_name,

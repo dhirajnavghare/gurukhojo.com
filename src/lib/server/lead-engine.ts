@@ -2,6 +2,7 @@ import type { PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/prom
 import { getMysqlPool, uuidv7 } from "@/lib/db";
 import { computeCompositeScore } from "@/lib/types";
 import { getNumericSetting, notifyMainAdmins, notifyUserWithRetry } from "./governance";
+import { getRuntimeConfig } from "./config-service";
 import {
   applyExplorationSlot,
   isOverlappingBusySlot,
@@ -317,10 +318,14 @@ export async function acceptLeadAtomic(
   ok: boolean;
   code?: string;
   message?: string;
-  contact?: { name: string; mobile: string };
+  contact?: { name: string; mobile: string; email?: string | null; visibility_masked?: boolean };
 }> {
   const pool = getMysqlPool();
   if (!pool) return { ok: false, code: "MYSQL_NOT_CONFIGURED", message: "MySQL not configured" };
+
+  const runtimeCfg = await getRuntimeConfig();
+  const windowMinutes = Math.max(5, runtimeCfg.config.business.lead_response_window_minutes || 30);
+  const contactVisible = runtimeCfg.capabilities.features.tutor_contact_visibility.effective;
 
   const conn = await pool.getConnection();
   try {
@@ -328,7 +333,7 @@ export async function acceptLeadAtomic(
 
     const [rows] = await conn.query<RowDataPacket[]>(
       `SELECT la.id, la.lead_id, la.tutor_id, la.status, la.assigned_at,
-              sr.contact_name, sr.contact_mobile, tp.user_id
+              sr.contact_name, sr.contact_mobile, sr.contact_email, tp.user_id
        FROM lead_assignments la
        JOIN leads l ON l.id = la.lead_id
        JOIN student_requirements sr ON sr.id = l.requirement_id
@@ -350,12 +355,12 @@ export async function acceptLeadAtomic(
       return { ok: false, code: "LEAD_ALREADY_ACCEPTED", message: "Assignment is no longer open" };
     }
     const assignedMs = new Date(row.assigned_at).getTime();
-    if (Date.now() - assignedMs > 30 * 60 * 1000) {
+    if (Date.now() - assignedMs > windowMinutes * 60 * 1000) {
       await conn.rollback();
       return {
         ok: false,
         code: "LEAD_ASSIGNMENT_EXPIRED",
-        message: "The 30-minute response window for this assignment has expired.",
+        message: `The ${windowMinutes}-minute response window for this assignment has expired.`,
       };
     }
 
@@ -388,7 +393,18 @@ export async function acceptLeadAtomic(
     await conn.commit();
     return {
       ok: true,
-      contact: { name: row.contact_name, mobile: row.contact_mobile },
+      contact: contactVisible
+        ? {
+            name: row.contact_name,
+            mobile: row.contact_mobile || "",
+            email: row.contact_email || null,
+          }
+        : {
+            name: row.contact_name,
+            mobile: "",
+            email: null,
+            visibility_masked: true,
+          },
     };
   } catch (err) {
     await conn.rollback();

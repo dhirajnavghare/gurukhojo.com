@@ -169,7 +169,7 @@ export default function StudentPortalPage() {
                       <span className="text-sm font-bold text-[var(--dark)]">
                         {lead.subject_name} · {lead.level_name}
                       </span>
-                      <StatusBadge variant={leadStatusVariant(lead.status as never)}>
+                      <StatusBadge variant={leadStatusVariant(lead.status)}>
                         {lead.status.replace(/_/g, " ")}
                       </StatusBadge>
                     </div>

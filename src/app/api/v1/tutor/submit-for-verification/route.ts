@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
 import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth } from "@/lib/server/auth";
+import { requireFeatureEnabled } from "@/lib/server/config-service";
 import { checkTutorRejectionLock } from "@/lib/server/fraud";
 import { isTutorAtDensityCap, notifyMainAdmins } from "@/lib/server/governance";
 
@@ -14,6 +15,8 @@ export async function POST(req: NextRequest) {
   if (!isSameOriginRequest(req)) return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
   const auth = await requireAuth(req, ["TUTOR"]);
   if ("error" in auth) return auth.error;
+  const regBlock = await requireFeatureEnabled("tutor_registration");
+  if (regBlock && !isDemoModeAllowed()) return regBlock;
   const pool = getMysqlPool();
   if (!pool) {
     if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);

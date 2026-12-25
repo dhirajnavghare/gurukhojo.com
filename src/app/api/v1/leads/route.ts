@@ -10,6 +10,7 @@ import {
   requireAuth,
   safeEqual,
 } from "@/lib/server/auth";
+import { getRuntimeConfig, requireFeatureEnabled } from "@/lib/server/config-service";
 import { checkLeadFraud } from "@/lib/server/fraud";
 import { notifyMainAdmins } from "@/lib/server/governance";
 import { matchLead } from "@/lib/server/lead-engine";
@@ -61,6 +62,9 @@ export async function POST(req: NextRequest) {
   if (!isSameOriginRequest(req)) {
     return apiError("FORBIDDEN", "Cross-origin submission rejected.", 403);
   }
+  const featureBlock = await requireFeatureEnabled("lead_generation");
+  if (featureBlock && !isDemoModeAllowed()) return featureBlock;
+
   const body = await req.json().catch(() => ({}));
   const {
     subject_id,
@@ -72,6 +76,7 @@ export async function POST(req: NextRequest) {
     budget_max,
     contact_name,
     contact_mobile,
+    contact_email,
     consent_accepted,
   } = body ?? {};
 
@@ -83,13 +88,17 @@ export async function POST(req: NextRequest) {
     );
   }
   const cleanMobile = String(contact_mobile || "").replace(/\D/g, "");
-  if (!subject_id || !level_id || !area_id || !contact_name || !/^[6-9]\d{9}$/.test(cleanMobile)) {
+  const cleanEmail = String(contact_email || "").trim().toLowerCase();
+  const hasValidMobile = /^[6-9]\d{9}$/.test(cleanMobile);
+  const hasValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail);
+  if (!subject_id || !level_id || !area_id || !contact_name || (!hasValidMobile && !hasValidEmail)) {
     return apiError(
       "VALIDATION_ERROR",
-      "subject_id, level_id, area_id, contact_name, and valid 10-digit contact_mobile are required.",
+      "subject_id, level_id, area_id, contact_name, and a valid mobile number or email address are required.",
       400
     );
   }
+  const sessionIdentifier = hasValidMobile ? cleanMobile : cleanEmail;
 
   const pool = getMysqlPool();
   if (!pool) {
@@ -105,26 +114,29 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  // Blueprint §6.3 & §11.1: Live lead submission requires a verified OTP session JWT
+  // Live lead submission requires a verified OTP session JWT matching the contact identifier
   const authUser = await getAuthUser(req);
   if (!authUser && !isDemoModeAllowed()) {
     return apiError(
       "UNAUTHORIZED",
-      "Verify your mobile number via OTP before submitting a requirement.",
+      "Verify your contact details before submitting a requirement.",
       401
     );
   }
   if (
     authUser &&
     authUser.role !== "MAIN_ADMIN" &&
-    !safeEqual(hmacKeyedHash(cleanMobile), authUser.mobile_hash)
+    !safeEqual(hmacKeyedHash(sessionIdentifier), authUser.mobile_hash)
   ) {
     return apiError(
       "FORBIDDEN",
-      "Contact mobile must match the OTP-verified session mobile number.",
+      "Contact details must match your verified session.",
       403
     );
   }
+
+  const runtime = await getRuntimeConfig();
+  const hourlyLimit = runtime.config.business.lead_submit_hourly_limit;
 
   const conn = await pool.getConnection();
   let leadId = "";
@@ -132,25 +144,33 @@ export async function POST(req: NextRequest) {
   let isDuplicate = false;
   let fraudFlagged = false;
   try {
-    // 1. Blacklist enforcement (respects optional temporary expires_at)
-    const [bl] = await conn.query<RowDataPacket[]>(
-      `SELECT id FROM student_blacklist
-       WHERE mobile = ? AND (is_permanent = 1 OR expires_at IS NULL OR expires_at > NOW(3))
-       LIMIT 1`,
-      [cleanMobile]
-    );
-    if (bl.length > 0) {
-      return apiError("STUDENT_BLACKLISTED", "This mobile number is blacklisted.", 403);
+    // 1. Blacklist enforcement (when mobile provided)
+    if (hasValidMobile) {
+      const [bl] = await conn.query<RowDataPacket[]>(
+        `SELECT id FROM student_blacklist
+         WHERE mobile = ? AND (is_permanent = 1 OR expires_at IS NULL OR expires_at > NOW(3))
+         LIMIT 1`,
+        [cleanMobile]
+      );
+      if (bl.length > 0) {
+        return apiError("STUDENT_BLACKLISTED", "This mobile number is blacklisted.", 403);
+      }
     }
 
-    // 2. Hourly rate limit: 3 submissions per mobile/hour (§2.4)
-    const [rate] = await conn.query<RowDataPacket[]>(
-      `SELECT COUNT(*) AS cnt FROM student_requirements
-       WHERE contact_mobile = ? AND created_at >= DATE_SUB(NOW(3), INTERVAL 1 HOUR)`,
-      [cleanMobile]
-    );
-    if (Number(rate[0]?.cnt ?? 0) >= 3) {
-      return apiError("LEAD_RATE_LIMIT_EXCEEDED", "Max 3 lead submissions per mobile per hour.", 429);
+    // 2. Configurable hourly rate limit per mobile or email
+    const [rate] = hasValidMobile
+      ? await conn.query<RowDataPacket[]>(
+          `SELECT COUNT(*) AS cnt FROM student_requirements
+           WHERE contact_mobile = ? AND created_at >= DATE_SUB(NOW(3), INTERVAL 1 HOUR)`,
+          [cleanMobile]
+        )
+      : await conn.query<RowDataPacket[]>(
+          `SELECT COUNT(*) AS cnt FROM student_requirements
+           WHERE contact_email = ? AND created_at >= DATE_SUB(NOW(3), INTERVAL 1 HOUR)`,
+          [cleanEmail]
+        );
+    if (Number(rate[0]?.cnt ?? 0) >= hourlyLimit) {
+      return apiError("LEAD_RATE_LIMIT_EXCEEDED", `Max ${hourlyLimit} lead submissions per hour.`, 429);
     }
 
     // Resolve area snapshot coordinates (never exposed to public)
@@ -165,15 +185,24 @@ export async function POST(req: NextRequest) {
     const reqLng = Number(areaRows[0].longitude);
     const reqPin = String(areaRows[0].pincode);
 
-    // 3. Duplicate lead detection: same mobile + subject within 1 km centroid in 24h (§11.2)
-    const [prior] = await conn.query<RowDataPacket[]>(
-      `SELECT sr.area_id, COALESCE(sr.latitude, a.latitude) AS lat, COALESCE(sr.longitude, a.longitude) AS lng
-       FROM student_requirements sr
-       JOIN areas a ON a.id = sr.area_id
-       WHERE sr.contact_mobile = ? AND sr.subject_id = ?
-         AND sr.created_at >= DATE_SUB(NOW(3), INTERVAL 24 HOUR)`,
-      [cleanMobile, subject_id]
-    );
+    // 3. Duplicate lead detection: same contact + subject within 1 km centroid in 24h
+    const [prior] = hasValidMobile
+      ? await conn.query<RowDataPacket[]>(
+          `SELECT sr.area_id, COALESCE(sr.latitude, a.latitude) AS lat, COALESCE(sr.longitude, a.longitude) AS lng
+           FROM student_requirements sr
+           JOIN areas a ON a.id = sr.area_id
+           WHERE sr.contact_mobile = ? AND sr.subject_id = ?
+             AND sr.created_at >= DATE_SUB(NOW(3), INTERVAL 24 HOUR)`,
+          [cleanMobile, subject_id]
+        )
+      : await conn.query<RowDataPacket[]>(
+          `SELECT sr.area_id, COALESCE(sr.latitude, a.latitude) AS lat, COALESCE(sr.longitude, a.longitude) AS lng
+           FROM student_requirements sr
+           JOIN areas a ON a.id = sr.area_id
+           WHERE sr.contact_email = ? AND sr.subject_id = ?
+             AND sr.created_at >= DATE_SUB(NOW(3), INTERVAL 24 HOUR)`,
+          [cleanEmail, subject_id]
+        );
     for (const p of prior) {
       if (p.area_id === area_id || haversineKm(reqLat, reqLng, Number(p.lat), Number(p.lng)) <= 1.0) {
         isDuplicate = true;
@@ -181,9 +210,11 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 4. Fraud rule check: 5+ distinct subjects in 24h (§18.6)
-    const fraudRes = await checkLeadFraud(conn, cleanMobile);
-    fraudFlagged = fraudRes.flagged;
+    // 4. Fraud rule check (mobile-based)
+    if (hasValidMobile) {
+      const fraudRes = await checkLeadFraud(conn, cleanMobile);
+      fraudFlagged = fraudRes.flagged;
+    }
 
     await conn.beginTransaction();
     requirementId = uuidv7();
@@ -192,8 +223,8 @@ export async function POST(req: NextRequest) {
     await conn.query(
       `INSERT INTO student_requirements (
          id, user_id, subject_id, level_id, area_id, pincode, latitude, longitude,
-         preferred_mode, preferred_timing, budget_min, budget_max, contact_name, contact_mobile, is_duplicate
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         preferred_mode, preferred_timing, budget_min, budget_max, contact_name, contact_mobile, contact_email, is_duplicate
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         requirementId,
         authUser?.sub ?? null,
@@ -208,7 +239,8 @@ export async function POST(req: NextRequest) {
         budget_min ?? null,
         budget_max ?? null,
         contact_name,
-        cleanMobile,
+        hasValidMobile ? cleanMobile : null,
+        hasValidEmail ? cleanEmail : null,
         isDuplicate ? 1 : 0,
       ]
     );

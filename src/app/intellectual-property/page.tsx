@@ -47,6 +47,7 @@ export default function IntellectualPropertyPage() {
             <li><strong>Lucide Icons</strong> — ISC License.</li>
             <li><strong>Inter Font</strong> — SIL Open Font License (via <code>next/font/google</code>).</li>
             <li><strong>mysql2</strong> — MIT License.</li>
+            <li><strong>Nodemailer</strong> — MIT License.</li>
           </ul>
         </section>
 

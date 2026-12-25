@@ -1,0 +1,31 @@
+{
+  "routes": [
+    { "route": "/", "role": "PUBLIC", "classification": "READ", "specFile": "tests/e2e/public-read.spec.ts" },
+    { "route": "/search", "role": "PUBLIC", "classification": "READ", "specFile": "tests/e2e/public-read.spec.ts" },
+    { "route": "/tutors/[id]", "role": "PUBLIC", "classification": "READ", "specFile": "tests/e2e/public-read.spec.ts" },
+    { "route": "/auth", "role": "PUBLIC", "classification": "READ", "specFile": "tests/e2e/public-read.spec.ts" },
+    { "route": "/privacy", "role": "PUBLIC", "classification": "READ", "specFile": "tests/e2e/public-read.spec.ts" },
+    { "route": "/terms", "role": "PUBLIC", "classification": "READ", "specFile": "tests/e2e/public-read.spec.ts" },
+    { "route": "/disclaimer", "role": "PUBLIC", "classification": "READ", "specFile": "tests/e2e/public-read.spec.ts" },
+    { "route": "/acceptable-use", "role": "PUBLIC", "classification": "READ", "specFile": "tests/e2e/public-read.spec.ts" },
+    { "route": "/intellectual-property", "role": "PUBLIC", "classification": "READ", "specFile": "tests/e2e/public-read.spec.ts" },
+    { "route": "/contact", "role": "PUBLIC", "classification": "READ", "specFile": "tests/e2e/public-read.spec.ts" },
+    { "route": "/data-rights", "role": "PUBLIC", "classification": "READ", "specFile": "tests/e2e/public-read.spec.ts" },
+    { "route": "/student", "role": "STUDENT", "classification": "READ", "specFile": "tests/e2e/portals-read.spec.ts" },
+    { "route": "/tutor", "role": "TUTOR", "classification": "REVERSIBLE_WRITE", "specFile": "tests/e2e/portals-read.spec.ts" },
+    { "route": "/tutor/wizard", "role": "TUTOR", "classification": "READ", "specFile": "tests/e2e/portals-read.spec.ts" },
+    { "route": "/tutor/profile", "role": "TUTOR", "classification": "REVERSIBLE_WRITE", "specFile": "tests/e2e/staging-writes.spec.ts" },
+    { "route": "/tutor/schedule", "role": "TUTOR", "classification": "REVERSIBLE_WRITE", "specFile": "tests/e2e/staging-writes.spec.ts" },
+    { "route": "/agency", "role": "AGENCY_ADMIN", "classification": "REVERSIBLE_WRITE", "specFile": "tests/e2e/portals-read.spec.ts" },
+    { "route": "/agency/staff", "role": "AGENCY_ADMIN", "classification": "READ", "specFile": "tests/e2e/portals-read.spec.ts" },
+    { "route": "/agency/onboarding", "role": "AGENCY_ADMIN", "classification": "READ", "specFile": "tests/e2e/portals-read.spec.ts" },
+    { "route": "/staff", "role": "STAFF", "classification": "READ", "specFile": "tests/e2e/portals-read.spec.ts" },
+    { "route": "/admin", "role": "MAIN_ADMIN", "classification": "READ", "specFile": "tests/e2e/portals-read.spec.ts" },
+    { "route": "/admin/verification", "role": "MAIN_ADMIN", "classification": "READ", "specFile": "tests/e2e/portals-read.spec.ts" },
+    { "route": "/admin/leads", "role": "MAIN_ADMIN", "classification": "READ", "specFile": "tests/e2e/portals-read.spec.ts" },
+    { "route": "/admin/governance", "role": "MAIN_ADMIN", "classification": "READ", "specFile": "tests/e2e/portals-read.spec.ts" },
+    { "route": "/admin/trust-safety", "role": "MAIN_ADMIN", "classification": "READ", "specFile": "tests/e2e/portals-read.spec.ts" },
+    { "route": "/admin/feedback", "role": "MAIN_ADMIN", "classification": "READ", "specFile": "tests/e2e/portals-read.spec.ts" },
+    { "route": "/admin/settings", "role": "MAIN_ADMIN", "classification": "READ", "specFile": "tests/e2e/portals-read.spec.ts" }
+  ]
+}

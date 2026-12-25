@@ -137,9 +137,12 @@ export async function fetchTutorProfile(
   id: string
 ): Promise<{ tutor: TutorCard | null; source: "api" | "demo" }> {
   try {
-    const tutor = await apiFetch<TutorCard>(`/search/tutors/${id}`);
+    const tutor = await apiFetch<TutorCard>(`/search/tutors/${encodeURIComponent(id)}`);
     return { tutor, source: "api" };
   } catch (err) {
+    if (err instanceof ApiClientError && err.status === 404) {
+      return { tutor: null, source: "api" };
+    }
     if (!ALLOW_FALLBACK) throw err;
     return {
       tutor: MOCK_TUTORS.find((t) => t.id === id) ?? null,
@@ -148,38 +151,83 @@ export async function fetchTutorProfile(
   }
 }
 
-/** POST /api/v1/auth/otp/request */
-export async function requestOtp(mobile: string, purpose: OtpPurpose) {
+export interface PublicCapabilities {
+  auth_mode: "EMAIL_ONLY" | "SMS_ONLY" | "EITHER" | "BOTH" | "DISABLED";
+  auth_channels: Array<"EMAIL" | "SMS">;
+  email_auth_enabled: boolean;
+  sms_auth_enabled: boolean;
+  auth_unavailable_reason: string | null;
+  otp_length: number;
+  otp_ttl_seconds: number;
+  otp_resend_cooldown_secs: number;
+  require_guardian_for_minors: boolean;
+  features: Record<string, boolean>;
+  regional: { timezone: string; currency: string; defaultLocale: string };
+}
+
+/** GET /api/v1/capabilities — Non-sensitive effective capabilities for adaptive UI */
+export async function fetchCapabilities(): Promise<PublicCapabilities | null> {
   try {
-    return await apiFetch<{ message: string; otp_id: string }>(
-      "/auth/otp/request",
-      {
-        method: "POST",
-        body: JSON.stringify({ mobile, purpose }),
-      }
-    );
+    return await apiFetch<PublicCapabilities>("/capabilities");
+  } catch {
+    return null;
+  }
+}
+
+/** POST /api/v1/auth/otp/request */
+export async function requestOtp(
+  destinationOrMobile: string,
+  purpose: OtpPurpose,
+  channel?: "EMAIL" | "SMS"
+) {
+  const isEmail = channel === "EMAIL" || (!channel && destinationOrMobile.includes("@"));
+  const resolvedChannel: "EMAIL" | "SMS" = isEmail ? "EMAIL" : "SMS";
+  try {
+    return await apiFetch<{
+      message: string;
+      otp_id: string;
+      channel?: "EMAIL" | "SMS";
+      otp_length?: number;
+      ttl_seconds?: number;
+      resend_cooldown_secs?: number;
+    }>("/auth/otp/request", {
+      method: "POST",
+      body: JSON.stringify(
+        resolvedChannel === "EMAIL"
+          ? { email: destinationOrMobile, channel: "EMAIL", purpose }
+          : { mobile: destinationOrMobile, channel: "SMS", purpose }
+      ),
+    });
   } catch (err) {
     if (!ALLOW_FALLBACK) throw err;
     return {
-      message: `Demo OTP sent to +91 ${mobile} (use 123456)`,
+      message: `Demo OTP sent via ${resolvedChannel} (use 123456)`,
       otp_id: `demo-otp-${Date.now()}`,
+      channel: resolvedChannel,
+      otp_length: 6,
+      ttl_seconds: 300,
+      resend_cooldown_secs: 45,
     };
   }
 }
 
 /** POST /api/v1/auth/otp/verify */
 export async function verifyOtp(payload: {
-  mobile: string;
+  mobile?: string;
+  email?: string;
+  channel?: "EMAIL" | "SMS";
   otp_code: string;
   purpose: OtpPurpose;
   consent_accepted?: boolean;
   declared_age?: number;
   guardian_mobile?: string;
+  guardian_email?: string;
+  guardian_channel?: "EMAIL" | "SMS";
   guardian_otp_code?: string;
   full_name?: string;
 }) {
   try {
-    return await apiFetch<{ token: string; user_id: string; role: string }>(
+    return await apiFetch<{ token: string; user_id: string; role: string; channel?: string }>(
       "/auth/otp/verify",
       {
         method: "POST",
@@ -196,9 +244,10 @@ export async function verifyOtp(payload: {
         request_id: `req_demo_${Date.now()}`,
       });
     }
+    const idSeed = payload.mobile || payload.email || "demo";
     return {
       token: `demo.jwt.${Date.now()}`,
-      user_id: `usr_demo_${payload.mobile.slice(-4)}`,
+      user_id: `usr_demo_${idSeed.slice(-4)}`,
       role: payload.purpose === "REGISTRATION" ? "TUTOR" : "STUDENT",
     };
   }
@@ -214,7 +263,8 @@ export async function submitStudentRequirement(payload: {
   budget_min: number;
   budget_max: number;
   contact_name: string;
-  contact_mobile: string;
+  contact_mobile?: string;
+  contact_email?: string;
   consent_accepted: boolean;
   declared_age?: number;
 }) {

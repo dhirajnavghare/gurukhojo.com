@@ -3,7 +3,8 @@ import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
 import { cacheGet, cacheSet } from "@/lib/server/cache";
 import { checkRateLimit } from "@/lib/server/rate-limit";
-import { apiError, getClientIp, isMockFallbackAllowed } from "@/lib/server/auth";
+import { apiError, getAuthUser, getClientIp, isMockFallbackAllowed } from "@/lib/server/auth";
+import { getRuntimeConfig } from "@/lib/server/config-service";
 import { MOCK_AREAS, MOCK_TUTORS } from "@/lib/mock-data";
 import { computeCompositeScore, type TutorCard } from "@/lib/types";
 
@@ -43,9 +44,16 @@ export async function GET(req: NextRequest) {
   }
 
   const sp = req.nextUrl.searchParams;
+  const runtime = await getRuntimeConfig();
+  if (!runtime.capabilities.features.guest_browsing.effective) {
+    const authUser = await getAuthUser(req);
+    if (!authUser) {
+      return apiError("FEATURE_DISABLED", "Anonymous guest browsing is currently disabled. Please sign in.", 403);
+    }
+  }
   const subjectId = sp.get("subject_id") || "";
   const levelId = sp.get("level_id") || "";
-  const areaId = sp.get("area_id") || "";
+  const areaId = runtime.capabilities.features.geographic_search.effective ? (sp.get("area_id") || "") : "";
   const mode = sp.get("mode") || "";
   const limit = Math.min(Math.max(Number(sp.get("limit") || 20), 1), 50);
 
