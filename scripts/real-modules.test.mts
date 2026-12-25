@@ -31,6 +31,7 @@ import {
   parsePreferredTiming,
 } from "../src/lib/server/matching-utils.ts";
 import { buildCursorEnvelope, parsePagination } from "../src/lib/server/pagination.ts";
+import { resolveAppEnv } from "../src/lib/env.ts";
 
 test("src/lib/types.ts: GSTIN_REGEX and computeCompositeScore", () => {
   assert.equal(GSTIN_REGEX.test("27AABCU9603R1ZM"), true);
@@ -196,4 +197,16 @@ test("src/lib/server/pagination.ts: cursor limit clamp and envelope", () => {
   assert.equal(env.data.length, 2);
   assert.equal(env.next_cursor, "b");
   assert.equal(env.total_count, 10);
+});
+
+test("src/lib/env.ts: explicit APP_ENV overrides NODE_ENV=production & infers qa/staging URLs", () => {
+  assert.equal(resolveAppEnv({ APP_ENV: "staging", NODE_ENV: "production" }), "staging");
+  assert.equal(resolveAppEnv({ NEXT_PUBLIC_APP_ENV: "qa", NODE_ENV: "production" }), "staging");
+  assert.equal(resolveAppEnv({ APP_ENV: "production", NEXT_PUBLIC_SITE_URL: "https://qa.gurukhojo.com" }), "production");
+  assert.equal(resolveAppEnv({ NEXT_PUBLIC_SITE_URL: "https://qa.gurukhojo.com", NODE_ENV: "production" }), "staging");
+  assert.equal(resolveAppEnv({ NEXT_PUBLIC_SITE_URL: "https://staging.gurukhojo.com", NODE_ENV: "production" }), "staging");
+  assert.equal(resolveAppEnv({ NEXT_PUBLIC_SITE_URL: "http://localhost:3000", NODE_ENV: "production" }), "development");
+  assert.equal(resolveAppEnv({ NEXT_PUBLIC_SITE_URL: "https://gurukhojo.com", NODE_ENV: "production" }), "production");
+  assert.equal(resolveAppEnv({ NODE_ENV: "development" }), "development");
+  assert.equal(resolveAppEnv({ NODE_ENV: "production" }), "production");
 });

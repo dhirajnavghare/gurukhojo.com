@@ -1,0 +1,210 @@
+name: Post-Deploy Playwright QA
+
+on:
+  workflow_run:
+    workflows: ["Build & Deploy (with Deploy-Time Migrations)"]
+    types: [completed]
+    branches: [main, qa]
+  workflow_dispatch:
+    inputs:
+      target_env:
+        description: "Target environment to verify"
+        type: choice
+        options: [both, staging, production]
+        default: both
+      run_staging_writes:
+        description: "Run approved reversible writes on staging (never affects production)"
+        type: boolean
+        default: true
+
+# Strictly one QA run at a time — never overlap shared QA accounts or rate limits
+concurrency:
+  group: post-deploy-playwright-qa
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  staging-qa:
+    name: Staging QA (https://qa.gurukhojo.com — branch qa)
+    if: >-
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'qa') ||
+      (github.event_name == 'workflow_dispatch' && inputs.target_env != 'production')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      QA_BASE_URL: https://qa.gurukhojo.com
+      QA_ENV: staging
+      QA_ALLOW_STAGING_WRITES: ${{ github.event_name == 'workflow_dispatch' && inputs.run_staging_writes || github.event_name == 'workflow_run' && 'true' || 'false' }}
+      QA_RUN_ID: QA_${{ github.run_id }}_${{ github.run_attempt }}
+      QA_STUDENT_JWT: ${{ secrets.QA_STUDENT_JWT }}
+      QA_TUTOR_JWT: ${{ secrets.QA_TUTOR_JWT }}
+      QA_AGENCY_ADMIN_JWT: ${{ secrets.QA_AGENCY_ADMIN_JWT }}
+      QA_STAFF_JWT: ${{ secrets.QA_STAFF_JWT }}
+      QA_MAIN_ADMIN_JWT: ${{ secrets.QA_MAIN_ADMIN_JWT }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies & Chromium
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Check route coverage gaps
+        run: npm run test:e2e:coverage
+
+      - name: Wait for staging health check
+        run: |
+          for i in $(seq 1 24); do
+            HEALTH=$(curl -fsS --max-time 10 "${QA_BASE_URL}/api/health" 2>/dev/null || true)
+            if echo "$HEALTH" | grep -q '"db":"connected"'; then
+              echo "Staging healthy: $HEALTH"
+              exit 0
+            fi
+            echo "Waiting for staging ($i/24)..."
+            sleep 10
+          done
+          echo "::error::Staging health check failed at ${QA_BASE_URL}/api/health"
+          exit 1
+
+      - name: Run read-only smoke & UI suite (staging)
+        id: read_suite
+        run: npx playwright test tests/e2e/rbac-and-api.spec.ts tests/e2e/public-read.spec.ts tests/e2e/portals-read.spec.ts
+
+      - name: Run approved reversible write suite (staging only)
+        id: write_suite
+        if: ${{ success() && env.QA_ALLOW_STAGING_WRITES == 'true' }}
+        run: npx playwright test tests/e2e/staging-writes.spec.ts --project=desktop
+
+      - name: Always run cleanup & verify zero records left behind
+        if: always()
+        id: cleanup
+        run: npm run test:e2e:cleanup
+
+      - name: Publish QA summary report
+        if: always()
+        run: |
+          if [ -f qa-results/report.md ]; then
+            cat qa-results/report.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "## Staging QA failed before generating report.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload masked Playwright report & traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-qa-staging-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            qa-results/report.md
+            qa-results/summary.json
+            qa-results/ledger.json
+            qa-results/html-report/
+            qa-results/screenshots/
+            qa-results/test-output/
+          retention-days: 14
+
+      - name: Optional webhook alert on failure (no automatic rollback)
+        if: failure() && secrets.QA_ALERT_WEBHOOK_URL != ''
+        env:
+          WEBHOOK: ${{ secrets.QA_ALERT_WEBHOOK_URL }}
+        run: |
+          VERDICT="FAILED"
+          curl -fsS -X POST -H "Content-Type: application/json" \
+            -d "{\"text\":\"GuruKhojo Staging QA ${VERDICT} (run ${GITHUB_RUN_ID}). View report: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}\"}" \
+            "$WEBHOOK" || true
+
+  production-read-only-qa:
+    name: Production Read-Only QA (https://gurukhojo.com — branch main)
+    needs: [staging-qa]
+    if: >-
+      always() &&
+      (needs.staging-qa.result == 'success' || needs.staging-qa.result == 'skipped') &&
+      ((github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main') ||
+       (github.event_name == 'workflow_dispatch' && inputs.target_env != 'staging'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      QA_BASE_URL: https://gurukhojo.com
+      QA_ENV: production
+      # Hard-disabled on production regardless of inputs
+      QA_ALLOW_STAGING_WRITES: "false"
+      QA_RUN_ID: QA_PROD_${{ github.run_id }}_${{ github.run_attempt }}
+      QA_STUDENT_JWT: ${{ secrets.QA_PROD_STUDENT_JWT }}
+      QA_TUTOR_JWT: ${{ secrets.QA_PROD_TUTOR_JWT }}
+      QA_AGENCY_ADMIN_JWT: ${{ secrets.QA_PROD_AGENCY_ADMIN_JWT }}
+      QA_STAFF_JWT: ${{ secrets.QA_PROD_STAFF_JWT }}
+      QA_MAIN_ADMIN_JWT: ${{ secrets.QA_PROD_MAIN_ADMIN_JWT }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies & Chromium
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Wait for production health check
+        run: |
+          for i in $(seq 1 24); do
+            HEALTH=$(curl -fsS --max-time 10 "${QA_BASE_URL}/api/health" 2>/dev/null || true)
+            if echo "$HEALTH" | grep -q '"db":"connected"'; then
+              echo "Production healthy: $HEALTH"
+              exit 0
+            fi
+            echo "Waiting for production ($i/24)..."
+            sleep 10
+          done
+          echo "::error::Production health check failed at ${QA_BASE_URL}/api/health"
+          exit 1
+
+      - name: Run strictly read-only Playwright suite (production)
+        run: npx playwright test tests/e2e/rbac-and-api.spec.ts tests/e2e/public-read.spec.ts tests/e2e/portals-read.spec.ts
+
+      - name: Always verify zero QA ledger mutations on production
+        if: always()
+        run: npm run test:e2e:cleanup
+
+      - name: Publish QA summary report
+        if: always()
+        run: |
+          if [ -f qa-results/report.md ]; then
+            cat qa-results/report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload masked Playwright report & traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-qa-production-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            qa-results/report.md
+            qa-results/summary.json
+            qa-results/ledger.json
+            qa-results/html-report/
+            qa-results/screenshots/
+            qa-results/test-output/
+          retention-days: 14
+
+      - name: Optional webhook alert on failure (no automatic rollback)
+        if: failure() && secrets.QA_ALERT_WEBHOOK_URL != ''
+        env:
+          WEBHOOK: ${{ secrets.QA_ALERT_WEBHOOK_URL }}
+        run: |
+          curl -fsS -X POST -H "Content-Type: application/json" \
+            -d "{\"text\":\"GuruKhojo Production READ-ONLY QA FAILED (run ${GITHUB_RUN_ID}). No automatic rollback performed. Report: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}\"}" \
+            "$WEBHOOK" || true
