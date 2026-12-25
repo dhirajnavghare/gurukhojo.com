@@ -1,6 +1,7 @@
 // Pure zero-dependency matching, lifecycle, upload, and compliance helpers
 // Directly importable from Node test runner (node --test) and Next.js runtime.
 
+import crypto from "node:crypto";
 import type { LeadStatus } from "../types";
 
 export interface ParsedTimingWindow {
@@ -125,7 +126,7 @@ export function applyExplorationSlot<T extends { tutor_id: string }>(
   topRanked: T[],
   stage1Pool: T[],
   lifetimeCounts: Map<string, number>,
-  randomFn: () => number = Math.random
+  randomFn?: () => number
 ): T[] {
   if (topRanked.length < 5) return topRanked;
   const hasNewTutor = topRanked.some((t) => (lifetimeCounts.get(t.tutor_id) ?? 0) < 5);
@@ -137,7 +138,9 @@ export function applyExplorationSlot<T extends { tutor_id: string }>(
   );
   if (newcomers.length === 0) return topRanked;
 
-  const pickIndex = Math.min(newcomers.length - 1, Math.floor(randomFn() * newcomers.length));
+  const pickIndex = randomFn
+    ? Math.min(newcomers.length - 1, Math.max(0, Math.floor(randomFn() * newcomers.length)))
+    : crypto.randomInt(newcomers.length);
   const updated = topRanked.slice(0, 4);
   updated.push(newcomers[pickIndex]);
   return updated;
