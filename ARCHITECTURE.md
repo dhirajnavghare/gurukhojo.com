@@ -27,7 +27,7 @@ flowchart LR
   Pool --> DB["MySQL 8.0 / MariaDB (36 tables + triggers + composite indexes)"]
   Cron["Hostinger Cron Job"] -->|"POST /api/v1/cron/run (CRON_SECRET)"| Jobs["8 Idempotent Jobs"]
   Jobs --> Pool
-  Next -->|"AbortSignal.timeout(5000)"| MSG["MSG91 SMS Adapter"]
+  Next -->|"Optional (5s timeout)"| MSG["MSG91 SMS / Hostinger SMTP Email"]
 ```
 
 ---

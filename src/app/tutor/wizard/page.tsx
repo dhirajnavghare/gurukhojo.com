@@ -138,7 +138,7 @@ export default function TutorWizardPage() {
             Submitted for Main Admin Verification!
           </h2>
           <p className="text-xs text-[var(--mid)] max-w-md mx-auto">
-            Account status transitioned from <strong>PENDING → UNDER_REVIEW</strong>. Documents passed staging upload and are queued for ClamAV + Aadhaar OCR masking.
+            Account status transitioned from <strong>PENDING → UNDER_REVIEW</strong>. Documents are staged for admin review (with ClamAV/OCR masking when configured).
           </p>
         </div>
       ) : (
@@ -317,7 +317,7 @@ export default function TutorWizardPage() {
               <div className="rounded-lg bg-[var(--blue-light)]/70 p-3 text-xs text-[var(--blue)] flex items-start gap-2">
                 <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
                 <div>
-                  Direct pre-signed S3 staging upload → <strong>Stage 1: ClamAV virus scan</strong> → <strong>Stage 2: Server-side Aadhaar OCR masking</strong> (first 8 digits → XXXX-XXXX). Confidence &lt; 90% routes to Staff Manual Redaction Queue.
+                  Private staging upload (S3 optional) → <strong>Optional ClamAV virus scan</strong> (when configured) → <strong>ID redaction review</strong> (low-confidence docs route to Staff Manual Redaction Queue).
                 </div>
               </div>
               <div className="grid sm:grid-cols-3 gap-3">
@@ -325,7 +325,7 @@ export default function TutorWizardPage() {
                   type="button"
                   onClick={() => {
                     setGovIdUploaded(true);
-                    showToast("Government ID staged for ClamAV + OCR masking");
+                    showToast("Government ID staged for review");
                   }}
                   className={`p-4 rounded-xl border text-left space-y-1 cursor-pointer ${
                     govIdUploaded
@@ -344,7 +344,7 @@ export default function TutorWizardPage() {
                   type="button"
                   onClick={() => {
                     setEduUploaded(true);
-                    showToast("Educational degree staged for ClamAV scan");
+                    showToast("Educational degree staged for review");
                   }}
                   className={`p-4 rounded-xl border text-left space-y-1 cursor-pointer ${
                     eduUploaded

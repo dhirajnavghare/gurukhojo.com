@@ -10,7 +10,7 @@ import {
   isDemoModeAllowed,
 } from "@/lib/server/auth";
 import { checkRateLimit } from "@/lib/server/rate-limit";
-import { sendSms } from "@/lib/server/integrations";
+import { sendEmail, sendSms } from "@/lib/server/integrations";
 
 const VALID_PURPOSES = new Set([
   "REGISTRATION",
@@ -31,9 +31,10 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { mobile, purpose } = (await req.json().catch(() => ({}))) as {
+  const { mobile, purpose, email } = (await req.json().catch(() => ({}))) as {
     mobile?: string;
     purpose?: string;
+    email?: string;
   };
   const cleanMobile = (mobile || "").replace(/\D/g, "");
   if (!/^[6-9]\d{9}$/.test(cleanMobile)) {
@@ -85,6 +86,14 @@ export async function POST(req: NextRequest) {
     otp: otpCode,
     message: `Your GuruKhojo OTP is ${otpCode}. Valid for 5 minutes.`,
   });
+
+  if (email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    await sendEmail({
+      to: email.trim(),
+      subject: "Your GuruKhojo Verification Code",
+      text: `Your GuruKhojo OTP is ${otpCode}. Valid for 5 minutes. Do not share this code with anyone.`,
+    });
+  }
 
   return NextResponse.json({
     message: "OTP sent successfully.",

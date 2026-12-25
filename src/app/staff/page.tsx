@@ -64,7 +64,7 @@ export default function StaffRedactionPage() {
         <KpiCard label="Redaction Queue" value={queue.length} sub="OCR < 90%" tone="amber" />
         <KpiCard label="Pending Reviews" value={12} tone="brand" />
         <KpiCard label="Open Complaints" value={7} tone="red" />
-        <KpiCard label="ClamAV Status" value="Clean" sub="All staged files scanned" tone="green" />
+        <KpiCard label="Virus Scan" value="Optional" sub="Uses ClamAV if configured" tone="green" />
       </div>
 
       <div className="grid lg:grid-cols-5 gap-4">

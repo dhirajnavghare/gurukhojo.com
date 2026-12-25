@@ -48,7 +48,7 @@ export function RedactionCanvas({
     ctx.fillStyle = "#FFFFFF";
     ctx.font = "bold 13px sans-serif";
     ctx.textAlign = "left";
-    ctx.fillText("STAGING PREVIEW · CLAMAV CLEAN · OCR < 90%", 18, 24);
+    ctx.fillText("STAGING PREVIEW · MANUAL REDACTION REVIEW", 18, 24);
 
     // Placeholder document fields (never raw Aadhaar digits!)
     ctx.fillStyle = "#1C1917";

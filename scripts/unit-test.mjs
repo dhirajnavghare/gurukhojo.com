@@ -251,6 +251,9 @@ test("System design guards: bounded cache, rate limiter, SMS timeout, perf index
   );
   const integrations = fs.readFileSync(path.join(root, "src/lib/server/integrations.ts"), "utf8");
   assert.match(integrations, /AbortSignal\.timeout\(5000\)/);
+  assert.match(integrations, /export async function sendEmail/);
+  assert.match(integrations, /export function isSmtpConfigured/);
+  assert.match(integrations, /connectionTimeout:\s*5000/);
   const searchData = fs.readFileSync(
     path.join(root, "src/app/api/v1/search/data/route.ts"),
     "utf8"
