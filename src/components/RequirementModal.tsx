@@ -4,14 +4,38 @@ import React, { useEffect, useState } from "react";
 import { X, ShieldCheck, CheckCircle2 } from "lucide-react";
 import { fetchSearchData, submitStudentRequirement, requestOtp, verifyOtp } from "@/lib/api";
 import { useRole } from "@/lib/role-context";
-import type { AreaPublic, TeachingMode } from "@/lib/types";
+import type { AreaPublic, SubjectHierarchyFull, TeachingMode } from "@/lib/types";
+
+interface SubjectOption {
+  subject_id: string;
+  level_id: string;
+  label: string;
+}
+
+function flattenSubjectOptions(categories: SubjectHierarchyFull[]): SubjectOption[] {
+  const opts: SubjectOption[] = [];
+  for (const cat of categories) {
+    for (const board of cat.boards) {
+      for (const lvl of board.levels) {
+        for (const sub of lvl.subjects) {
+          opts.push({
+            subject_id: sub.id,
+            level_id: lvl.id,
+            label: `${sub.name} · ${lvl.name} (${board.name})`,
+          });
+        }
+      }
+    }
+  }
+  return opts;
+}
 
 export function RequirementModal({
   open,
   onClose,
   preselectedTutorName,
-  defaultSubjectId = "sub-phy",
-  defaultLevelId = "lvl-cbse-11-12",
+  defaultSubjectId = "",
+  defaultLevelId = "",
 }: {
   open: boolean;
   onClose: () => void;
@@ -23,6 +47,10 @@ export function RequirementModal({
   const { setStudentSessionMode, showToast } = useRole();
   const [step, setStep] = useState<"FORM" | "OTP" | "DONE">("FORM");
   const [areas, setAreas] = useState<AreaPublic[]>([]);
+  const [subjectOptions, setSubjectOptions] = useState<SubjectOption[]>([]);
+  const [selectedSubjectKey, setSelectedSubjectKey] = useState(
+    defaultSubjectId && defaultLevelId ? `${defaultSubjectId}|${defaultLevelId}` : ""
+  );
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
   const [age, setAge] = useState("19");
@@ -46,24 +74,43 @@ export function RequirementModal({
       setOtp("");
       setGuardianOtp("");
       setCreatedLeadId(null);
+      const initialKey =
+        defaultSubjectId && defaultLevelId ? `${defaultSubjectId}|${defaultLevelId}` : "";
+      setSelectedSubjectKey(initialKey);
       fetchSearchData()
         .then(({ data }) => {
           setAreas(data.areas);
           if (data.areas.length > 0) {
             setAreaId((curr) => curr || data.areas[0].id);
           }
+          const opts = flattenSubjectOptions(data.categories);
+          setSubjectOptions(opts);
+          if (!initialKey && opts.length > 0) {
+            setSelectedSubjectKey(`${opts[0].subject_id}|${opts[0].level_id}`);
+          }
         })
         .catch(() => {});
     }
-  }, [open]);
+  }, [open, defaultSubjectId, defaultLevelId]);
 
   if (!open) return null;
 
   const isMinor = Number(age) < 18;
+  const [activeSubjectId, activeLevelId] = selectedSubjectKey
+    ? selectedSubjectKey.split("|")
+    : [defaultSubjectId, defaultLevelId];
 
   const handleProceed = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (!activeSubjectId || !activeLevelId) {
+      setError("Select a subject and level before continuing.");
+      return;
+    }
+    if (!areaId) {
+      setError("Select an active locality before continuing.");
+      return;
+    }
     if (!name.trim() || !/^[6-9]\d{9}$/.test(mobile.trim())) {
       setError("Enter your name and a valid 10-digit Indian mobile number.");
       return;
@@ -117,8 +164,8 @@ export function RequirementModal({
         guardian_otp_code: isMinor ? guardianOtp.trim() : undefined,
       });
       const res = await submitStudentRequirement({
-        subject_id: defaultSubjectId,
-        level_id: defaultLevelId,
+        subject_id: activeSubjectId,
+        level_id: activeLevelId,
         area_id: areaId,
         teaching_mode: mode,
         preferred_timing: timing,
@@ -178,6 +225,29 @@ export function RequirementModal({
 
           {step === "FORM" && (
             <form onSubmit={handleProceed} className="space-y-3.5">
+              <div>
+                <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                  Subject &amp; Level
+                </label>
+                <select
+                  className="gk-input"
+                  value={selectedSubjectKey}
+                  onChange={(e) => setSelectedSubjectKey(e.target.value)}
+                >
+                  {subjectOptions.length === 0 ? (
+                    <option value="">No active subjects available</option>
+                  ) : (
+                    subjectOptions.map((opt) => (
+                      <option
+                        key={`${opt.subject_id}|${opt.level_id}`}
+                        value={`${opt.subject_id}|${opt.level_id}`}
+                      >
+                        {opt.label}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
               <div className="grid sm:grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">

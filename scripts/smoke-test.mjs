@@ -166,6 +166,7 @@ async function main() {
     "/api/v1/tutor/documents",
     "/api/v1/students/profile",
     "/api/v1/notifications",
+    "/api/v1/leads",
     "/api/v1/leads/some-lead-id",
     "/api/v1/admin/tutors",
     "/api/v1/admin/complaints",

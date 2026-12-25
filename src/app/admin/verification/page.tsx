@@ -1,42 +1,88 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Check, Clock, X } from "lucide-react";
-import { MOCK_VERIFICATION_QUEUE } from "@/lib/mock-data";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useRole } from "@/lib/role-context";
 
+interface VerificationQueueItem {
+  id: string;
+  full_name: string;
+  account_status: string;
+  stream: string | null;
+  years_experience: number | null;
+  profile_completeness: number;
+  city_name: string | null;
+  submitted_at: string;
+  documents_count?: number;
+  ocr_status?: string;
+  subjects?: string[];
+  service_areas?: string[];
+}
+
 export default function AdminVerificationPage() {
   const { showToast } = useRole();
-  const [queue, setQueue] = useState(MOCK_VERIFICATION_QUEUE);
+  const [queue, setQueue] = useState<VerificationQueueItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [reasons, setReasons] = useState<Record<string, string>>({});
 
-  const act = async (id: string, action: "APPROVE" | "WAITLIST" | "REJECT", name: string) => {
-    setQueue((prev) => prev.filter((item) => item.id !== id));
-    await fetch(`/api/v1/admin/tutors/${id}/verify`, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ decision: action }),
-    }).catch(() => {});
-    const msg =
-      action === "APPROVE"
-        ? `${name} approved → is_verified=true, account_status=ACTIVE (in same transaction)`
-        : action === "WAITLIST"
-        ? `${name} moved to WAITLIST (density cap reached)`
-        : `${name} rejected — SMS with reason queued`;
-    showToast(msg);
-  };
+  const loadQueue = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/v1/admin/verification-queue", {
+        credentials: "same-origin",
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(body?.message || "Unable to load verification queue.");
+        return;
+      }
+      setQueue(Array.isArray(body?.queue) ? body.queue : []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Network error.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    fetch("/api/v1/admin/verification-queue", { credentials: "same-origin" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data?.queue && data.queue.length > 0) {
-          setQueue(data.queue);
-        }
-      })
-      .catch(() => {});
-  }, []);
+    loadQueue();
+  }, [loadQueue]);
+
+  const act = async (
+    id: string,
+    action: "APPROVE" | "WAITLIST" | "REJECT",
+    name: string
+  ) => {
+    setBusyId(id);
+    setError(null);
+    try {
+      const res = await fetch(`/api/v1/admin/tutors/${encodeURIComponent(id)}/verify`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          decision: action,
+          reason: reasons[id]?.trim() || undefined,
+        }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(body?.message || `Failed to ${action.toLowerCase()} tutor.`);
+        return;
+      }
+      const finalDecision = body?.decision || action;
+      setQueue((prev) => prev.filter((item) => item.id !== id));
+      showToast(`${name} updated to ${finalDecision}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Network error.");
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -45,83 +91,100 @@ export default function AdminVerificationPage() {
           Tutor Verification Queue
         </h1>
         <p className="text-sm text-[var(--mid)]">
-          Review 4-step completed profiles, document scan status (ClamAV/OCR when configured), and local density cap before approving.
+          Review completed onboarding profiles, document redaction status, and local density caps before approving.
         </p>
       </div>
 
-      {queue.length === 0 ? (
+      {error && (
+        <div className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="gk-card p-10 text-center text-xs text-[var(--mid)]">
+          Loading verification queue…
+        </div>
+      ) : queue.length === 0 ? (
         <div className="gk-card p-10 text-center text-sm font-semibold text-[var(--green)]">
-          All pending tutor verifications are complete!
+          No pending tutor verifications in queue.
         </div>
       ) : (
         <div className="space-y-4">
-          {queue.map((t) => (
-            <div key={t.id} className="gk-card p-5 space-y-3">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-base font-bold text-[var(--dark)]">{t.full_name}</h2>
-                    <StatusBadge variant="blue">{t.city_name}</StatusBadge>
-                    <StatusBadge
-                      variant={
-                        t.ocr_status === "VIRUS_SCAN_OK" ? "green" : "amber"
-                      }
-                    >
-                      {t.ocr_status}
-                    </StatusBadge>
-                    {t.density_status === "AT_CAP" && (
-                      <StatusBadge variant="red">Density Cap Reached</StatusBadge>
-                    )}
+          {queue.map((t) => {
+            const subjects = Array.isArray(t.subjects) ? t.subjects : [];
+            const areas = Array.isArray(t.service_areas) ? t.service_areas : [];
+            const needsRedaction = t.ocr_status === "MANUAL_REDACTION_REQUIRED";
+            return (
+              <div key={t.id} className="gk-card p-5 space-y-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-base font-bold text-[var(--dark)]">{t.full_name}</h2>
+                      {t.city_name && <StatusBadge variant="blue">{t.city_name}</StatusBadge>}
+                      <StatusBadge variant={needsRedaction ? "amber" : "green"}>
+                        {t.ocr_status || "VIRUS_SCAN_OK"}
+                      </StatusBadge>
+                    </div>
+                    <div className="text-xs text-[var(--mid)] mt-1">
+                      {t.stream || "—"} · {t.years_experience ?? 0} yrs exp · {t.documents_count ?? 0} docs · Updated {String(t.submitted_at).slice(0, 10)}
+                    </div>
                   </div>
-                  <div className="text-xs text-[var(--mid)] mt-1">
-                    {t.stream} · {t.years_experience} yrs exp · {t.documents_count} docs · Submitted {t.submitted_at}
+                  <StatusBadge variant="green">{t.profile_completeness}% Complete</StatusBadge>
+                </div>
+
+                <div className="grid sm:grid-cols-2 gap-3 text-xs">
+                  <div className="rounded-lg bg-[var(--surface)] border border-[var(--border)] p-3">
+                    <div className="font-semibold text-[var(--dark3)] mb-1">Subjects</div>
+                    <div>{subjects.length > 0 ? subjects.join(", ") : "None listed"}</div>
+                  </div>
+                  <div className="rounded-lg bg-[var(--surface)] border border-[var(--border)] p-3">
+                    <div className="font-semibold text-[var(--dark3)] mb-1">Service Areas (Single City)</div>
+                    <div>{areas.length > 0 ? areas.join(", ") : "None listed"}</div>
                   </div>
                 </div>
-                <StatusBadge variant="green">{t.profile_completeness}% Complete</StatusBadge>
-              </div>
 
-              <div className="grid sm:grid-cols-2 gap-3 text-xs">
-                <div className="rounded-lg bg-[var(--surface)] border border-[var(--border)] p-3">
-                  <div className="font-semibold text-[var(--dark3)] mb-1">Subjects</div>
-                  <div>{t.subjects.join(", ")}</div>
-                </div>
-                <div className="rounded-lg bg-[var(--surface)] border border-[var(--border)] p-3">
-                  <div className="font-semibold text-[var(--dark3)] mb-1">Service Areas (Single City)</div>
-                  <div>{t.service_areas.join(", ")}</div>
-                </div>
-              </div>
+                <input
+                  className="gk-input text-xs"
+                  placeholder="Optional note / rejection reason"
+                  value={reasons[t.id] || ""}
+                  onChange={(e) => setReasons((prev) => ({ ...prev, [t.id]: e.target.value }))}
+                />
 
-              <div className="flex flex-wrap gap-2 pt-1">
-                <button
-                  type="button"
-                  disabled={t.ocr_status === "MANUAL_REDACTION_REQUIRED"}
-                  onClick={() => act(t.id, "APPROVE", t.full_name)}
-                  className="gk-btn-primary text-xs"
-                >
-                  <Check className="w-3.5 h-3.5" /> Approve
-                </button>
-                <button
-                  type="button"
-                  onClick={() => act(t.id, "WAITLIST", t.full_name)}
-                  className="gk-btn-outline text-xs"
-                >
-                  <Clock className="w-3.5 h-3.5" /> Waitlist
-                </button>
-                <button
-                  type="button"
-                  onClick={() => act(t.id, "REJECT", t.full_name)}
-                  className="gk-btn-outline text-xs border-[var(--red)]/30 text-[var(--red)]"
-                >
-                  <X className="w-3.5 h-3.5" /> Reject with Reason
-                </button>
-                {t.ocr_status === "MANUAL_REDACTION_REQUIRED" && (
-                  <span className="text-[11px] text-[var(--amber)] self-center font-medium">
-                    Complete manual redaction in /staff before approving.
-                  </span>
-                )}
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={needsRedaction || busyId === t.id}
+                    onClick={() => act(t.id, "APPROVE", t.full_name)}
+                    className="gk-btn-primary text-xs disabled:opacity-50"
+                  >
+                    <Check className="w-3.5 h-3.5" /> Approve
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyId === t.id}
+                    onClick={() => act(t.id, "WAITLIST", t.full_name)}
+                    className="gk-btn-outline text-xs"
+                  >
+                    <Clock className="w-3.5 h-3.5" /> Waitlist
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyId === t.id}
+                    onClick={() => act(t.id, "REJECT", t.full_name)}
+                    className="gk-btn-outline text-xs border-[var(--red)]/30 text-[var(--red)]"
+                  >
+                    <X className="w-3.5 h-3.5" /> Reject with Reason
+                  </button>
+                  {needsRedaction && (
+                    <span className="text-[11px] text-[var(--amber)] self-center font-medium">
+                      Complete manual redaction in /staff before approving.
+                    </span>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

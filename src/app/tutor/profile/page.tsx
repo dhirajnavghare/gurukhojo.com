@@ -1,19 +1,83 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Lock, Save, Send } from "lucide-react";
 import { useRole } from "@/lib/role-context";
 import { StatusBadge } from "@/components/StatusBadge";
 
 export default function TutorEditProfilePage() {
   const { showToast } = useRole();
-  const [bio, setBio] = useState(
-    "M.Sc. Physics (Gold Medalist) with 8 years coaching CBSE Class 11–12 and JEE aspirants across Dharampeth and Ramdaspeth."
-  );
-  const [areas, setAreas] = useState("Dharampeth, Ramdaspeth, Sitabuldi");
-  const [fieldName, setFieldName] = useState("Subjects");
+  const [bio, setBio] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [fieldName, setFieldName] = useState("stream");
   const [proposedValue, setProposedValue] = useState("");
   const [reason, setReason] = useState("");
+  const [submittingReq, setSubmittingReq] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/v1/tutor/profile", { credentials: "same-origin" })
+      .then(async (r) => {
+        if (!r.ok) return;
+        const data = (await r.json()) as { bio?: string | null };
+        if (typeof data.bio === "string") setBio(data.bio);
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  const handleSaveBio = async () => {
+    setError(null);
+    setSaving(true);
+    try {
+      const res = await fetch("/api/v1/tutor/profile", {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bio }),
+      });
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { message?: string };
+        setError(errData.message || "Could not save profile changes.");
+        return;
+      }
+      showToast("Profile updated successfully.");
+    } catch {
+      setError("Network error while saving profile.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUpdateRequest = async () => {
+    setError(null);
+    setSubmittingReq(true);
+    try {
+      const res = await fetch("/api/v1/tutor/update-request", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          field_name: fieldName,
+          new_value: proposedValue.trim(),
+          reason: reason.trim(),
+        }),
+      });
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { message?: string };
+        setError(errData.message || "Could not submit update request.");
+        return;
+      }
+      showToast(`Update request submitted for ${fieldName}.`);
+      setProposedValue("");
+      setReason("");
+    } catch {
+      setError("Network error submitting update request.");
+    } finally {
+      setSubmittingReq(false);
+    }
+  };
 
   return (
     <div className="max-w-4xl space-y-5">
@@ -22,11 +86,16 @@ export default function TutorEditProfilePage() {
           Edit Profile &amp; Locked Field Requests
         </h1>
         <p className="text-sm text-[var(--mid)]">
-          Bio, photo, and service areas are freely editable. Subjects, stream, levels, and educational documents are locked post-approval (§8.4).
+          Bio and service areas are freely editable. Subjects, stream, classes, and qualification documents require admin review after approval.
         </p>
       </div>
 
-      {/* Freely Editable */}
+      {error && (
+        <div role="alert" className="rounded-xl bg-[var(--red-light)] border border-[var(--red)]/25 px-4 py-3 text-xs text-[var(--red)] font-medium">
+          {error}
+        </div>
+      )}
+
       <div className="gk-card p-5 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-[var(--dark)]">Freely Editable Fields</h2>
@@ -35,39 +104,23 @@ export default function TutorEditProfilePage() {
         <div>
           <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Bio</label>
           <textarea
-            className="gk-input min-h-[90px]"
+            className="gk-input min-h-[100px]"
+            disabled={loading}
+            placeholder={loading ? "Loading profile…" : "Describe your teaching experience, subjects, and approach..."}
             value={bio}
             onChange={(e) => setBio(e.target.value)}
           />
         </div>
-        <div>
-          <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
-            Service Areas (Max 5, same city)
-          </label>
-          <input
-            className="gk-input"
-            value={areas}
-            onChange={(e) => setAreas(e.target.value)}
-          />
-        </div>
         <button
           type="button"
-          onClick={async () => {
-            await fetch("/api/v1/tutor/profile", {
-              method: "PUT",
-              credentials: "same-origin",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ bio }),
-            }).catch(() => {});
-            showToast("Profile updated & search cache invalidated!");
-          }}
+          disabled={saving || loading}
+          onClick={() => void handleSaveBio()}
           className="gk-btn-primary text-xs"
         >
-          <Save className="w-3.5 h-3.5" /> Save Changes
+          <Save className="w-3.5 h-3.5" /> {saving ? "Saving…" : "Save Changes"}
         </button>
       </div>
 
-      {/* Locked Fields + Update Request */}
       <div className="gk-card p-5 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-[var(--dark)] flex items-center gap-1.5">
@@ -78,32 +131,24 @@ export default function TutorEditProfilePage() {
         </div>
 
         <p className="text-xs text-[var(--mid)]">
-          Existing verified data remains active until Main Admin approves the requested change.
+          Your existing approved details stay active until the requested change is reviewed.
         </p>
 
         <div className="grid sm:grid-cols-2 gap-3">
           <div>
-            <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
-              Locked Field
-            </label>
-            <select
-              className="gk-input"
-              value={fieldName}
-              onChange={(e) => setFieldName(e.target.value)}
-            >
-              <option>Subjects</option>
-              <option>Stream</option>
-              <option>Classes / Levels</option>
-              <option>Educational Documents</option>
+            <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Locked Field</label>
+            <select className="gk-input" value={fieldName} onChange={(e) => setFieldName(e.target.value)}>
+              <option value="stream">Stream</option>
+              <option value="subjects">Subjects</option>
+              <option value="classes">Classes / Levels</option>
+              <option value="educational_documents">Educational Documents</option>
             </select>
           </div>
           <div>
-            <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
-              Proposed New Value
-            </label>
+            <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Proposed New Value</label>
             <input
               className="gk-input"
-              placeholder="e.g. + Chemistry (Class 11–12)"
+              placeholder="e.g. Science or Physics (Class 11–12)"
               value={proposedValue}
               onChange={(e) => setProposedValue(e.target.value)}
             />
@@ -111,9 +156,7 @@ export default function TutorEditProfilePage() {
         </div>
 
         <div>
-          <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
-            Reason / Proof Summary
-          </label>
+          <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Reason / Proof Summary</label>
           <textarea
             className="gk-input min-h-[70px]"
             placeholder="Explain why this locked field should be updated..."
@@ -124,21 +167,11 @@ export default function TutorEditProfilePage() {
 
         <button
           type="button"
-          disabled={!proposedValue.trim() || !reason.trim()}
-          onClick={async () => {
-            await fetch("/api/v1/tutor/update-request", {
-              method: "POST",
-              credentials: "same-origin",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ field_name: fieldName, new_value: proposedValue, reason }),
-            }).catch(() => {});
-            showToast(`Update Request submitted for ${fieldName}`);
-            setProposedValue("");
-            setReason("");
-          }}
+          disabled={!proposedValue.trim() || !reason.trim() || submittingReq}
+          onClick={() => void handleUpdateRequest()}
           className="gk-btn-primary text-xs"
         >
-          <Send className="w-3.5 h-3.5" /> Submit Update Request
+          <Send className="w-3.5 h-3.5" /> {submittingReq ? "Submitting…" : "Submit Update Request"}
         </button>
       </div>
     </div>

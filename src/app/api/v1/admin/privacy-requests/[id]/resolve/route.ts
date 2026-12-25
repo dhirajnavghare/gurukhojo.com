@@ -27,9 +27,12 @@ export async function POST(
   const auth = await requireAuth(req, ["MAIN_ADMIN"]);
   if ("error" in auth) return auth.error;
   const { id } = await context.params;
-  const { status = "RESOLVED" } = (await req.json().catch(() => ({}))) as {
-    status?: "IN_PROGRESS" | "RESOLVED" | "REJECTED";
+  const { status = "COMPLETED" } = (await req.json().catch(() => ({}))) as {
+    status?: "IN_PROGRESS" | "COMPLETED" | "REJECTED";
   };
+  if (status !== "IN_PROGRESS" && status !== "COMPLETED" && status !== "REJECTED") {
+    return apiError("VALIDATION_ERROR", "status must be IN_PROGRESS, COMPLETED, or REJECTED.", 400);
+  }
 
   const pool = getMysqlPool();
   if (!pool) {
@@ -51,7 +54,7 @@ export async function POST(
     const pr = reqRows[0];
     let deletedDocs = 0;
 
-    if (status === "RESOLVED" && pr.request_type === "ERASURE" && pr.user_id) {
+    if (status === "COMPLETED" && pr.request_type === "ERASURE" && pr.user_id) {
       const [uRows] = await conn.query<RowDataPacket[]>(
         "SELECT id, role, mobile FROM users WHERE id = ? AND deleted_at IS NULL FOR UPDATE",
         [pr.user_id]

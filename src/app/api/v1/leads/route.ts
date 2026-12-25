@@ -7,12 +7,49 @@ import {
   hmacKeyedHash,
   isDemoModeAllowed,
   isSameOriginRequest,
+  requireAuth,
   safeEqual,
 } from "@/lib/server/auth";
 import { checkLeadFraud } from "@/lib/server/fraud";
 import { notifyMainAdmins } from "@/lib/server/governance";
 import { matchLead } from "@/lib/server/lead-engine";
 import { haversineKm } from "@/lib/server/matching-utils";
+
+/**
+ * GET /api/v1/leads — Returns the authenticated student's own submitted leads
+ * (includes accepted_tutor_id for accurate complaint filing, never other users' leads).
+ */
+export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req, ["STUDENT", "MAIN_ADMIN"]);
+  if ("error" in auth) return auth.error;
+  const pool = getMysqlPool();
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ leads: [] });
+  }
+
+  const where = auth.user.role === "MAIN_ADMIN" ? "l.deleted_at IS NULL" : "sr.user_id = ? AND l.deleted_at IS NULL";
+  const params = auth.user.role === "MAIN_ADMIN" ? [] : [auth.user.sub];
+
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT l.id, l.status, l.accepted_by_tutor_id AS accepted_tutor_id, l.created_at,
+            sr.preferred_mode, sr.preferred_timing, sr.budget_min, sr.budget_max,
+            s.name AS subject_name, lv.name AS level_name, a.name AS area_name, c.name AS city_name,
+            tu.full_name AS assigned_tutor_name
+     FROM leads l
+     JOIN student_requirements sr ON sr.id = l.requirement_id
+     JOIN subjects s ON s.id = sr.subject_id
+     JOIN levels lv ON lv.id = sr.level_id
+     JOIN areas a ON a.id = sr.area_id
+     JOIN cities c ON c.id = a.city_id
+     LEFT JOIN tutor_profiles tp ON tp.id = l.accepted_by_tutor_id
+     LEFT JOIN users tu ON tu.id = tp.user_id
+     WHERE ${where}
+     ORDER BY l.created_at DESC LIMIT 50`,
+    params
+  );
+  return NextResponse.json({ leads: rows });
+}
 
 /**
  * POST /api/v1/leads

@@ -181,6 +181,8 @@ export default function TutorProfilePage() {
         open={reqOpen}
         onClose={() => setReqOpen(false)}
         preselectedTutorName={tutor.full_name}
+        defaultSubjectId={tutor.subjects[0]?.subject_id || ""}
+        defaultLevelId={tutor.subjects[0]?.level_id || ""}
       />
     </div>
   );

@@ -279,4 +279,58 @@ test("Synchronization: TS enums match MySQL schema enums exactly", () => {
   assert.ok(types.includes('"WARNING_ISSUED"'));
   assert.ok(types.includes('"RESOLVED_NO_ACTION"'));
   assert.equal(types.includes('"DISMISSED"'), false, "TS ComplaintStatus must match SQL enum");
+
+  const sql003 = fs.readFileSync(
+    path.join(root, "database/mysql/migrations/003_settings_feedback.sql"),
+    "utf8"
+  );
+  assert.match(sql003, /'COMPLETED'/);
+  const privacyResolve = fs.readFileSync(
+    path.join(root, "src/app/api/v1/admin/privacy-requests/[id]/resolve/route.ts"),
+    "utf8"
+  );
+  assert.equal(privacyResolve.includes('"RESOLVED"'), false, "privacy-requests status enum uses COMPLETED, not RESOLVED");
+  assert.match(privacyResolve, /"COMPLETED"/);
+});
+
+test("Functional audit regression: zero MOCK_* imports and real API wiring across all portals", () => {
+  const root = process.cwd();
+  const portalDirs = ["admin", "staff", "agency", "tutor", "student"];
+  const walk = (dir) =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name);
+      return entry.isDirectory() ? walk(full) : full;
+    });
+  for (const d of portalDirs) {
+    for (const file of walk(path.join(root, "src/app", d))) {
+      if (!/\.(ts|tsx)$/.test(file)) continue;
+      const src = fs.readFileSync(file, "utf8");
+      assert.equal(
+        /from\s+["']@\/lib\/mock-data["']|\bMOCK_/.test(src),
+        false,
+        `Unexpected mock data import/usage in authenticated portal ${file}`
+      );
+    }
+  }
+
+  const studentSrc = fs.readFileSync(path.join(root, "src/app/student/page.tsx"), "utf8");
+  assert.match(studentSrc, /accepted_tutor_id/);
+  assert.match(studentSrc, /\/api\/v1\/leads/);
+
+  const wizardSrc = fs.readFileSync(path.join(root, "src/app/tutor/wizard/page.tsx"), "utf8");
+  assert.match(wizardSrc, /new FormData\(\)/);
+  assert.match(wizardSrc, /\/api\/v1\/tutor\/documents/);
+
+  const agencyOnb = fs.readFileSync(path.join(root, "src/app/agency/onboarding/page.tsx"), "utf8");
+  assert.match(agencyOnb, /setup_token/);
+
+  const adminLeads = fs.readFileSync(path.join(root, "src/app/admin/leads/page.tsx"), "utf8");
+  assert.match(adminLeads, /\/reassign/);
+
+  const adminGov = fs.readFileSync(path.join(root, "src/app/admin/governance/page.tsx"), "utf8");
+  assert.match(adminGov, /\/api\/v1\/admin\/update-requests/);
+
+  const adminTs = fs.readFileSync(path.join(root, "src/app/admin/trust-safety/page.tsx"), "utf8");
+  assert.match(adminTs, /\/api\/v1\/admin\/complaints/);
+  assert.match(adminTs, /\/resolve/);
 });

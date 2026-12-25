@@ -20,7 +20,23 @@ export async function GET(req: NextRequest) {
     [auth.user.sub]
   );
   if (rows.length === 0) return apiError("TUTOR_NOT_FOUND", "Tutor profile not found.", 404);
-  return NextResponse.json(rows[0]);
+  const profile = rows[0];
+  const [subjects] = await pool.query<RowDataPacket[]>(
+    "SELECT subject_id, level_id FROM tutor_subjects WHERE tutor_id = ?",
+    [profile.id]
+  );
+  const [areas] = await pool.query<RowDataPacket[]>(
+    "SELECT area_id FROM tutor_service_areas WHERE tutor_id = ?",
+    [profile.id]
+  );
+  return NextResponse.json({
+    ...profile,
+    subject_pairs: subjects.map((s) => ({
+      subject_id: String(s.subject_id),
+      level_id: String(s.level_id),
+    })),
+    service_area_ids: areas.map((a) => String(a.area_id)),
+  });
 }
 
 /** Handles freely editable fields + wizard step1/2/3 updates with §2.3 completeness recalculation. */
