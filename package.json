@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "node scripts/migrate.mjs --if-configured && node scripts/schema-verify.mjs --if-configured && next build",
+    "build": "node scripts/migrate.mjs --if-configured && node scripts/schema-verify.mjs --if-configured && node scripts/seed-reference.mjs --if-configured && node scripts/bootstrap-admin.mjs --if-configured && next build",
     "start": "next start",
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
@@ -17,14 +17,18 @@
     "test:e2e:coverage": "node scripts/check-e2e-coverage.mjs",
     "test:e2e": "playwright test",
     "test:e2e:cleanup": "node tests/e2e/cleanup.mjs",
-    "quality-gate": "npm audit --audit-level=high && npm run typecheck && npm run lint && npm run test:unit && npm run test:e2e:coverage && npm run db:migrate:dry && npm run db:verify:static && npm run build",
+    "quality-gate": "npm audit --audit-level=high && npm run typecheck && npm run lint && npm run test:unit && npm run test:e2e:coverage && npm run db:migrate:dry && npm run db:verify:static && npm run db:seed:dry && npm run db:bootstrap-admin:dry && npm run build",
     "db:migrate": "node scripts/migrate.mjs",
     "db:migrate:status": "node scripts/migrate.mjs --status",
     "db:migrate:dry": "node scripts/migrate.mjs --dry-run",
     "db:verify": "node scripts/schema-verify.mjs",
     "db:verify:static": "node scripts/schema-verify.mjs --static",
-    "db:seed": "node scripts/migrate.mjs --seed",
-    "deploy": "npm run db:migrate && next build"
+    "db:seed": "node scripts/seed-reference.mjs",
+    "db:seed:dry": "node scripts/seed-reference.mjs --dry-run",
+    "db:seed:demo": "node scripts/migrate.mjs --seed",
+    "db:bootstrap-admin": "node scripts/bootstrap-admin.mjs",
+    "db:bootstrap-admin:dry": "node scripts/bootstrap-admin.mjs --dry-run",
+    "deploy": "npm run db:migrate && npm run db:verify && npm run db:seed && node scripts/bootstrap-admin.mjs --if-configured && next build"
   },
   "dependencies": {
     "lucide-react": "^1.96.0",
