@@ -25,28 +25,12 @@ async function check(label, fn) {
 async function main() {
   console.log(`Running full live test suite against ${BASE}\n`);
 
-  // 1. All application & SEO routes
+  // 1. Public & SEO routes (must return 200 without login)
   const pages = [
     "/",
     "/search",
     "/tutors/tutor-priya",
     "/auth",
-    "/student",
-    "/tutor",
-    "/tutor/wizard",
-    "/tutor/profile",
-    "/tutor/schedule",
-    "/agency",
-    "/agency/staff",
-    "/agency/onboarding",
-    "/staff",
-    "/admin",
-    "/admin/verification",
-    "/admin/leads",
-    "/admin/governance",
-    "/admin/trust-safety",
-    "/admin/feedback",
-    "/admin/settings",
     "/privacy",
     "/terms",
     "/disclaimer",
@@ -64,6 +48,43 @@ async function main() {
       assert.equal(res.status, 200, `Expected 200, got ${res.status}`);
     });
   }
+
+  // 1b. Protected portal routes (must redirect unauthenticated AND forged cookies to /auth)
+  const protectedPages = [
+    "/student",
+    "/tutor",
+    "/tutor/wizard",
+    "/tutor/profile",
+    "/tutor/schedule",
+    "/agency",
+    "/agency/staff",
+    "/agency/onboarding",
+    "/staff",
+    "/admin",
+    "/admin/verification",
+    "/admin/leads",
+    "/admin/governance",
+    "/admin/trust-safety",
+    "/admin/feedback",
+    "/admin/settings",
+  ];
+
+  for (const p of protectedPages) {
+    await check(`GET ${p} redirects unauthenticated -> /auth`, async () => {
+      const res = await fetch(`${BASE}${p}`, { redirect: "manual" });
+      assert.ok(res.status === 307 || res.status === 302, `Expected redirect on ${p}, got ${res.status}`);
+      assert.ok((res.headers.get("location") || "").startsWith("/auth"), `Expected redirect to /auth`);
+    });
+  }
+
+  await check("GET /admin rejects forged gk_jwt cookie -> /auth", async () => {
+    const res = await fetch(`${BASE}/admin`, {
+      redirect: "manual",
+      headers: { Cookie: "gk_jwt=forged.invalid.token" },
+    });
+    assert.ok(res.status === 307 || res.status === 302);
+    assert.ok((res.headers.get("location") || "").startsWith("/auth"));
+  });
 
   // 2. Security Headers (production CSP must NOT allow unsafe-eval)
   await check("Security headers hardened on /", async () => {
