@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
-import { requireAuth } from "@/lib/server/auth";
+import { apiError, isDemoModeAllowed, requireAuth } from "@/lib/server/auth";
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req);
@@ -9,6 +9,7 @@ export async function GET(req: NextRequest) {
 
   const pool = getMysqlPool();
   if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
     return NextResponse.json({
       user_id: auth.user.sub,
       role: auth.user.role,

@@ -1,14 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
-import { apiError, requireAuth, writeAuditLog } from "@/lib/server/auth";
+import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth, writeAuditLog } from "@/lib/server/auth";
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req, ["MAIN_ADMIN"]);
   if ("error" in auth) return auth.error;
   const status = req.nextUrl.searchParams.get("status");
   const pool = getMysqlPool();
-  if (!pool) return NextResponse.json({ leads: [] });
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ leads: [] });
+  }
 
   const params: string[] = [];
   const where = ["l.deleted_at IS NULL"];
@@ -38,6 +41,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  if (!isSameOriginRequest(req)) return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
   const auth = await requireAuth(req, ["MAIN_ADMIN"]);
   if ("error" in auth) return auth.error;
   const { lead_id, tutor_id, reason } = (await req.json().catch(() => ({}))) as {
@@ -49,7 +53,10 @@ export async function POST(req: NextRequest) {
     return apiError("VALIDATION_ERROR", "lead_id and tutor_id required.", 400);
   }
   const pool = getMysqlPool();
-  if (!pool) return NextResponse.json({ lead_id, tutor_id, reassigned: true });
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ lead_id, tutor_id, reassigned: true });
+  }
 
   const conn = await pool.getConnection();
   try {

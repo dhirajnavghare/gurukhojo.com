@@ -8,6 +8,7 @@ import {
   getClientIp,
   hashOtp,
   isDemoModeAllowed,
+  isSameOriginRequest,
 } from "@/lib/server/auth";
 import { checkRateLimit } from "@/lib/server/rate-limit";
 import { sendEmail, sendSms } from "@/lib/server/integrations";
@@ -20,6 +21,9 @@ const VALID_PURPOSES = new Set([
 ]);
 
 export async function POST(req: NextRequest) {
+  if (!isSameOriginRequest(req)) {
+    return apiError("FORBIDDEN", "Cross-origin OTP request rejected.", 403);
+  }
   // Fast in-memory IP backpressure before touching MySQL
   const ip = getClientIp(req) || "unknown";
   const rl = checkRateLimit(`otp_ip:${ip}`, 20, 60 * 60 * 1000);

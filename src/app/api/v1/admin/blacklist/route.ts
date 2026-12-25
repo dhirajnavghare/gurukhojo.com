@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
-import { apiError, isSameOriginRequest, requireAuth, writeAuditLog } from "@/lib/server/auth";
+import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth, writeAuditLog } from "@/lib/server/auth";
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req, ["MAIN_ADMIN"]);
   if ("error" in auth) return auth.error;
   const pool = getMysqlPool();
-  if (!pool) return NextResponse.json({ blacklist: [] });
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ blacklist: [] });
+  }
 
   const [rows] = await pool.query<RowDataPacket[]>(
     "SELECT id, mobile, reason, created_at FROM student_blacklist ORDER BY created_at DESC"
@@ -28,7 +31,10 @@ export async function POST(req: NextRequest) {
     return apiError("VALIDATION_ERROR", "Valid 10-digit mobile and reason required.", 400);
   }
   const pool = getMysqlPool();
-  if (!pool) return NextResponse.json({ id: uuidv7(), mobile: clean });
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ id: uuidv7(), mobile: clean });
+  }
 
   const id = uuidv7();
   await pool.query(
@@ -52,7 +58,11 @@ export async function DELETE(req: NextRequest) {
   if ("error" in auth) return auth.error;
   const mobile = (req.nextUrl.searchParams.get("mobile") || "").replace(/\D/g, "");
   const pool = getMysqlPool();
-  if (pool && mobile) {
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ removed: mobile });
+  }
+  if (mobile) {
     await pool.query("DELETE FROM student_blacklist WHERE mobile = ?", [mobile]);
   }
   return NextResponse.json({ removed: mobile });

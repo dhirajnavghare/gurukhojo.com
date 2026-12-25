@@ -93,7 +93,18 @@ export default function AuthPage() {
         setStudentSessionMode("OTP_TEMP");
       }
       showToast(`Signed in as ${ROLE_META[mappedRole]?.label ?? mappedRole}`);
-      router.push(ROLE_META[mappedRole]?.homePath ?? "/");
+      const nextParam =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("next")
+          : null;
+      const safeNext =
+        nextParam &&
+        nextParam.startsWith("/") &&
+        !nextParam.startsWith("//") &&
+        !nextParam.includes("\\")
+          ? nextParam
+          : null;
+      router.push(safeNext ?? ROLE_META[mappedRole]?.homePath ?? "/");
     } catch (err) {
       setAttemptsLeft((a) => Math.max(0, a - 1));
       setError(err instanceof Error ? err.message : "Invalid OTP");

@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
-import { apiError, requireAuth } from "@/lib/server/auth";
+import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth } from "@/lib/server/auth";
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req, ["TUTOR"]);
   if ("error" in auth) return auth.error;
   const pool = getMysqlPool();
-  if (!pool) return NextResponse.json({ message: "Demo mode", completeness: 100 });
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ message: "Demo mode", completeness: 100 });
+  }
 
   const [rows] = await pool.query<RowDataPacket[]>(
     "SELECT * FROM tutor_profiles WHERE user_id = ? LIMIT 1",
@@ -19,11 +22,15 @@ export async function GET(req: NextRequest) {
 
 /** Handles freely editable fields + wizard step1/2/3 updates with §2.3 completeness recalculation. */
 export async function PUT(req: NextRequest) {
+  if (!isSameOriginRequest(req)) return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
   const auth = await requireAuth(req, ["TUTOR"]);
   if ("error" in auth) return auth.error;
   const body = await req.json().catch(() => ({}));
   const pool = getMysqlPool();
-  if (!pool) return NextResponse.json({ message: "Profile updated (demo)", profile_completeness: 100 });
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ message: "Profile updated (demo)", profile_completeness: 100 });
+  }
 
   const [tpRows] = await pool.query<RowDataPacket[]>(
     "SELECT id, is_verified FROM tutor_profiles WHERE user_id = ? LIMIT 1",

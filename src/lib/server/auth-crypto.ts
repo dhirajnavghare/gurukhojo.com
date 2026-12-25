@@ -1,0 +1,56 @@
+import crypto from "node:crypto";
+import type { UserRole } from "../types";
+
+export const VALID_ROLES = new Set<UserRole>([
+  "PUBLIC",
+  "STUDENT",
+  "TUTOR",
+  "AGENCY_ADMIN",
+  "STAFF",
+  "MAIN_ADMIN",
+]);
+
+export function b64urlEncode(input: string | Buffer): string {
+  return Buffer.from(input)
+    .toString("base64")
+    .replace(/=/g, "")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_");
+}
+
+export function b64urlDecode(input: string): string {
+  const pad = "=".repeat((4 - (input.length % 4)) % 4);
+  return Buffer.from(input.replace(/-/g, "+").replace(/_/g, "/") + pad, "base64").toString("utf8");
+}
+
+export function sha256Hex(value: string): string {
+  return crypto.createHash("sha256").update(value).digest("hex");
+}
+
+export function hashOtp(otp: string, salt: string): string {
+  return sha256Hex(`${otp}||${salt}`);
+}
+
+export function generateOtpCode(): string {
+  return String(crypto.randomInt(100000, 999999));
+}
+
+export function generateSalt(): string {
+  return crypto.randomBytes(16).toString("hex");
+}
+
+export function safeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+/** Validate safe relative post-login redirect paths (blocks open redirects). */
+export function sanitizeRedirectPath(nextPath: string | null | undefined, fallback = "/"): string {
+  if (!nextPath) return fallback;
+  if (!nextPath.startsWith("/") || nextPath.startsWith("//") || nextPath.includes("\\")) {
+    return fallback;
+  }
+  return nextPath;
+}

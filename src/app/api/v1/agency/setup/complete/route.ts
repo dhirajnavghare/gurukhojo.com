@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
-import { apiError, requireAuth } from "@/lib/server/auth";
+import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth } from "@/lib/server/auth";
 import { isValidGstin } from "@/lib/server/integrations";
 
 export async function POST(req: NextRequest) {
+  if (!isSameOriginRequest(req)) return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
   const auth = await requireAuth(req, ["AGENCY_ADMIN"]);
   if ("error" in auth) return auth.error;
   const { agency_name, contact_person, city_id, gst_number } = (await req.json().catch(() => ({}))) as {
@@ -17,7 +18,10 @@ export async function POST(req: NextRequest) {
     return apiError("VALIDATION_ERROR", "Valid agency_name and 15-char GSTIN required (§20.3).", 400);
   }
   const pool = getMysqlPool();
-  if (!pool) return NextResponse.json({ message: "Agency setup complete (demo)", status: "ACTIVE" });
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ message: "Agency setup complete (demo)", status: "ACTIVE" });
+  }
 
   await pool.query(
     `UPDATE agency_profiles

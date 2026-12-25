@@ -11,7 +11,7 @@ export async function GET(
   if ("error" in auth) return auth.error;
   const { id } = await context.params;
   const pool = getMysqlPool();
-  if (!pool) return apiError("NOT_FOUND", "MySQL not configured", 404);
+  if (!pool) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
 
   // Enforce row-level ownership (prevents IDOR across students/tutors/agencies)
   const [rows] = await pool.query<RowDataPacket[]>(

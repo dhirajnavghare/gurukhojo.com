@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
-import { apiError, isMockFallbackAllowed, isSameOriginRequest } from "@/lib/server/auth";
+import { apiError, getAuthUser, isDemoModeAllowed, isSameOriginRequest, safeEqual, sha256Hex } from "@/lib/server/auth";
 import { matchLead } from "@/lib/server/lead-engine";
 
 /**
@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
 
   const pool = getMysqlPool();
   if (!pool) {
-    if (!isMockFallbackAllowed()) {
+    if (!isDemoModeAllowed()) {
       return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
     }
     return NextResponse.json({
@@ -55,6 +55,27 @@ export async function POST(req: NextRequest) {
       estimated_wait_minutes: 15,
       source: "demo",
     });
+  }
+
+  // Blueprint §6.3 & §11.1: Live lead submission requires a verified OTP session JWT
+  const authUser = await getAuthUser(req);
+  if (!authUser && !isDemoModeAllowed()) {
+    return apiError(
+      "UNAUTHORIZED",
+      "Verify your mobile number via OTP before submitting a requirement.",
+      401
+    );
+  }
+  if (
+    authUser &&
+    authUser.role !== "MAIN_ADMIN" &&
+    !safeEqual(sha256Hex(cleanMobile), authUser.mobile_hash)
+  ) {
+    return apiError(
+      "FORBIDDEN",
+      "Contact mobile must match the OTP-verified session mobile number.",
+      403
+    );
   }
 
   const conn = await pool.getConnection();
@@ -102,11 +123,12 @@ export async function POST(req: NextRequest) {
 
     await conn.query(
       `INSERT INTO student_requirements (
-         id, subject_id, level_id, area_id, preferred_mode, preferred_timing,
+         id, user_id, subject_id, level_id, area_id, preferred_mode, preferred_timing,
          budget_min, budget_max, contact_name, contact_mobile
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         requirementId,
+        authUser?.sub ?? null,
         subject_id,
         level_id,
         area_id,

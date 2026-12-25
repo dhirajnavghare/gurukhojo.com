@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
-import { requireAuth } from "@/lib/server/auth";
+import { apiError, isDemoModeAllowed, requireAuth } from "@/lib/server/auth";
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req, ["STAFF", "MAIN_ADMIN"]);
   if ("error" in auth) return auth.error;
   const pool = getMysqlPool();
-  if (!pool) return NextResponse.json({ documents: [] });
+  if (!pool) {
+    if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
+    return NextResponse.json({ documents: [] });
+  }
 
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT td.id, td.tutor_id, u.full_name AS tutor_name, td.doc_type, td.original_name,
