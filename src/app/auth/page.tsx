@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import React, { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { AlertCircle, CheckCircle2, Lock, Mail, ShieldCheck, Smartphone } from "lucide-react";
 import { fetchCapabilities, requestOtp, verifyOtp, type PublicCapabilities } from "@/lib/api";
@@ -11,15 +11,28 @@ import { StatusBadge } from "@/components/StatusBadge";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export default function AuthPage() {
+function resolvePurposeFromParams(searchParams: { get(name: string): string | null }): OtpPurpose {
+  const rawPurpose = searchParams.get("purpose")?.toUpperCase();
+  if (rawPurpose === "REGISTRATION" || rawPurpose === "LEAD_SUBMIT" || rawPurpose === "LOGIN") {
+    return rawPurpose;
+  }
+  const nextParam = searchParams.get("next") || "";
+  if (nextParam === "/tutor/wizard" || nextParam.startsWith("/tutor/wizard?")) {
+    return "REGISTRATION";
+  }
+  return "LOGIN";
+}
+
+function AuthPageContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { setRole, setStudentSessionMode, showToast } = useRole();
 
   const [caps, setCaps] = useState<PublicCapabilities | null>(null);
   const [authView, setAuthView] = useState<"OTP" | "PASSWORD" | "FORGOT" | "RESET">("OTP");
   const [channel, setChannel] = useState<"EMAIL" | "SMS">("SMS");
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [purpose, setPurpose] = useState<OtpPurpose>("LEAD_SUBMIT");
+  const [purpose, setPurpose] = useState<OtpPurpose>(() => resolvePurposeFromParams(searchParams));
   const [mobile, setMobile] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -42,14 +55,16 @@ export default function AuthPage() {
   const isPreview = process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true";
 
   useEffect(() => {
-    let active = true;
-    if (typeof window !== "undefined") {
-      const rt = new URLSearchParams(window.location.search).get("reset_token");
-      if (rt) {
-        setResetToken(rt);
-        setAuthView("RESET");
-      }
+    const rt = searchParams.get("reset_token");
+    if (rt) {
+      setResetToken(rt);
+      setAuthView("RESET");
     }
+    setPurpose(resolvePurposeFromParams(searchParams));
+  }, [searchParams]);
+
+  useEffect(() => {
+    let active = true;
     fetchCapabilities().then((data) => {
       if (!active || !data) return;
       setCaps(data);
@@ -57,11 +72,17 @@ export default function AuthPage() {
       else if (data.sms_auth_enabled && !data.email_auth_enabled) setChannel("SMS");
       else if (data.email_auth_enabled) setChannel("EMAIL");
       setCountdown(data.otp_ttl_seconds || 300);
+      setPurpose((current) => {
+        if (isPreview || data.auth_mode === "DISABLED") return current;
+        if (current === "REGISTRATION" && data.features.tutor_registration === false) return "LOGIN";
+        if (current === "LEAD_SUBMIT" && data.features.student_registration === false) return "LOGIN";
+        return current;
+      });
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [isPreview]);
 
   useEffect(() => {
     if (step !== 2 || countdown <= 0) return;
@@ -81,8 +102,12 @@ export default function AuthPage() {
   const showChannelToggle = Boolean(caps?.email_auth_enabled && caps?.sms_auth_enabled);
   const requireGuardian = caps?.require_guardian_for_minors ?? true;
   const isMinor = requireGuardian && Number(declaredAge) < 18;
-  const studentRegEnabled = caps ? caps.features.student_registration !== false : true;
-  const tutorRegEnabled = caps ? caps.features.tutor_registration !== false : true;
+  const studentRegEnabled = caps
+    ? isPreview || caps.auth_mode === "DISABLED" || caps.features.student_registration !== false
+    : true;
+  const tutorRegEnabled = caps
+    ? isPreview || caps.auth_mode === "DISABLED" || caps.features.tutor_registration !== false
+    : true;
 
   const mm = String(Math.floor(countdown / 60)).padStart(2, "0");
   const ss = String(countdown % 60).padStart(2, "0");
@@ -783,5 +808,19 @@ export default function AuthPage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function AuthPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="max-w-lg mx-auto py-12 text-center text-sm text-[var(--mid)]">
+          Loading sign-in…
+        </div>
+      }
+    >
+      <AuthPageContent />
+    </Suspense>
   );
 }
