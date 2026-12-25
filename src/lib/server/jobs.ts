@@ -312,7 +312,9 @@ export async function runBackgroundJob(job: JobName) {
 
   if (shouldRun("daily_lead_count_reset")) {
     const [r] = await pool.query<ResultSetHeader>(
-      "UPDATE tutor_profiles SET lead_count_today = 0, lead_day_date = CURDATE()"
+      `UPDATE tutor_profiles
+       SET lead_count_today = 0, lead_day_date = CURDATE()
+       WHERE lead_day_date IS NULL OR lead_day_date < CURDATE()`
     );
     results.daily_lead_count_reset = { reset: r.affectedRows };
   }
