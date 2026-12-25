@@ -94,11 +94,14 @@ export default function PrivacyNoticePage() {
           8. Retention, Deletion &amp; Data Rights
         </h2>
         <p>
-          You may request access to your data, correction, account erasure, or raise a privacy grievance via the{" "}
+          Under the Digital Personal Data Protection Act, 2023 and the DPDP Rules, 2025 (G.S.R. 846(E), notified 13 November 2025 — with Rules 1, 2, 17–21 active immediately, Rule 4 Consent Managers active 13 November 2026, and full substantive Data Fiduciary obligations in Rules 3, 5–16, 22, and 23 commencing 13 May 2027), you may request access to your personal data, correction, completion, account erasure, consent withdrawal, or raise a grievance via the{" "}
           <Link href="/data-rights" className="text-[var(--brand)] font-semibold underline">
             Data &amp; Privacy Rights
           </Link>{" "}
-          page. Expired/used OTP records are cleared via scheduled cleanup. Platform policy targets anonymisation or deletion of closed lead contact details after 12 months, subject to any legal retention requirement.
+          page (or by contacting the operator). Where applicable under the Act, you also have the right to nominate another individual to exercise these rights in the event of death or incapacity. Expired/used OTP records are cleared via scheduled cleanup. Platform policy targets anonymisation or deletion of closed lead contact details after 12 months, subject to any legal retention requirement (including rolling 180-day ICT log retention in India where applicable under CERT-In Directions, 2022).
+        </p>
+        <p>
+          <strong>Third-Party Processors &amp; Cross-Border Notice:</strong> Hosting, database, email (SMTP), optional SMS (MSG91), or optional cloud storage providers process data strictly to deliver platform functionality. Users should note that certain email or hosting infrastructure may route or back up technical metadata outside India unless explicitly pinned to Indian regions.
         </p>
 
         <h2 className="text-sm font-bold text-[var(--dark)] pt-2 flex items-center gap-1.5">
@@ -106,7 +109,7 @@ export default function PrivacyNoticePage() {
           9. Security Incidents &amp; Breach Response
         </h2>
         <p>
-          If a personal data breach is confirmed, the operator intends to investigate promptly, contain exposure, and notify affected users and relevant authorities as required by applicable Indian law (including the Digital Personal Data Protection Act, 2023 and CERT-In directions where applicable).
+          If a personal data breach or reportable cybersecurity incident is confirmed, the operator intends to investigate promptly, contain exposure, and notify affected users, the Data Protection Board of India (once substantive breach-notification rules commence on 13 May 2027), and CERT-In within <strong>6 hours</strong> of detection where applicable under CERT-In Directions, 2022.
         </p>
 
         <h2 className="text-sm font-bold text-[var(--dark)] pt-2 flex items-center gap-1.5">

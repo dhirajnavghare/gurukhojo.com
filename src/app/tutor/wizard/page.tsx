@@ -79,6 +79,7 @@ export default function TutorWizardPage() {
 
   // Step 4
   const [docs, setDocs] = useState<TutorDocRow[]>([]);
+  const [govDocType, setGovDocType] = useState<"VOTER_ID" | "PASSPORT" | "AADHAAR">("VOTER_ID");
   const [serverCompleteness, setServerCompleteness] = useState<number | null>(null);
   const [submittedStatus, setSubmittedStatus] = useState<string | null>(null);
 
@@ -196,7 +197,7 @@ export default function TutorWizardPage() {
 
   const uploadDocument = async (
     file: File,
-    docType: "AADHAAR" | "DEGREE_CERTIFICATE" | "SUBJECT_QUALIFICATION" | "OTHER"
+    docType: "AADHAAR" | "PASSPORT" | "VOTER_ID" | "DEGREE_CERTIFICATE" | "SUBJECT_QUALIFICATION" | "OTHER"
   ) => {
     setError(null);
     setUploading(docType);
@@ -590,8 +591,8 @@ export default function TutorWizardPage() {
                 </div>
               </div>
               <div className="grid sm:grid-cols-3 gap-3">
-                <label
-                  className={`p-4 rounded-xl border text-left space-y-1 cursor-pointer block ${
+                <div
+                  className={`p-4 rounded-xl border text-left space-y-2 ${
                     docCounts.govId >= 1
                       ? "bg-[var(--green-light)]/60 border-[var(--green)]/30"
                       : "bg-[var(--surface)] border-[var(--border)]"
@@ -600,24 +601,37 @@ export default function TutorWizardPage() {
                   <div className="text-xs font-bold text-[var(--dark)]">
                     Government ID (5MB max)
                   </div>
-                  <div className="text-[11px] text-[var(--mid)]">
-                    {uploading === "AADHAAR"
+                  <select
+                    aria-label="Government ID type"
+                    className="gk-input text-[11px] py-1"
+                    value={govDocType}
+                    onChange={(e) => setGovDocType(e.target.value as "VOTER_ID" | "PASSPORT" | "AADHAAR")}
+                  >
+                    <option value="VOTER_ID">Voter ID (Recommended)</option>
+                    <option value="PASSPORT">Passport</option>
+                    <option value="AADHAAR">Masked Aadhaar (hide first 8 digits)</option>
+                  </select>
+                  <label className="gk-btn-outline text-[11px] py-1.5 w-full text-center block cursor-pointer">
+                    {uploading === govDocType
                       ? "Uploading…"
                       : docCounts.govId >= 1
-                      ? `✓ ${docCounts.govId} uploaded (routed for redaction review)`
-                      : "Aadhaar / Passport / Voter ID (JPEG/PNG/PDF)"}
+                      ? `✓ ${docCounts.govId} uploaded (routed for redaction)`
+                      : "Choose JPEG / PNG / PDF"}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,application/pdf"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) uploadDocument(f, govDocType);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                  <div className="text-[10px] text-[var(--mid)]">
+                    If uploading Aadhaar, use a <strong>masked Aadhaar</strong> (only last 4 digits visible).
                   </div>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,application/pdf"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) uploadDocument(f, "AADHAAR");
-                      e.target.value = "";
-                    }}
-                  />
-                </label>
+                </div>
                 <label
                   className={`p-4 rounded-xl border text-left space-y-1 cursor-pointer block ${
                     docCounts.edu >= 1

@@ -43,9 +43,9 @@ export default function AcceptableUsePage() {
         </section>
 
         <section className="space-y-1.5">
-          <h2 className="text-sm font-bold text-[var(--dark)]">3. Honest Profiles &amp; Testimonials</h2>
+          <h2 className="text-sm font-bold text-[var(--dark)]">3. Honest Profiles, Coaching Ads &amp; Testimonials</h2>
           <p>
-            Tutors must list only qualifications, experience, and subjects they genuinely hold and teach. Fabricated awards, copied competitor descriptions, or misleading guarantees are prohibited.
+            Tutors and agencies must list only qualifications, experience, and subjects they genuinely hold and teach. In line with the Central Consumer Protection Authority (CCPA) Guidelines for Prevention of Misleading Advertisement in Coaching Sector, 2024, fabricated awards, unsubstantiated rank or selection guarantees, false urgency claims, copied competitor descriptions, or displaying topper outcomes without disclosing the specific course, duration, and whether it was paid or a free test series are prohibited.
           </p>
         </section>
       </div>

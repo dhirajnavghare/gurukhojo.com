@@ -379,3 +379,45 @@ test("Production readiness regression: no as-never casts, no hardcoded search ID
   assert.match(ci, /branches: \[main, qa\]/);
   assert.match(ci, /test:e2e:coverage/);
 });
+
+test("Legal compliance regression: no ®/™ claims, updated IT Rules/DPDP/CCPA notices, masked ID option", () => {
+  const root = process.cwd();
+  const walk = (dir) =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name);
+      return entry.isDirectory() ? walk(full) : full;
+    });
+  for (const file of walk(path.join(root, "src"))) {
+    if (!/\.tsx$/.test(file)) continue;
+    const src = fs.readFileSync(file, "utf8");
+    // Only allow mentioning "(®)" inside disclaimer sentences negating registration
+    const stripped = src
+      .replace(/does not claim registered trademark \(®\)/g, "")
+      .replace(/registered trademark \(®\)/g, "");
+    assert.equal(/[®™]/.test(stripped), false, `Trademark symbol found in ${file}`);
+  }
+
+  const contact = fs.readFileSync(path.join(root, "src/app/contact/page.tsx"), "utf8");
+  assert.equal(contact.includes("15 days"), false, "Outdated 15-day IT Rules resolution timeline on /contact");
+  assert.match(contact, /7 days/);
+  assert.match(contact, /Grievance Appellate Committee/);
+
+  const privacy = fs.readFileSync(path.join(root, "src/app/privacy/page.tsx"), "utf8");
+  assert.match(privacy, /DPDP Rules, 2025/);
+  assert.match(privacy, /13 May 2027/);
+  assert.match(privacy, /CERT-In Directions, 2022/);
+
+  const aup = fs.readFileSync(path.join(root, "src/app/acceptable-use/page.tsx"), "utf8");
+  assert.match(aup, /CCPA/);
+  assert.match(aup, /2024/);
+
+  const ip = fs.readFileSync(path.join(root, "src/app/intellectual-property/page.tsx"), "utf8");
+  assert.match(ip, /Nodemailer/);
+
+  const disclaimer = fs.readFileSync(path.join(root, "src/app/disclaimer/page.tsx"), "utf8");
+  assert.match(disclaimer, /1098/);
+
+  const wizard = fs.readFileSync(path.join(root, "src/app/tutor/wizard/page.tsx"), "utf8");
+  assert.match(wizard, /masked Aadhaar/i);
+  assert.match(wizard, /VOTER_ID/);
+});
