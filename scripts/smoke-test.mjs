@@ -258,7 +258,6 @@ async function main() {
     ["POST", "/api/v1/tutor/leads/l-1/flag"],
     ["POST", "/api/v1/complaints"],
     ["POST", "/api/v1/privacy/grievances"],
-    ["POST", "/api/mcp"],
   ]) {
     await check(`${method} ${endpoint} rejects cross-origin -> 403`, async () => {
       const res = await fetch(`${BASE}${endpoint}`, {
@@ -269,6 +268,27 @@ async function main() {
       assert.equal(res.status, 403, `Expected 403, got ${res.status}`);
     });
   }
+
+  await check("POST /api/mcp ping -> 200, initialized -> 202, invalid -> 400", async () => {
+    const ping = await fetch(`${BASE}/api/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+    });
+    assert.equal(ping.status, 200);
+    const notif = await fetch(`${BASE}/api/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+    });
+    assert.equal(notif.status, 202);
+    const bad = await fetch(`${BASE}/api/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    assert.equal(bad.status, 400);
+  });
 
   await check("POST /api/v1/auth/password/login rejects Sec-Fetch-Site: cross-site -> 403", async () => {
     const res = await fetch(`${BASE}/api/v1/auth/password/login`, {

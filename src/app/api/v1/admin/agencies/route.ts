@@ -145,7 +145,7 @@ export async function POST(req: NextRequest) {
     await conn.query(
       `INSERT INTO users (id, mobile, mobile_verified, role, account_status, full_name, email)
        VALUES (?, ?, 0, 'AGENCY_ADMIN', 'PENDING', ?, ?)`,
-      [userId, cleanMobile || null, contact_person.trim(), cleanEmail]
+      [userId, cleanMobile || null, cleanContact, cleanEmail]
     );
     await conn.query(
       `INSERT INTO agency_profiles

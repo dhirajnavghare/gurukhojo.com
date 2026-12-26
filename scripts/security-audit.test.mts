@@ -231,7 +231,7 @@ test("Static OWASP regressions: role check, Sec-Fetch-Site CSRF, honest notifica
   assert.match(otpVerSrc, /expires_at = IF\(\? = 1, NOW\(3\), expires_at\)/);
   assert.match(otpVerSrc, /checkOtpFailureStreak\(destination\)/);
   const fraudSrc = fs.readFileSync(path.join(root, "src/lib/server/fraud.ts"), "utf8");
-  assert.match(fraudSrc, /COALESCE\(destination, mobile\) = \?/);
+  assert.match(fraudSrc, /\(destination = \? OR \(destination IS NULL AND mobile = \?\)\)/);
 
   // §17.4: SQL NOT EXISTS check for tutor_busy_slots (never app-layer loop)
   assert.match(leadEngineSrc, /AND NOT EXISTS \(\s*SELECT 1 FROM tutor_busy_slots tbs/);

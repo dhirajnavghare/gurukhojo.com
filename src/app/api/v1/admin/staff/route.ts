@@ -104,7 +104,7 @@ export async function POST(req: NextRequest) {
     await conn.query(
       `INSERT INTO users (id, mobile, mobile_verified, email, email_verified, role, account_status, full_name)
        VALUES (?, ?, 0, ?, 0, 'STAFF', 'ACTIVE', ?)`,
-      [id, hasMobile ? cleanMobile : null, hasEmail ? cleanEmail : null, full_name.trim()]
+      [id, hasMobile ? cleanMobile : null, hasEmail ? cleanEmail : null, cleanName]
     );
     for (const mod of filteredModules) {
       await conn.query(
@@ -121,7 +121,7 @@ export async function POST(req: NextRequest) {
       newValue: { modules: filteredModules },
       ipAddress: getClientIp(req),
     });
-    return NextResponse.json({ id, full_name: full_name.trim(), modules: filteredModules }, { status: 201 });
+    return NextResponse.json({ id, full_name: cleanName, modules: filteredModules }, { status: 201 });
   } catch (err) {
     await conn.rollback();
     if ((err as { code?: string }).code === "ER_DUP_ENTRY") {

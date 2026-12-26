@@ -75,11 +75,12 @@ test.describe("PUBLIC — Read-Only UI, Flows, Validation & Responsive Layouts",
 
     await assertNoHorizontalOverflow(page);
 
-    // Filter controls render cleanly
-    await expect(page.getByLabel("Filter by category")).toBeVisible();
-    await expect(page.getByLabel("Filter by board")).toBeDisabled();
-    await expect(page.getByLabel("Filter by area")).toBeVisible();
-    await expect(page.getByLabel("Sort tutors")).toBeVisible();
+    // Filter controls render cleanly (City -> Area cascades; Board/Level/Subject allow direct lookup)
+    await expect(page.getByRole("combobox", { name: "Filter by category" })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Filter by board" })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "City" })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Area or Locality" })).toBeDisabled();
+    await expect(page.getByRole("combobox", { name: "Sort tutors" })).toBeVisible();
 
     // Keyword boundary (XSS-safe string yields empty state, no script execution)
     await page.getByLabel("Search tutors by keyword").fill("<script>alert(1)</script>nonexistent_qa");
@@ -224,6 +225,7 @@ test.describe("PUBLIC — Read-Only UI, Flows, Validation & Responsive Layouts",
       await expect(page.getByRole("button", { name: /Send \d+-Digit Code/i })).toBeDisabled();
     } else if (caps.email_auth_enabled) {
       await expect(page.getByRole("heading", { name: /Verify Email Address/i })).toBeVisible();
+      await page.locator("#auth-purpose").selectOption("LEAD_SUBMIT");
       await page.getByPlaceholder("you@example.com").fill("not-an-email");
       await page.getByRole("button", { name: /Send \d+-Digit Code/i }).click();
       await expect(page.getByText(/Enter a valid email address/i)).toBeVisible();
@@ -233,6 +235,7 @@ test.describe("PUBLIC — Read-Only UI, Flows, Validation & Responsive Layouts",
       await expect(page.getByText(/Explicit DPDP Act 2023 consent is required/i)).toBeVisible();
     } else {
       await expect(page.getByRole("heading", { name: /Verify Mobile Number/i })).toBeVisible();
+      await page.locator("#auth-purpose").selectOption("LEAD_SUBMIT");
       await page.getByPlaceholder("9XXXXXXXXX").fill("12345");
       await page.getByRole("button", { name: /Send \d+-Digit Code/i }).click();
       await expect(page.getByText(/Enter a valid 10-digit Indian mobile number/i)).toBeVisible();
@@ -242,10 +245,12 @@ test.describe("PUBLIC — Read-Only UI, Flows, Validation & Responsive Layouts",
       await expect(page.getByText(/Explicit DPDP Act 2023 consent is required/i)).toBeVisible();
     }
 
-    // Minor age boundary (<18) shows guardian requirement notice
-    if (caps.require_guardian_for_minors !== false) {
+    // Minor age boundary (<18) shows guardian requirement notice on LEAD_SUBMIT only
+    if (caps.require_guardian_for_minors !== false && caps.auth_mode !== "DISABLED") {
       await page.locator('input[type="number"]').fill("16");
       await expect(page.getByText(/Minor detected/i)).toBeVisible();
+      await page.locator("#auth-purpose").selectOption("LOGIN");
+      await expect(page.getByText(/Minor detected/i)).toBeHidden();
     }
 
     expect(otpSent).toBe(false);
