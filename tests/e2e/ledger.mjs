@@ -9,14 +9,11 @@ export function ensureResultsDir() {
 }
 
 export function readLedger() {
-  try {
-    if (!fs.existsSync(LEDGER_PATH)) {
-      return { runId: process.env.QA_RUN_ID || "", baseUrl: process.env.QA_BASE_URL || "", entries: [] };
-    }
-    return JSON.parse(fs.readFileSync(LEDGER_PATH, "utf8"));
-  } catch {
+  if (!fs.existsSync(LEDGER_PATH)) {
     return { runId: process.env.QA_RUN_ID || "", baseUrl: process.env.QA_BASE_URL || "", entries: [] };
   }
+  const raw = fs.readFileSync(LEDGER_PATH, "utf8");
+  return JSON.parse(raw);
 }
 
 export function writeLedger(ledger) {

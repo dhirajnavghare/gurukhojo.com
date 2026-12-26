@@ -5,7 +5,6 @@ import {
   apiError,
   getAuthUser,
   getClientIp,
-  hmacKeyedHash,
   isDemoModeAllowed,
   isSameOriginRequest,
   requireAuth,
@@ -100,16 +99,20 @@ export async function POST(req: NextRequest) {
       400
     );
   }
-  const cleanMobile = String(contact_mobile || "").replace(/\D/g, "");
-  const cleanEmail = String(contact_email || "").trim().toLowerCase();
+  const cleanMobile = typeof contact_mobile === "string" ? contact_mobile.replace(/\D/g, "") : "";
+  const cleanEmail = typeof contact_email === "string" ? contact_email.trim().toLowerCase() : "";
   const cleanName = typeof contact_name === "string" ? contact_name.trim() : "";
+  const cleanTiming =
+    typeof preferred_timing === "string" && preferred_timing.trim()
+      ? preferred_timing.trim().slice(0, 100)
+      : null;
   const validModes = new Set(["ONLINE", "OFFLINE", "BOTH"]);
   const hasValidMobile = /^[6-9]\d{9}$/.test(cleanMobile);
   const hasValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail);
   if (
-    !subject_id ||
-    !level_id ||
-    !area_id ||
+    typeof subject_id !== "string" || !subject_id.trim() ||
+    typeof level_id !== "string" || !level_id.trim() ||
+    typeof area_id !== "string" || !area_id.trim() ||
     !cleanName ||
     cleanName.length > 120 ||
     (!hasValidMobile && !hasValidEmail)
@@ -119,6 +122,9 @@ export async function POST(req: NextRequest) {
       "subject_id, level_id, area_id, contact_name (1-120 chars), and a valid mobile number or email address are required.",
       400
     );
+  }
+  if (preferred_timing !== undefined && preferred_timing !== null && (typeof preferred_timing !== "string" || preferred_timing.length > 100)) {
+    return apiError("VALIDATION_ERROR", "preferred_timing must be a string up to 100 characters.", 400);
   }
   if (!validModes.has(String(teaching_mode))) {
     return apiError("VALIDATION_ERROR", "teaching_mode must be ONLINE, OFFLINE, or BOTH.", 400);
@@ -152,18 +158,34 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  // Bind submitted contact identifiers strictly to the authenticated user's verified mobile/email
+  // so an email-verified user cannot spoof a third-party victim's mobile number (and vice versa).
+  let verifiedMobile: string | null = hasValidMobile ? cleanMobile : null;
+  let verifiedEmail: string | null = hasValidEmail ? cleanEmail : null;
   if (authUser && authUser.role !== "MAIN_ADMIN") {
-    const matchesMobile =
-      hasValidMobile && safeEqual(hmacKeyedHash(cleanMobile), authUser.mobile_hash);
-    const matchesEmail =
-      hasValidEmail && safeEqual(hmacKeyedHash(cleanEmail), authUser.mobile_hash);
-    if (!matchesMobile && !matchesEmail) {
-      return apiError(
-        "FORBIDDEN",
-        "Contact details must match your verified session.",
-        403
-      );
+    const [uRows] = await pool.query<RowDataPacket[]>(
+      "SELECT mobile, mobile_verified, email, email_verified FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1",
+      [authUser.sub]
+    );
+    if (uRows.length === 0) {
+      return apiError("UNAUTHORIZED", "Authenticated account not found.", 401);
     }
+    const u = uRows[0];
+    const allowedMobile = Number(u.mobile_verified) === 1 && u.mobile ? String(u.mobile) : null;
+    const allowedEmail = Number(u.email_verified) === 1 && u.email ? String(u.email).toLowerCase() : null;
+    const matchesMobile = Boolean(verifiedMobile && allowedMobile && safeEqual(verifiedMobile, allowedMobile));
+    const matchesEmail = Boolean(verifiedEmail && allowedEmail && safeEqual(verifiedEmail, allowedEmail));
+    if (verifiedMobile && !matchesMobile) {
+      return apiError("FORBIDDEN", "contact_mobile must match your verified mobile number.", 403);
+    }
+    if (verifiedEmail && !matchesEmail) {
+      return apiError("FORBIDDEN", "contact_email must match your verified email address.", 403);
+    }
+    if (!matchesMobile && !matchesEmail) {
+      return apiError("FORBIDDEN", "Contact details must match your verified session.", 403);
+    }
+    verifiedMobile = matchesMobile ? verifiedMobile : null;
+    verifiedEmail = matchesEmail ? verifiedEmail : null;
   }
 
   const runtime = await getRuntimeConfig();
@@ -175,35 +197,43 @@ export async function POST(req: NextRequest) {
   let isDuplicate = false;
   let fraudFlagged = false;
   try {
+    // Serialize hourly-limit and duplicate checks inside a transaction lock on the caller's user row (when present).
+    await conn.beginTransaction();
+    if (authUser?.sub) {
+      await conn.query("SELECT id FROM users WHERE id = ? FOR UPDATE", [authUser.sub]);
+    }
+
     // 1. Blacklist enforcement (when mobile provided)
-    if (hasValidMobile) {
+    if (verifiedMobile) {
       const [bl] = await conn.query<RowDataPacket[]>(
         `SELECT id FROM student_blacklist
          WHERE mobile = ? AND (is_permanent = 1 OR expires_at IS NULL OR expires_at > NOW(3))
          LIMIT 1`,
-        [cleanMobile]
+        [verifiedMobile]
       );
       if (bl.length > 0) {
+        await conn.rollback();
         return apiError("STUDENT_BLACKLISTED", "This mobile number is blacklisted.", 403);
       }
     }
 
     // 2. Configurable hourly rate limit per mobile or email
-    const [rate] = hasValidMobile
+    const [rate] = verifiedMobile
       ? await conn.query<RowDataPacket[]>(
           `SELECT COUNT(*) AS cnt FROM student_requirements
            WHERE contact_mobile = ? AND created_at >= DATE_SUB(NOW(3), INTERVAL 1 HOUR)`,
-          [cleanMobile]
+          [verifiedMobile]
         )
       : await conn.query<RowDataPacket[]>(
           `SELECT COUNT(*) AS cnt FROM student_requirements
            WHERE contact_email = ? AND created_at >= DATE_SUB(NOW(3), INTERVAL 1 HOUR)`,
-          [cleanEmail]
+          [verifiedEmail]
         );
     if (Number(rate[0]?.cnt ?? 0) >= hourlyLimit) {
+      await conn.rollback();
       await recordAbuseFlag({
         entityType: "mobile",
-        entityValue: hasValidMobile ? cleanMobile : cleanEmail,
+        entityValue: (verifiedMobile || verifiedEmail)!,
         reason: "LEAD_HOURLY_RATE_LIMIT",
       });
       return apiError("LEAD_RATE_LIMIT_EXCEEDED", `Max ${hourlyLimit} lead submissions per hour.`, 429);
@@ -215,6 +245,7 @@ export async function POST(req: NextRequest) {
       [area_id]
     );
     if (areaRows.length === 0) {
+      await conn.rollback();
       return apiError("VALIDATION_ERROR", "Selected area does not exist or is inactive.", 400);
     }
     const [subjRows] = await conn.query<RowDataPacket[]>(
@@ -222,6 +253,7 @@ export async function POST(req: NextRequest) {
       [subject_id, level_id]
     );
     if (subjRows.length === 0) {
+      await conn.rollback();
       return apiError("VALIDATION_ERROR", "Selected subject and level combination does not exist.", 400);
     }
     const reqLat = Number(areaRows[0].latitude);
@@ -229,14 +261,14 @@ export async function POST(req: NextRequest) {
     const reqPin = String(areaRows[0].pincode);
 
     // 3. Duplicate lead detection: same contact + subject within 1 km centroid in 24h
-    const [prior] = hasValidMobile
+    const [prior] = verifiedMobile
       ? await conn.query<RowDataPacket[]>(
           `SELECT sr.area_id, COALESCE(sr.latitude, a.latitude) AS lat, COALESCE(sr.longitude, a.longitude) AS lng
            FROM student_requirements sr
            JOIN areas a ON a.id = sr.area_id
            WHERE sr.contact_mobile = ? AND sr.subject_id = ?
              AND sr.created_at >= DATE_SUB(NOW(3), INTERVAL 24 HOUR)`,
-          [cleanMobile, subject_id]
+          [verifiedMobile, subject_id]
         )
       : await conn.query<RowDataPacket[]>(
           `SELECT sr.area_id, COALESCE(sr.latitude, a.latitude) AS lat, COALESCE(sr.longitude, a.longitude) AS lng
@@ -244,7 +276,7 @@ export async function POST(req: NextRequest) {
            JOIN areas a ON a.id = sr.area_id
            WHERE sr.contact_email = ? AND sr.subject_id = ?
              AND sr.created_at >= DATE_SUB(NOW(3), INTERVAL 24 HOUR)`,
-          [cleanEmail, subject_id]
+          [verifiedEmail, subject_id]
         );
     for (const p of prior) {
       if (p.area_id === area_id || haversineKm(reqLat, reqLng, Number(p.lat), Number(p.lng)) <= 1.0) {
@@ -253,13 +285,12 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 4. Fraud rule check (mobile-based)
-    if (hasValidMobile) {
-      const fraudRes = await checkLeadFraud(conn, cleanMobile);
-      fraudFlagged = fraudRes.flagged;
-    }
+    // 4. Fraud rule check (mobile or email)
+    const fraudRes = verifiedMobile
+      ? await checkLeadFraud(conn, verifiedMobile, "SMS")
+      : await checkLeadFraud(conn, verifiedEmail!, "EMAIL");
+    fraudFlagged = fraudRes.flagged;
 
-    await conn.beginTransaction();
     requirementId = uuidv7();
     leadId = uuidv7();
 
@@ -278,15 +309,15 @@ export async function POST(req: NextRequest) {
         reqLat,
         reqLng,
         teaching_mode,
-        preferred_timing ?? null,
+        cleanTiming,
         typeof class_frequency === "string" && class_frequency.trim()
           ? class_frequency.trim().slice(0, 100)
           : null,
         parsedBudgetMin,
         parsedBudgetMax,
         cleanName,
-        hasValidMobile ? cleanMobile : null,
-        hasValidEmail ? cleanEmail : null,
+        verifiedMobile,
+        verifiedEmail,
         isDuplicate ? 1 : 0,
       ]
     );

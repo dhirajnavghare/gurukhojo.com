@@ -11,7 +11,7 @@ export default function ErrorPage({
 }) {
   return (
     <div className="max-w-lg mx-auto my-12 gk-card p-8 text-center space-y-3">
-      <div className="text-3xl font-extrabold text-[var(--red)]">Something went wrong</div>
+      <h1 className="text-3xl font-extrabold text-[var(--red)]">Something went wrong</h1>
       <p className="text-xs text-[var(--mid)]">
         An unexpected error occurred. Internal details are hidden for security. Please try again.
       </p>

@@ -17,6 +17,7 @@ export default function TutorSchedulePage() {
   const { showToast } = useRole();
   const [slots, setSlots] = useState<SlotItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [day, setDay] = useState(6);
   const [start, setStart] = useState("16:00");
@@ -39,6 +40,7 @@ export default function TutorSchedulePage() {
 
   const persistSlots = async (next: SlotItem[], successMsg: string) => {
     setError(null);
+    setSaving(true);
     try {
       const res = await fetch("/api/v1/tutor/busy-slots", {
         method: "PUT",
@@ -57,6 +59,8 @@ export default function TutorSchedulePage() {
     } catch {
       setError("Network error saving busy schedule.");
       return false;
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -95,23 +99,23 @@ export default function TutorSchedulePage() {
       <div className="gk-card p-5 space-y-4">
         <div className="grid sm:grid-cols-4 gap-3 items-end">
           <div>
-            <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Day</label>
-            <select className="gk-input text-xs" value={day} onChange={(e) => setDay(Number(e.target.value))}>
+            <label htmlFor="slot-day" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Day</label>
+            <select id="slot-day" className="gk-input text-xs" value={day} onChange={(e) => setDay(Number(e.target.value))}>
               {DAYS.map((d, i) => (
                 <option key={d} value={i}>{d}</option>
               ))}
             </select>
           </div>
           <div>
-            <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Start</label>
-            <input type="time" className="gk-input text-xs" value={start} onChange={(e) => setStart(e.target.value)} />
+            <label htmlFor="slot-start" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Start</label>
+            <input id="slot-start" type="time" className="gk-input text-xs" value={start} onChange={(e) => setStart(e.target.value)} />
           </div>
           <div>
-            <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">End</label>
-            <input type="time" className="gk-input text-xs" value={end} onChange={(e) => setEnd(e.target.value)} />
+            <label htmlFor="slot-end" className="text-xs font-semibold text-[var(--dark3)] block mb-1">End</label>
+            <input id="slot-end" type="time" className="gk-input text-xs" value={end} onChange={(e) => setEnd(e.target.value)} />
           </div>
-          <button type="button" onClick={addSlot} className="gk-btn-primary text-xs py-2">
-            <Plus className="w-3.5 h-3.5" /> Add Busy Slot
+          <button type="button" disabled={saving || loading} onClick={addSlot} className="gk-btn-primary text-xs py-2">
+            <Plus className="w-3.5 h-3.5" /> {saving ? "Saving…" : "Add Busy Slot"}
           </button>
         </div>
       </div>
@@ -125,7 +129,7 @@ export default function TutorSchedulePage() {
           </div>
         ) : (
           slots.map((slot) => (
-            <div key={slot.id} className="p-4 flex items-center justify-between text-sm">
+            <div key={slot.id} data-testid="busy-slot-row" className="p-4 flex items-center justify-between text-sm">
               <div className="flex items-center gap-3">
                 <CalendarClock className="w-4 h-4 text-[var(--amber)]" />
                 <div>
@@ -139,8 +143,9 @@ export default function TutorSchedulePage() {
               </div>
               <button
                 type="button"
+                disabled={saving}
                 onClick={() => removeSlot(slot.id)}
-                className="p-2 rounded-lg text-[var(--red)] hover:bg-[var(--red-light)] cursor-pointer"
+                className="p-2 rounded-lg text-[var(--red)] hover:bg-[var(--red-light)] cursor-pointer disabled:opacity-50"
                 aria-label="Delete busy slot"
               >
                 <Trash2 className="w-4 h-4" />

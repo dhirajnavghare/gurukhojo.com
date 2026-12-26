@@ -2,7 +2,6 @@ import mysql from "mysql2/promise";
 import crypto from "crypto";
 
 declare global {
-  // eslint-disable-next-line no-var
   var __gkMysqlPool: mysql.Pool | undefined;
 }
 

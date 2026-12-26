@@ -31,10 +31,22 @@ export async function POST(req: NextRequest) {
   }
 
   const [tpRows] = await pool.query<RowDataPacket[]>(
-    "SELECT id, profile_completeness FROM tutor_profiles WHERE user_id = ? AND deleted_at IS NULL LIMIT 1",
+    `SELECT tp.id, tp.profile_completeness, u.account_status
+     FROM tutor_profiles tp
+     JOIN users u ON u.id = tp.user_id
+     WHERE tp.user_id = ? AND tp.deleted_at IS NULL AND u.deleted_at IS NULL
+     LIMIT 1`,
     [auth.user.sub]
   );
   if (tpRows.length === 0) return apiError("TUTOR_NOT_FOUND", "Tutor profile not found.", 404);
+  const currentStatus = String(tpRows[0].account_status);
+  if (currentStatus !== "PENDING" && currentStatus !== "REJECTED") {
+    return apiError(
+      "CONFLICT",
+      `Profiles in ${currentStatus} status cannot be re-submitted for verification.`,
+      409
+    );
+  }
   const tutorId = tpRows[0].id;
   if (Number(tpRows[0].profile_completeness) < 100) {
     return apiError(

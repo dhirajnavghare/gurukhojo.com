@@ -15,15 +15,48 @@ export function sha256(content) {
 export function stripTrailingComment(line) {
   let inSingle = false;
   let inDouble = false;
+  let escaped = false;
+  let out = "";
   for (let i = 0; i < line.length; i++) {
     const ch = line[i];
-    if (ch === "'" && !inDouble && line[i - 1] !== "\\") inSingle = !inSingle;
-    else if (ch === '"' && !inSingle && line[i - 1] !== "\\") inDouble = !inDouble;
-    else if (!inSingle && !inDouble && ch === "-" && line[i + 1] === "-") {
-      return line.slice(0, i);
+    if (escaped) {
+      out += ch;
+      escaped = false;
+      continue;
+    }
+    if ((inSingle || inDouble) && ch === "\\") {
+      out += ch;
+      escaped = true;
+      continue;
+    }
+    if (ch === "'" && !inDouble) {
+      inSingle = !inSingle;
+      out += ch;
+    } else if (ch === '"' && !inSingle) {
+      inDouble = !inDouble;
+      out += ch;
+    } else if (!inSingle && !inDouble) {
+      if (ch === "-" && line[i + 1] === "-" && (!line[i + 2] || /\s/.test(line[i + 2]))) {
+        break;
+      }
+      if (ch === "#") {
+        break;
+      }
+      if (ch === "/" && line[i + 1] === "*") {
+        const end = line.indexOf("*/", i + 2);
+        if (end !== -1) {
+          out += " ";
+          i = end + 1;
+          continue;
+        }
+        break;
+      }
+      out += ch;
+    } else {
+      out += ch;
     }
   }
-  return line;
+  return out;
 }
 
 export function splitSqlStatements(sql) {
@@ -110,9 +143,12 @@ export function validateMigrationSequence(migrations) {
 const DESTRUCTIVE_PATTERNS = [
   { name: "DROP TABLE", re: /\bDROP\s+TABLE\b/i },
   { name: "DROP DATABASE", re: /\bDROP\s+DATABASE\b/i },
+  { name: "DROP VIEW", re: /\bDROP\s+VIEW\b/i },
+  { name: "DROP INDEX", re: /\bDROP\s+INDEX\b/i },
+  { name: "DROP FOREIGN KEY", re: /\bDROP\s+FOREIGN\s+KEY\b/i },
   { name: "DROP COLUMN", re: /\bDROP\s+COLUMN\b/i },
-  { name: "TRUNCATE", re: /\bTRUNCATE\s+(?:TABLE\s+)?\w+/i },
-  { name: "UNSCOPED DELETE", re: /^\s*DELETE\s+FROM\s+\w+\s*$/i },
+  { name: "TRUNCATE", re: /\bTRUNCATE\s+(?:TABLE\s+)?`?[a-z_][a-z0-9_]*`?/i },
+  { name: "UNSCOPED DELETE", re: /^\s*DELETE\s+FROM\s+`?[a-z_][a-z0-9_]*`?(?:\s+WHERE\s+1\s*=\s*1)?\s*$/i },
 ];
 
 /** Detect destructive SQL operations inside migration statements. */

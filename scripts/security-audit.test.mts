@@ -231,7 +231,7 @@ test("Static OWASP regressions: role check, Sec-Fetch-Site CSRF, honest notifica
   assert.match(otpVerSrc, /expires_at = IF\(\? = 1, NOW\(3\), expires_at\)/);
   assert.match(otpVerSrc, /checkOtpFailureStreak\(destination\)/);
   const fraudSrc = fs.readFileSync(path.join(root, "src/lib/server/fraud.ts"), "utf8");
-  assert.match(fraudSrc, /COALESCE\(destination, mobile\) = \?/);
+  assert.match(fraudSrc, /\(destination = \? OR \(destination IS NULL AND mobile = \?\)\)/);
 
   // §17.4: SQL NOT EXISTS check for tutor_busy_slots (never app-layer loop)
   assert.match(leadEngineSrc, /AND NOT EXISTS \(\s*SELECT 1 FROM tutor_busy_slots tbs/);
@@ -381,4 +381,14 @@ test("Deep-audit regressions: completeness, atomic state guards, post-commit del
     read("src/app/api/v1/admin/tutors/[id]/suspend/route.ts"),
     /!== "SUSPENDED"/
   );
+
+  // 12. Second independent audit regressions
+  assert.match(read("src/app/api/v1/tutor/complaints/route.ts"), /created_at AS issued_at/);
+  assert.match(read("src/app/api/v1/auth/otp/verify/route.ts"), /secondary_otp_code/);
+  assert.match(read("src/app/api/v1/tutor/documents/[id]/download/route.ts"), /session-jti:/);
+  assert.match(read("src/app/api/v1/admin/complaints/route.ts"), /filed_by.*null/);
+  assert.match(read("src/lib/server/integrations.ts"), /stream:\\s\*OK/);
+  assert.match(read("src/lib/server/config-service.ts"), /lastKnownGoodBundle/);
+  assert.match(read("src/components/RedactionCanvas.tsx"), /toBlob\(/);
+  assert.equal(read("scripts/backup.sh").includes("MYSQL_PWD="), false);
 });

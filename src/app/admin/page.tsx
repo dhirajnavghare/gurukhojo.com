@@ -258,7 +258,7 @@ export default function AdminDashboardPage() {
       </div>
 
       {error && (
-        <div className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
+        <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
           {error}
         </div>
       )}
@@ -444,14 +444,14 @@ export default function AdminDashboardPage() {
           ) : (
             <div className="divide-y divide-[var(--border)] text-xs">
               {cityMetrics.map((c) => (
-                <div key={c.id} className="py-2 flex items-center justify-between gap-2">
+                <div key={c.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-[var(--dark)]">{c.city_name}</span>
                     <StatusBadge variant={Boolean(c.is_active) ? "green" : "gray"}>
                       {Boolean(c.is_active) ? "Active" : "Paused"}
                     </StatusBadge>
                   </div>
-                  <span className="text-[var(--mid)] text-right">
+                  <span className="text-[var(--mid)] sm:text-right">
                     {c.active_tutors} tutors · {c.open_leads} open · {c.converted_leads ?? 0}/{c.total_leads ?? 0} converted{" "}
                     <span className="font-semibold text-[var(--dark)]">
                       ({c.conversion_rate === null || c.conversion_rate === undefined ? "—" : `${c.conversion_rate}%`})
@@ -475,9 +475,9 @@ export default function AdminDashboardPage() {
           ) : (
             <div className="divide-y divide-[var(--border)] text-xs">
               {agencyMetrics.map((a) => (
-                <div key={a.id} className="py-2 flex items-center justify-between gap-2">
+                <div key={a.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold text-[var(--dark)]">{a.agency_name}</span>
-                  <span className="text-[var(--mid)] text-right">
+                  <span className="text-[var(--mid)] sm:text-right">
                     {a.tutors_count} tutors · {a.open_leads} open · {a.converted_leads}/{a.total_leads ?? a.open_leads + a.converted_leads} converted{" "}
                     <span className="font-semibold text-[var(--dark)]">
                       ({a.conversion_rate === null || a.conversion_rate === undefined ? "—" : `${a.conversion_rate}%`})

@@ -1,5 +1,6 @@
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
+import { getRuntimeConfig } from "@/lib/server/config-service";
 
 export interface FraudCheckResult {
   flagged: boolean;
@@ -46,22 +47,24 @@ export async function recordAbuseFlag(params: {
   }
 }
 
-/** Rule 1: Same mobile submitting leads across 5+ distinct subjects in 24h (§18.6). */
+/** Rule 1: Same mobile or email submitting leads across 5+ distinct subjects in 24h (§18.6). */
 export async function checkLeadFraud(
   conn: PoolConnection,
-  mobile: string
+  contactValue: string,
+  channel: "SMS" | "EMAIL" = "SMS"
 ): Promise<FraudCheckResult> {
+  const column = channel === "EMAIL" ? "contact_email" : "contact_mobile";
   const [rows] = await conn.query<RowDataPacket[]>(
     `SELECT COUNT(DISTINCT subject_id) AS subj_cnt
      FROM student_requirements
-     WHERE contact_mobile = ? AND created_at >= DATE_SUB(NOW(3), INTERVAL 24 HOUR)`,
-    [mobile]
+     WHERE ${column} = ? AND created_at >= DATE_SUB(NOW(3), INTERVAL 24 HOUR)`,
+    [contactValue]
   );
   if (Number(rows[0]?.subj_cnt ?? 0) >= 5) {
     await recordAbuseFlag({
       conn,
       entityType: "mobile",
-      entityValue: mobile,
+      entityValue: contactValue,
       reason: "MULTI_SUBJECT_SURGE_24H",
     });
     return { flagged: true, blocked: false, reason: "MULTI_SUBJECT_SURGE_24H" };
@@ -90,7 +93,7 @@ export async function checkTutorRegistrationIpFraud(
 
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT COUNT(DISTINCT entity_id) AS cnt FROM audit_logs
-     WHERE action = 'AUTH_LOGIN' AND ip_address = ?
+     WHERE action = 'AUTH_REGISTERED' AND ip_address = ?
        AND JSON_UNQUOTE(JSON_EXTRACT(new_value, '$.purpose')) = 'REGISTRATION'
        AND created_at >= DATE_SUB(NOW(3), INTERVAL 24 HOUR)`,
     [ip]
@@ -128,14 +131,18 @@ export async function checkTutorRejectionLock(tutorId: string): Promise<FraudChe
   return { flagged: false, blocked: false };
 }
 
-/** Rule 4: 3+ OTP records hitting 3 failed attempts within 1 hour -> 1h block (§16.7, §18.6). */
+/** Rule 4: 3+ OTP records hitting max failed attempts within 1 hour -> 1h block (§16.7, §18.6). */
 export async function checkOtpFailureStreak(destination: string): Promise<FraudCheckResult> {
   const pool = getMysqlPool();
   if (!pool) return { flagged: false, blocked: false };
+  const runtime = await getRuntimeConfig();
+  const maxAttempts = runtime.capabilities.otpMaxAttempts;
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS cnt FROM otp_verifications
-     WHERE COALESCE(destination, mobile) = ? AND attempt_count >= 3 AND created_at >= DATE_SUB(NOW(3), INTERVAL 1 HOUR)`,
-    [destination]
+     WHERE (destination = ? OR (destination IS NULL AND mobile = ?))
+       AND attempt_count >= ?
+       AND created_at >= DATE_SUB(NOW(3), INTERVAL 1 HOUR)`,
+    [destination, destination, maxAttempts]
   );
   if (Number(rows[0]?.cnt ?? 0) >= 3) {
     await recordAbuseFlag({

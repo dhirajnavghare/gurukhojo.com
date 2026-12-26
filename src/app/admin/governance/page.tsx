@@ -87,6 +87,8 @@ export default function AdminGovernancePage() {
   const [capLevelId, setCapLevelId] = useState("");
   const [capPincode, setCapPincode] = useState("");
   const [capMaxTutors, setCapMaxTutors] = useState(10);
+  const [subjectLevelOverrides, setSubjectLevelOverrides] = useState<Record<string, string>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -213,15 +215,21 @@ export default function AdminGovernancePage() {
     id: string,
     kind: "profile" | "subject",
     decision: "APPROVE" | "REJECT",
-    label: string
+    label: string,
+    overrideLevelId?: string
   ) => {
     setError(null);
+    setBusyId(id);
     try {
       const res = await fetch(`/api/v1/admin/update-requests/${encodeURIComponent(id)}/approve`, {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind, decision }),
+        body: JSON.stringify({
+          kind,
+          decision,
+          ...(kind === "subject" && overrideLevelId ? { level_id: overrideLevelId } : {}),
+        }),
       });
       const body = await res.json().catch(() => null);
       if (!res.ok) {
@@ -236,6 +244,8 @@ export default function AdminGovernancePage() {
       showToast(`${decision === "APPROVE" ? "Approved" : "Rejected"} ${label}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Network error.");
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -419,7 +429,7 @@ export default function AdminGovernancePage() {
       </div>
 
       {error && (
-        <div className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
+        <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
           {error}
         </div>
       )}
@@ -776,6 +786,7 @@ export default function AdminGovernancePage() {
                     <div className="flex gap-2">
                       <button
                         type="button"
+                        disabled={busyId === u.id}
                         onClick={() => decideUpdate(u.id, "profile", "APPROVE", u.tutor_name)}
                         className="gk-btn-primary gk-btn-sm"
                       >
@@ -783,6 +794,7 @@ export default function AdminGovernancePage() {
                       </button>
                       <button
                         type="button"
+                        disabled={busyId === u.id}
                         onClick={() => decideUpdate(u.id, "profile", "REJECT", u.tutor_name)}
                         className="gk-btn-outline gk-btn-sm"
                       >
@@ -802,7 +814,10 @@ export default function AdminGovernancePage() {
                   No pending subject addition requests.
                 </div>
               ) : (
-                subjReqs.map((sr) => (
+                subjReqs.map((sr) => {
+                  const chosenLevel = subjectLevelOverrides[sr.id] || "";
+                  const missingLevel = !sr.level_name && !chosenLevel;
+                  return (
                   <div key={sr.id} className="gk-card p-4 flex flex-wrap items-center justify-between gap-3">
                     <div className="text-xs space-y-1">
                       <div className="font-bold text-[var(--dark)]">
@@ -813,16 +828,33 @@ export default function AdminGovernancePage() {
                         {sr.reason ? ` · ${sr.reason}` : ""}
                       </div>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!sr.level_name && (
+                        <select
+                          aria-label={`Select level for ${sr.requested_name}`}
+                          className="gk-input gk-input-sm w-44"
+                          value={chosenLevel}
+                          onChange={(e) =>
+                            setSubjectLevelOverrides((prev) => ({ ...prev, [sr.id]: e.target.value }))
+                          }
+                        >
+                          <option value="">Assign level…</option>
+                          {allLevels.map((l) => (
+                            <option key={l.id} value={l.id}>{l.label}</option>
+                          ))}
+                        </select>
+                      )}
                       <button
                         type="button"
-                        onClick={() => decideUpdate(sr.id, "subject", "APPROVE", sr.requested_name)}
+                        disabled={busyId === sr.id || missingLevel}
+                        onClick={() => decideUpdate(sr.id, "subject", "APPROVE", sr.requested_name, chosenLevel || undefined)}
                         className="gk-btn-primary gk-btn-sm"
                       >
                         Approve Subject
                       </button>
                       <button
                         type="button"
+                        disabled={busyId === sr.id}
                         onClick={() => decideUpdate(sr.id, "subject", "REJECT", sr.requested_name)}
                         className="gk-btn-outline gk-btn-sm"
                       >
@@ -830,7 +862,8 @@ export default function AdminGovernancePage() {
                       </button>
                     </div>
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
           )}

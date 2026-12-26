@@ -98,7 +98,7 @@ export default function AgencyOnboardingPage() {
       </div>
 
       {error && (
-        <div className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
+        <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
           {error}
         </div>
       )}
@@ -119,8 +119,9 @@ export default function AgencyOnboardingPage() {
             </div>
           )}
           <div>
-            <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Agency Name</label>
+            <label htmlFor="agency-name" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Agency Name</label>
             <input
+              id="agency-name"
               className="gk-input"
               value={agencyName}
               onChange={(e) => setAgencyName(e.target.value)}
@@ -129,8 +130,9 @@ export default function AgencyOnboardingPage() {
           </div>
           <div className="grid sm:grid-cols-2 gap-3">
             <div>
-              <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Contact Person</label>
+              <label htmlFor="agency-contact" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Contact Person</label>
               <input
+                id="agency-contact"
                 className="gk-input"
                 value={contactPerson}
                 onChange={(e) => setContactPerson(e.target.value)}
@@ -138,8 +140,9 @@ export default function AgencyOnboardingPage() {
               />
             </div>
             <div>
-              <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Locked City</label>
+              <label htmlFor="agency-city" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Locked City</label>
               <select
+                id="agency-city"
                 className="gk-input"
                 value={cityId}
                 onChange={(e) => setCityId(e.target.value)}
@@ -155,10 +158,11 @@ export default function AgencyOnboardingPage() {
             </div>
           </div>
           <div>
-            <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+            <label htmlFor="agency-address" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
               Business Address (admin-only record, not shown publicly)
             </label>
             <textarea
+              id="agency-address"
               className="gk-input min-h-[64px]"
               value={address}
               onChange={(e) => setAddress(e.target.value)}
@@ -166,10 +170,11 @@ export default function AgencyOnboardingPage() {
             />
           </div>
           <div>
-            <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+            <label htmlFor="agency-gstin" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
               GSTIN (optional for MVP — 15-character format)
             </label>
             <input
+              id="agency-gstin"
               className="gk-input font-mono uppercase"
               value={gstin}
               maxLength={15}

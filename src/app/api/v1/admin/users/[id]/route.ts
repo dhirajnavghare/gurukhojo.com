@@ -11,7 +11,8 @@ import {
   writeAuditLog,
 } from "@/lib/server/auth";
 import { cacheInvalidatePrefix } from "@/lib/server/cache";
-import { notifyMainAdmins, notifyUserWithRetry } from "@/lib/server/governance";
+import { isTutorAtDensityCap, notifyMainAdmins, notifyUserWithRetry } from "@/lib/server/governance";
+import { redactAadhaarDigits } from "@/lib/server/integrations";
 import { deletePrivateObject } from "@/lib/server/storage";
 
 /**
@@ -35,11 +36,15 @@ export async function PATCH(
 
   const { action, reason } = (await req.json().catch(() => ({}))) as {
     action?: "SUSPEND" | "REINSTATE";
-    reason?: string;
+    reason?: unknown;
   };
   if (action !== "SUSPEND" && action !== "REINSTATE") {
     return apiError("VALIDATION_ERROR", "action must be SUSPEND or REINSTATE.", 400);
   }
+  const cleanReason =
+    typeof reason === "string" && reason.trim()
+      ? redactAadhaarDigits(reason.trim()).slice(0, 500)
+      : null;
 
   const pool = getMysqlPool();
   if (!pool) {
@@ -62,7 +67,26 @@ export async function PATCH(
     return apiError("FORBIDDEN", "Cannot modify another MAIN_ADMIN account via this endpoint.", 403);
   }
 
-  const nextStatus = action === "SUSPEND" ? "SUSPENDED" : "ACTIVE";
+  let nextStatus = "SUSPENDED";
+  if (action === "REINSTATE") {
+    if (String(u.account_status) !== "SUSPENDED") {
+      return apiError("CONFLICT", "Only SUSPENDED accounts can be reinstated.", 409);
+    }
+    if (u.role === "TUTOR") {
+      const [tpRows] = await pool.query<RowDataPacket[]>(
+        "SELECT id, is_verified, profile_completeness FROM tutor_profiles WHERE user_id = ? AND deleted_at IS NULL LIMIT 1",
+        [targetUserId]
+      );
+      if (tpRows.length > 0 && Boolean(tpRows[0].is_verified)) {
+        const capped = await isTutorAtDensityCap(pool, String(tpRows[0].id));
+        nextStatus = capped ? "WAITLIST" : "ACTIVE";
+      } else {
+        nextStatus = Number(tpRows[0]?.profile_completeness ?? 0) >= 100 ? "UNDER_REVIEW" : "PENDING";
+      }
+    } else {
+      nextStatus = "ACTIVE";
+    }
+  }
   await pool.query("UPDATE users SET account_status = ? WHERE id = ?", [nextStatus, targetUserId]);
   if (action === "SUSPEND") {
     await pool.query(
@@ -80,7 +104,7 @@ export async function PATCH(
     entityType: "users",
     entityId: targetUserId,
     oldValue: { account_status: u.account_status },
-    newValue: { account_status: nextStatus, reason: reason?.trim() || null },
+    newValue: { account_status: nextStatus, reason: cleanReason },
     ipAddress: getClientIp(req),
   });
 
@@ -93,8 +117,8 @@ export async function PATCH(
       title: action === "SUSPEND" ? "Account Suspended" : "Account Reinstated",
       body:
         action === "SUSPEND"
-          ? `Your GuruKhojo account has been suspended${reason?.trim() ? `: ${reason.trim()}` : ""}.`
-          : "Your GuruKhojo account has been reinstated and is active again.",
+          ? `Your GuruKhojo account has been suspended${cleanReason ? `: ${cleanReason}` : ""}.`
+          : `Your GuruKhojo account has been reinstated (status: ${nextStatus}).`,
     });
   }
 
@@ -185,10 +209,14 @@ export async function DELETE(
           keysToDelete.push(String(doc.s3_key));
           deletedDocs += 1;
         }
+        await conn.query("DELETE FROM tutor_documents WHERE tutor_id = ?", [tutorId]);
+        await conn.query("DELETE FROM tutor_subjects WHERE tutor_id = ?", [tutorId]);
+        await conn.query("DELETE FROM tutor_service_areas WHERE tutor_id = ?", [tutorId]);
+        await conn.query("DELETE FROM tutor_busy_slots WHERE tutor_id = ?", [tutorId]);
         await conn.query(
           `UPDATE tutor_profiles
            SET bio = NULL, photo_s3_key = NULL, years_experience = NULL,
-               is_verified = 0, agency_id = NULL, deleted_at = NOW(3)
+               stream = NULL, is_verified = 0, agency_id = NULL, deleted_at = NOW(3)
            WHERE id = ?`,
           [tutorId]
         );
@@ -222,16 +250,34 @@ export async function DELETE(
           [agencyId]
         );
         escalatedLeads = lr.affectedRows;
-        await conn.query("UPDATE agency_profiles SET deleted_at = NOW(3) WHERE id = ?", [agencyId]);
+        await conn.query(
+          `UPDATE agency_profiles
+           SET agency_name = CONCAT('DELETED_', LEFT(id, 8)),
+               contact_person = 'REDACTED', address = NULL, gst_number = NULL,
+               setup_token_hash = NULL, setup_expires_at = NULL, deleted_at = NOW(3)
+           WHERE id = ?`,
+          [agencyId]
+        );
+        const [agStaff] = await conn.query<RowDataPacket[]>(
+          "SELECT DISTINCT user_id FROM staff_permissions WHERE module_key = ?",
+          [`AGENCY:${agencyId}`]
+        );
+        if (agStaff.length > 0) {
+          const staffIds = agStaff.map((s) => String(s.user_id));
+          await conn.query("UPDATE users SET account_status = 'SUSPENDED' WHERE id IN (?) AND role = 'STAFF' AND deleted_at IS NULL", [staffIds]);
+          await conn.query("UPDATE sessions SET revoked_at = NOW(3) WHERE user_id IN (?) AND revoked_at IS NULL", [staffIds]);
+          await conn.query("DELETE FROM staff_permissions WHERE module_key = ?", [`AGENCY:${agencyId}`]);
+        }
       }
     } else if (u.role === "STAFF") {
       await conn.query("DELETE FROM staff_permissions WHERE user_id = ?", [u.id]);
     }
 
+    await conn.query("DELETE FROM notifications WHERE user_id = ?", [u.id]);
     await conn.query(
       `UPDATE users
        SET full_name = NULL, email = NULL, mobile = NULL, password_hash = NULL,
-           account_status = 'DELETED', deleted_at = NOW(3)
+           password_updated_at = NULL, account_status = 'DELETED', deleted_at = NOW(3)
        WHERE id = ?`,
       [u.id]
     );

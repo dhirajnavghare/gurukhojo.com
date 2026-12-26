@@ -9,6 +9,7 @@ import {
   writeAuditLog,
 } from "@/lib/server/auth";
 import { notifyMainAdmins } from "@/lib/server/governance";
+import { redactAadhaarDigits } from "@/lib/server/integrations";
 
 /**
  * GET /api/v1/tutor/complaints — Blueprint §5 Row 11:
@@ -40,10 +41,10 @@ export async function GET(req: NextRequest) {
     [tutorId]
   );
   const [warnings] = await pool.query<RowDataPacket[]>(
-    `SELECT id, note, issued_at
+    `SELECT id, note, created_at AS issued_at
      FROM tutor_warnings
      WHERE tutor_id = ?
-     ORDER BY issued_at DESC
+     ORDER BY created_at DESC
      LIMIT 50`,
     [tutorId]
   );
@@ -63,15 +64,16 @@ export async function POST(req: NextRequest) {
     complaint_id?: string;
     response?: string;
   };
-  const cleanResp = typeof response === "string" ? response.trim() : "";
-  if (!complaint_id || !cleanResp || cleanResp.length > 2000) {
+  const cleanComplaintId = typeof complaint_id === "string" ? complaint_id.trim() : "";
+  const cleanResp = typeof response === "string" ? redactAadhaarDigits(response.trim()) : "";
+  if (!cleanComplaintId || !cleanResp || cleanResp.length > 2000) {
     return apiError("VALIDATION_ERROR", "complaint_id and response (1-2000 chars) are required.", 400);
   }
 
   const pool = getMysqlPool();
   if (!pool) {
     if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
-    return NextResponse.json({ complaint_id, saved: true });
+    return NextResponse.json({ complaint_id: cleanComplaintId, saved: true });
   }
 
   const [tp] = await pool.query<RowDataPacket[]>(
@@ -84,26 +86,27 @@ export async function POST(req: NextRequest) {
   const [upd] = await pool.query<ResultSetHeader>(
     `UPDATE complaints
      SET tutor_response = ?, tutor_responded_at = NOW(3)
-     WHERE id = ? AND against_tutor_id = ? AND deleted_at IS NULL`,
-    [cleanResp, complaint_id, tutorId]
+     WHERE id = ? AND against_tutor_id = ? AND deleted_at IS NULL
+       AND status IN ('OPEN','UNDER_REVIEW')`,
+    [cleanResp, cleanComplaintId, tutorId]
   );
   if (upd.affectedRows === 0) {
-    return apiError("NOT_FOUND", "Complaint not found for this tutor.", 404);
+    return apiError("NOT_FOUND", "Open complaint not found for this tutor.", 404);
   }
 
   await writeAuditLog({
     actorId: auth.user.sub,
     action: "TUTOR_COMPLAINT_RESPONSE",
     entityType: "complaints",
-    entityId: complaint_id,
+    entityId: cleanComplaintId,
     newValue: { response_length: cleanResp.length },
   });
   await notifyMainAdmins(
     pool,
     "Tutor Responded to Complaint",
-    `Tutor ${tutorId} submitted a response on complaint ${complaint_id}.`,
-    { complaint_id }
+    `Tutor ${tutorId} submitted a response on complaint ${cleanComplaintId}.`,
+    { complaint_id: cleanComplaintId }
   );
 
-  return NextResponse.json({ complaint_id, saved: true });
+  return NextResponse.json({ complaint_id: cleanComplaintId, saved: true });
 }

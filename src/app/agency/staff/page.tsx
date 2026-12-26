@@ -18,7 +18,8 @@ interface AgencyStaffRow {
 const MODULE_OPTIONS = ["TUTOR_LEADS", "COMPLAINT_MGMT"];
 
 export default function AgencyStaffPage() {
-  const { showToast } = useRole();
+  const { role, showToast } = useRole();
+  const canAddStaff = role === "AGENCY_ADMIN" || role === "MAIN_ADMIN";
   const [staff, setStaff] = useState<AgencyStaffRow[]>([]);
   const [staffUsed, setStaffUsed] = useState(0);
   const [staffLimit, setStaffLimit] = useState(5);
@@ -126,16 +127,18 @@ export default function AgencyStaffPage() {
       </div>
 
       {error && (
-        <div className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
+        <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
           {error}
         </div>
       )}
 
+      {canAddStaff && (
       <form onSubmit={handleAdd} className="gk-card p-5 space-y-3">
         <div className="grid sm:grid-cols-4 gap-3 items-end">
           <div>
-            <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Full Name</label>
+            <label htmlFor="agency-staff-name" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Full Name</label>
             <input
+              id="agency-staff-name"
               className="gk-input text-xs"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -143,8 +146,9 @@ export default function AgencyStaffPage() {
             />
           </div>
           <div>
-            <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Email</label>
+            <label htmlFor="agency-staff-email" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Email</label>
             <input
+              id="agency-staff-email"
               type="email"
               className="gk-input text-xs"
               value={email}
@@ -153,8 +157,9 @@ export default function AgencyStaffPage() {
             />
           </div>
           <div>
-            <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Mobile (optional)</label>
+            <label htmlFor="agency-staff-mobile" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Mobile (optional)</label>
             <input
+              id="agency-staff-mobile"
               className="gk-input text-xs font-mono"
               maxLength={10}
               value={mobile}
@@ -185,6 +190,7 @@ export default function AgencyStaffPage() {
           ))}
         </div>
       </form>
+      )}
 
       <div className="gk-card overflow-x-auto">
         {loading ? (

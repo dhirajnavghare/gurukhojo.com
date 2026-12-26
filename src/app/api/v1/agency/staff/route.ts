@@ -68,10 +68,11 @@ export async function POST(req: NextRequest) {
     email?: string;
     modules?: string[];
   };
-  const cleanMobile = (mobile || "").replace(/\D/g, "");
-  const cleanEmail = (email || "").trim().toLowerCase();
-  if (!full_name?.trim() || (!cleanMobile && !cleanEmail)) {
-    return apiError("VALIDATION_ERROR", "full_name and at least one of email or 10-digit mobile are required.", 400);
+  const cleanName = typeof full_name === "string" ? full_name.trim() : "";
+  const cleanMobile = typeof mobile === "string" ? mobile.replace(/\D/g, "") : "";
+  const cleanEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+  if (!cleanName || cleanName.length > 120 || (!cleanMobile && !cleanEmail)) {
+    return apiError("VALIDATION_ERROR", "full_name (1-120 chars) and at least one of email or 10-digit mobile are required.", 400);
   }
   if (cleanMobile && !/^[6-9]\d{9}$/.test(cleanMobile)) {
     return apiError("VALIDATION_ERROR", "mobile must be a valid 10-digit Indian number.", 400);
@@ -79,7 +80,10 @@ export async function POST(req: NextRequest) {
   if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
     return apiError("VALIDATION_ERROR", "email must be a valid email address.", 400);
   }
-  const filteredModules = Array.from(new Set(modules.filter((m) => AGENCY_MODULES.has(m))));
+  if (!Array.isArray(modules)) {
+    return apiError("VALIDATION_ERROR", "modules must be an array.", 400);
+  }
+  const filteredModules = Array.from(new Set(modules.filter((m) => typeof m === "string" && AGENCY_MODULES.has(m))));
 
   const pool = getMysqlPool();
   if (!pool) {
@@ -122,7 +126,7 @@ export async function POST(req: NextRequest) {
     await conn.query(
       `INSERT INTO users (id, mobile, mobile_verified, email, email_verified, role, account_status, full_name)
        VALUES (?, ?, 0, ?, 0, 'STAFF', 'ACTIVE', ?)`,
-      [staffId, cleanMobile || null, cleanEmail || null, full_name.trim()]
+      [staffId, cleanMobile || null, cleanEmail || null, cleanName]
     );
     await conn.query(
       "INSERT INTO staff_permissions (id, user_id, module_key) VALUES (?, ?, ?)",
@@ -146,13 +150,16 @@ export async function POST(req: NextRequest) {
     });
 
     return NextResponse.json(
-      { id: staffId, full_name: full_name.trim(), agency_id: agencyId, modules: filteredModules },
+      { id: staffId, full_name: cleanName, agency_id: agencyId, modules: filteredModules },
       { status: 201 }
     );
   } catch (err) {
     await conn.rollback();
+    if ((err as { code?: string }).code === "ER_DUP_ENTRY") {
+      return apiError("CONFLICT", "An account with this email or mobile already exists.", 409);
+    }
     console.error("[AGENCY:STAFF_CREATE_ERROR]", err instanceof Error ? err.message : err);
-    return apiError("CONFLICT", "Could not create agency staff (email or mobile may already exist).", 409);
+    return apiError("INTERNAL_ERROR", "Unable to create agency staff account.", 500);
   } finally {
     conn.release();
   }

@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Download, Lock, XCircle } from "lucide-react";
 import { KpiCard } from "@/components/KpiCard";
 import { StatusBadge } from "@/components/StatusBadge";
-import { RedactionCanvas } from "@/components/RedactionCanvas";
+import { RedactionCanvas, type RedactionSubmission } from "@/components/RedactionCanvas";
 import { useRole } from "@/lib/role-context";
 
 interface RedactionQueueRow {
@@ -24,6 +24,7 @@ export default function StaffRedactionPage() {
   const [queue, setQueue] = useState<RedactionQueueRow[]>([]);
   const [selectedId, setSelectedId] = useState<string>("");
   const [loading, setLoading] = useState(true);
+  const [busyDocId, setBusyDocId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadQueue = useCallback(async () => {
@@ -72,29 +73,60 @@ export default function StaffRedactionPage() {
     }
   };
 
-  const handleSubmitRedaction = async (docId: string, boxCount: number) => {
+  const handleSubmitRedaction = async (docId: string, submission: RedactionSubmission) => {
+    setBusyDocId(docId);
+    setError(null);
     try {
-      const res = await fetch(`/api/v1/staff/documents/${docId}`, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "redact", redaction_applied: boxCount > 0 }),
-      });
+      let res: Response;
+      if (submission.redactedBlob || submission.uploadedFile) {
+        const form = new FormData();
+        form.append("action", "redact");
+        form.append("redaction_applied", "true");
+        const fileToSend = submission.uploadedFile
+          ? submission.uploadedFile
+          : new File([submission.redactedBlob!], "redacted.png", { type: "image/png" });
+        form.append("redacted_file", fileToSend);
+        res = await fetch(`/api/v1/staff/documents/${encodeURIComponent(docId)}`, {
+          method: "POST",
+          credentials: "same-origin",
+          body: form,
+        });
+      } else {
+        res = await fetch(`/api/v1/staff/documents/${encodeURIComponent(docId)}`, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "redact",
+            external_redaction_confirmed: Boolean(submission.externalRedactionConfirmed),
+          }),
+        });
+      }
       if (!res.ok) {
         const errData = (await res.json().catch(() => ({}))) as { message?: string };
-        showToast(errData.message || "Redaction submission failed.");
+        setError(errData.message || "Redaction submission failed.");
         return;
       }
       setQueue((prev) => prev.filter((d) => d.id !== docId));
-      showToast(`Applied ${boxCount} redaction box(es) — moved to permanent private storage.`);
+      showToast(
+        submission.redactedBlob
+          ? `Burned ${submission.boxCount} redaction box(es) into private PNG storage.`
+          : submission.uploadedFile
+          ? "Uploaded redacted copy and promoted to private storage."
+          : "Document confirmed masked and promoted to private storage."
+      );
     } catch {
-      showToast("Network error submitting redaction.");
+      setError("Network error submitting redaction.");
+    } finally {
+      setBusyDocId(null);
     }
   };
 
   const handleReject = async (docId: string) => {
+    setBusyDocId(docId);
+    setError(null);
     try {
-      const res = await fetch(`/api/v1/staff/documents/${docId}`, {
+      const res = await fetch(`/api/v1/staff/documents/${encodeURIComponent(docId)}`, {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -102,13 +134,15 @@ export default function StaffRedactionPage() {
       });
       if (!res.ok) {
         const errData = (await res.json().catch(() => ({}))) as { message?: string };
-        showToast(errData.message || "Document rejection failed.");
+        setError(errData.message || "Document rejection failed.");
         return;
       }
       setQueue((prev) => prev.filter((d) => d.id !== docId));
       showToast("Document rejected; tutor prompted to re-upload.");
     } catch {
-      showToast("Network error rejecting document.");
+      setError("Network error rejecting document.");
+    } finally {
+      setBusyDocId(null);
     }
   };
 
@@ -206,6 +240,7 @@ export default function StaffRedactionPage() {
                   </a>
                   <button
                     type="button"
+                    disabled={busyDocId === activeDoc.id}
                     onClick={() => void handleReject(activeDoc.id)}
                     className="gk-btn-outline text-xs border-[var(--red)]/30 text-[var(--red)]"
                   >
@@ -214,10 +249,12 @@ export default function StaffRedactionPage() {
                 </div>
               </div>
               <RedactionCanvas
+                key={activeDoc.id}
+                docId={activeDoc.id}
                 docName={activeDoc.original_name || activeDoc.doc_type}
                 tutorName={activeDoc.tutor_name}
-                last4="XXXX"
-                onSubmit={(count) => void handleSubmitRedaction(activeDoc.id, count)}
+                busy={busyDocId === activeDoc.id}
+                onSubmit={(submission) => void handleSubmitRedaction(activeDoc.id, submission)}
               />
             </div>
           ) : (

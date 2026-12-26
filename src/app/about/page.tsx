@@ -3,7 +3,7 @@ import Link from "next/link";
 import { CheckCircle2, MapPin, ShieldCheck, Users } from "lucide-react";
 
 export const metadata = {
-  title: "About GuruKhojo",
+  title: "About",
   description:
     "Learn how GuruKhojo helps students and parents in Nagpur and Amravati discover platform-reviewed local tutors while keeping contact details private.",
   alternates: { canonical: "/about" },

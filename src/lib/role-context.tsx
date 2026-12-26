@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { StudentSessionMode, UserRole } from "./types";
 import { MOCK_NOTIFICATIONS } from "./mock-data";
@@ -27,6 +27,7 @@ interface RoleContextValue {
   role: UserRole;
   setRole: (role: UserRole) => void;
   userName: string | null;
+  staffPermissions: string[];
   sessionLoaded: boolean;
   refreshSession: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -93,6 +94,7 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
   const isMockMode = process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true";
   const [role, setRoleState] = useState<UserRole>("PUBLIC");
   const [userName, setUserName] = useState<string | null>(null);
+  const [staffPermissions, setStaffPermissions] = useState<string[]>([]);
   const [sessionLoaded, setSessionLoaded] = useState<boolean>(isMockMode);
   const [studentSessionMode, setStudentSessionMode] =
     useState<StudentSessionMode>("ANONYMOUS");
@@ -100,6 +102,7 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
     isMockMode ? MOCK_NOTIFICATIONS : []
   );
   const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const setRole = useCallback((next: UserRole) => {
     setRoleState(next);
@@ -111,6 +114,7 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
     }
     if (next === "PUBLIC") {
       setUserName(null);
+      setStaffPermissions([]);
       if (!isMockMode) setNotifications([]);
     }
   }, [isMockMode]);
@@ -134,11 +138,17 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
         role?: string;
         full_name?: string | null;
         email?: string | null;
+        staff_permissions?: unknown;
       };
       const serverRole = data.role as UserRole | undefined;
       if (serverRole && VALID_ROLES.has(serverRole)) {
         setRole(serverRole);
         setUserName(data.full_name?.trim() || data.email?.trim() || null);
+        setStaffPermissions(
+          Array.isArray(data.staff_permissions)
+            ? data.staff_permissions.map(String)
+            : []
+        );
       }
       const nRes = await fetch("/api/v1/notifications", {
         credentials: "same-origin",
@@ -194,10 +204,18 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
   }, [isMockMode, pathname, refreshSession]);
 
   const showToast = useCallback((msg: string) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast(msg);
-    setTimeout(() => {
+    toastTimerRef.current = setTimeout(() => {
       setToast((curr) => (curr === msg ? null : curr));
+      toastTimerRef.current = null;
     }, 3200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
   }, []);
 
   const markAllRead = useCallback(() => {
@@ -231,6 +249,7 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
         role,
         setRole,
         userName,
+        staffPermissions,
         sessionLoaded,
         refreshSession,
         signOut,
@@ -246,7 +265,8 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
       {toast && (
         <div
           role="status"
-          className="fixed bottom-5 right-5 z-[100] rounded-lg bg-[#1C1917] px-4 py-2.5 text-sm font-medium text-white shadow-lg border border-white/10"
+          style={{ bottom: "var(--gk-toast-bottom, 1.25rem)" }}
+          className="fixed right-4 left-4 sm:left-auto z-[100] max-w-md rounded-lg bg-[#1C1917] px-4 py-2.5 text-sm font-medium text-white shadow-lg border border-white/10"
         >
           {toast}
         </div>

@@ -76,13 +76,21 @@ export async function GET(req: NextRequest) {
   const geoEnabled = runtime.capabilities.features.geographic_search.effective;
   const cityId = geoEnabled ? (sp.get("city_id") || "") : "";
   const areaId = geoEnabled ? (sp.get("area_id") || "") : "";
-  const mode = sp.get("mode") || "";
+  const rawMode = (sp.get("mode") || "").toUpperCase();
+  const mode = rawMode === "ONLINE" || rawMode === "OFFLINE" || rawMode === "BOTH" ? rawMode : "";
+  const rawSort = (sp.get("sort") || "BEST").toUpperCase();
+  const sort =
+    rawSort === "RESPONSE" || rawSort === "DISTANCE" || rawSort === "EXPERIENCE"
+      ? rawSort
+      : "BEST";
+  const availableOnly = sp.get("available_only") === "1" || sp.get("available_only") === "true";
   const qRaw = normalizeSearchQuery(sp.get("q") || "");
-  const limit = Math.min(Math.max(Number(sp.get("limit") || 20), 1), 50);
+  const rawLimit = Number(sp.get("limit") || 20);
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.floor(rawLimit), 1), 50) : 20;
   const rawCursor = sp.get("cursor") || sp.get("offset") || "0";
   const offset = Math.max(0, Math.min(10000, Number.parseInt(rawCursor, 10) || 0));
 
-  const cacheKey = `search:tutors:${categoryId}:${boardId}:${subjectId}:${levelId}:${cityId}:${areaId}:${mode}:${qRaw.toLowerCase()}:${limit}:${offset}`;
+  const cacheKey = `search:tutors:${categoryId.slice(0, 40)}:${boardId.slice(0, 40)}:${subjectId.slice(0, 40)}:${levelId.slice(0, 40)}:${cityId.slice(0, 40)}:${areaId.slice(0, 40)}:${mode}:${sort}:${availableOnly ? 1 : 0}:${qRaw}:${limit}:${offset}`;
   const cached = cacheGet<{ tutors: TutorCard[]; next_cursor: string | null; total_count: number; source: string }>(cacheKey);
   if (cached) {
     recordApiLatency(performance.now() - startedAt);
@@ -124,6 +132,7 @@ export async function GET(req: NextRequest) {
       if (cityAreaNames && !t.service_areas.some((a) => cityAreaNames.has(a))) return false;
       if (selectedArea && !t.service_areas.includes(selectedArea.name)) return false;
       if (mode && mode !== "BOTH" && t.teaching_mode !== "BOTH" && t.teaching_mode !== mode) return false;
+      if (availableOnly && t.availability_status !== "AVAILABLE") return false;
       if (qLower) {
         const hit =
           t.full_name.toLowerCase().includes(qLower) ||
@@ -134,7 +143,12 @@ export async function GET(req: NextRequest) {
         if (!hit) return false;
       }
       return true;
-    }).sort((a, b) => b.composite_score - a.composite_score);
+    }).sort((a, b) => {
+      if (sort === "RESPONSE") return b.response_rate - a.response_rate;
+      if (sort === "DISTANCE") return (a.distance_km ?? 999) - (b.distance_km ?? 999);
+      if (sort === "EXPERIENCE") return b.years_experience - a.years_experience;
+      return b.composite_score - a.composite_score;
+    });
 
     const pageSlice = tutors.slice(offset, offset + limit);
     const hasMore = tutors.length > offset + limit;
@@ -152,7 +166,7 @@ export async function GET(req: NextRequest) {
 
     if (areaId) {
       const [coords] = await pool.query<CoordRow[]>(
-        "SELECT latitude, longitude FROM areas WHERE id = ? LIMIT 1",
+        "SELECT latitude, longitude FROM areas WHERE id = ? AND is_active = 1 LIMIT 1",
         [areaId]
       );
       if (coords.length > 0) {
@@ -224,6 +238,9 @@ export async function GET(req: NextRequest) {
       where.push("(tp.teaching_mode = 'BOTH' OR tp.teaching_mode = ?)");
       params.push(mode);
     }
+    if (availableOnly) {
+      where.push("tp.availability_status = 'AVAILABLE'");
+    }
     if (qRaw) {
       const escaped = `%${qRaw.replace(/[\\%_]/g, "\\$&")}%`;
       where.push(
@@ -243,10 +260,18 @@ export async function GET(req: NextRequest) {
     }
 
     const penaltyExpr = "IF(tp.penalty_expires_at IS NOT NULL AND tp.penalty_expires_at > NOW(3), 0.5, 1.0)";
-    const orderBy =
+    const baseScoreOrder =
       refLat !== null && refLng !== null
         ? `((0.4 * (tp.response_rate / 100.0) + 0.3 * (tp.acceptance_rate / 100.0) + 0.15 * (1.0 / (1.0 + distance_km)) + 0.15 * (tp.profile_completeness / 100.0)) * ${penaltyExpr}) DESC, distance_km ASC, tp.id ASC`
         : `((0.4 * (tp.response_rate / 100.0) + 0.3 * (tp.acceptance_rate / 100.0) + 0.15 * 0.5 + 0.15 * (tp.profile_completeness / 100.0)) * ${penaltyExpr}) DESC, tp.response_rate DESC, tp.id ASC`;
+    const orderBy =
+      sort === "RESPONSE"
+        ? "tp.response_rate DESC, tp.acceptance_rate DESC, tp.id ASC"
+        : sort === "DISTANCE" && refLat !== null && refLng !== null
+        ? "distance_km ASC, tp.response_rate DESC, tp.id ASC"
+        : sort === "EXPERIENCE"
+        ? "COALESCE(tp.years_experience, 0) DESC, tp.response_rate DESC, tp.id ASC"
+        : baseScoreOrder;
 
     const countWhere = [...where];
     const countParams = refLat !== null && refLng !== null ? params.slice(3) : params;
@@ -279,7 +304,7 @@ export async function GET(req: NextRequest) {
       FROM tutor_profiles tp
       JOIN users u ON u.id = tp.user_id
       LEFT JOIN tutor_service_areas tsa ON tsa.tutor_id = tp.id
-      LEFT JOIN areas a ON a.id = tsa.area_id
+      LEFT JOIN areas a ON a.id = tsa.area_id AND a.is_active = 1
       WHERE ${where.join(" AND ")}
       GROUP BY tp.id, u.full_name, tp.bio, tp.years_experience, tp.stream,
                tp.teaching_mode, tp.class_type, tp.availability_status,
@@ -305,7 +330,7 @@ export async function GET(req: NextRequest) {
          FROM tutor_subjects ts
          JOIN subjects s ON s.id = ts.subject_id
          JOIN levels l ON l.id = ts.level_id
-         WHERE ts.tutor_id IN (${placeholders})
+         WHERE ts.tutor_id IN (${placeholders}) AND s.deleted_at IS NULL AND l.deleted_at IS NULL
          ORDER BY s.name`,
         ids
       );
@@ -321,34 +346,32 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const tutors: TutorCard[] = rows
-      .map((r) => {
-        const resp = Number(r.response_rate);
-        const acc = Number(r.acceptance_rate);
-        const comp = Number(r.profile_completeness);
-        const dist = r.distance_km !== null ? Math.round(Number(r.distance_km) * 10) / 10 : null;
-        const penalty = Boolean(r.response_penalty_active);
-        return {
-          id: r.id,
-          full_name: r.full_name ?? "Verified Tutor",
-          bio: r.bio ?? "",
-          years_experience: r.years_experience ?? 0,
-          stream: r.stream ?? "General",
-          teaching_mode: r.teaching_mode,
-          class_type: r.class_type,
-          availability_status: r.availability_status,
-          response_rate: resp,
-          acceptance_rate: acc,
-          profile_completeness: comp,
-          composite_score: computeCompositeScore(resp, acc, comp, dist, penalty),
-          distance_km: dist,
-          service_areas: r.service_areas ? r.service_areas.split("||") : [],
-          subjects: subjectMap.get(r.id) ?? [],
-          is_verified: Boolean(r.is_verified),
-          response_penalty_active: penalty,
-        };
-      })
-      .sort((a, b) => b.composite_score - a.composite_score);
+    const tutors: TutorCard[] = rows.map((r) => {
+      const resp = Number(r.response_rate);
+      const acc = Number(r.acceptance_rate);
+      const comp = Number(r.profile_completeness);
+      const dist = r.distance_km !== null ? Math.round(Number(r.distance_km) * 10) / 10 : null;
+      const penalty = Boolean(r.response_penalty_active);
+      return {
+        id: r.id,
+        full_name: r.full_name ?? "Verified Tutor",
+        bio: r.bio ?? "",
+        years_experience: r.years_experience ?? 0,
+        stream: r.stream ?? "General",
+        teaching_mode: r.teaching_mode,
+        class_type: r.class_type,
+        availability_status: r.availability_status,
+        response_rate: resp,
+        acceptance_rate: acc,
+        profile_completeness: comp,
+        composite_score: computeCompositeScore(resp, acc, comp, dist, penalty),
+        distance_km: dist,
+        service_areas: r.service_areas ? r.service_areas.split("||") : [],
+        subjects: subjectMap.get(r.id) ?? [],
+        is_verified: Boolean(r.is_verified),
+        response_penalty_active: penalty,
+      };
+    });
 
     const payload = {
       tutors,

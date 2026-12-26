@@ -48,6 +48,9 @@ export async function POST(
   ) {
     return apiError("VALIDATION_ERROR", "resolution_note must be a string up to 1000 characters.", 400);
   }
+  if (typeof is_verified !== "boolean") {
+    return apiError("VALIDATION_ERROR", "is_verified must be a boolean.", 400);
+  }
   const cleanNote =
     typeof resolution_note === "string" && resolution_note.trim()
       ? redactAadhaarDigits(resolution_note.trim()).slice(0, 1000)
@@ -63,7 +66,7 @@ export async function POST(
   try {
     await conn.beginTransaction();
     const [rows] = await conn.query<RowDataPacket[]>(
-      `SELECT c.id, c.against_tutor_id, tp.user_id, u.mobile, u.email
+      `SELECT c.id, c.status AS current_status, c.against_tutor_id, tp.user_id, u.mobile, u.email
        FROM complaints c
        JOIN tutor_profiles tp ON tp.id = c.against_tutor_id
        JOIN users u ON u.id = tp.user_id
@@ -75,6 +78,10 @@ export async function POST(
       return apiError("NOT_FOUND", "Complaint not found.", 404);
     }
     const row = rows[0];
+    if (row.current_status !== "OPEN" && row.current_status !== "UNDER_REVIEW") {
+      await conn.rollback();
+      return apiError("CONFLICT", `Complaint is already resolved (${row.current_status}).`, 409);
+    }
 
     await conn.query(
       `UPDATE complaints
@@ -100,7 +107,7 @@ export async function POST(
       const threshold = await getNumericSetting(conn, "complaint_suspension_threshold", 3);
       const [[cnt]] = await conn.query<RowDataPacket[]>(
         `SELECT COUNT(*) AS cnt FROM complaints
-         WHERE against_tutor_id = ? AND is_verified = 1
+         WHERE against_tutor_id = ? AND is_verified = 1 AND deleted_at IS NULL
            AND created_at >= DATE_SUB(NOW(3), INTERVAL 90 DAY)`,
         [row.against_tutor_id]
       );

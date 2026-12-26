@@ -48,7 +48,8 @@ interface AgencyComplaintRow {
 }
 
 export default function AgencyPage() {
-  const { showToast } = useRole();
+  const { role, showToast } = useRole();
+  const canManageAgency = role === "AGENCY_ADMIN" || role === "MAIN_ADMIN";
   const [tutors, setTutors] = useState<AgencyTutorRow[]>([]);
   const [leads, setLeads] = useState<AgencyLeadRow[]>([]);
   const [complaints, setComplaints] = useState<AgencyComplaintRow[]>([]);
@@ -61,6 +62,7 @@ export default function AgencyPage() {
   const [newTutorEmail, setNewTutorEmail] = useState("");
   const [newTutorDirect, setNewTutorDirect] = useState(false);
   const [creatingTutor, setCreatingTutor] = useState(false);
+  const [busyTutorId, setBusyTutorId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -109,6 +111,7 @@ export default function AgencyPage() {
 
   const toggleDirectAccess = async (tutor: AgencyTutorRow) => {
     const next = !Boolean(tutor.direct_access);
+    setBusyTutorId(tutor.id);
     try {
       const res = await fetch("/api/v1/agency/tutors", {
         method: "PUT",
@@ -127,11 +130,14 @@ export default function AgencyPage() {
       showToast("Updated tutor direct access flag.");
     } catch {
       showToast("Network error updating direct access.");
+    } finally {
+      setBusyTutorId(null);
     }
   };
 
   const toggleBusy = async (tutor: AgencyTutorRow) => {
     const nextAvail = tutor.availability_status === "AVAILABLE" ? "BUSY" : "AVAILABLE";
+    setBusyTutorId(tutor.id);
     try {
       const res = await fetch("/api/v1/agency/tutors", {
         method: "PUT",
@@ -150,6 +156,8 @@ export default function AgencyPage() {
       showToast(`Tutor marked ${nextAvail}.`);
     } catch {
       showToast("Network error updating availability.");
+    } finally {
+      setBusyTutorId(null);
     }
   };
 
@@ -216,7 +224,7 @@ export default function AgencyPage() {
       </div>
 
       {error && (
-        <div className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
+        <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
           {error}
         </div>
       )}
@@ -228,6 +236,7 @@ export default function AgencyPage() {
         <KpiCard label="Verified Tutors" value={tutors.filter((t) => Boolean(t.is_verified)).length} tone="green" />
       </div>
 
+      {canManageAgency && (
       <form onSubmit={handleCreateTutor} noValidate className="gk-card p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-bold text-[var(--dark)]">Add Affiliated Tutor</h2>
@@ -237,12 +246,14 @@ export default function AgencyPage() {
         </div>
         <div className="grid sm:grid-cols-3 gap-3">
           <input
+            aria-label="Tutor full name"
             className="gk-input text-xs"
             placeholder="Tutor full name"
             value={newTutorName}
             onChange={(e) => setNewTutorName(e.target.value)}
           />
           <input
+            aria-label="Tutor 10-digit mobile number"
             className="gk-input text-xs font-mono"
             placeholder="10-digit mobile (optional)"
             maxLength={10}
@@ -250,6 +261,7 @@ export default function AgencyPage() {
             onChange={(e) => setNewTutorMobile(e.target.value.replace(/\D/g, ""))}
           />
           <input
+            aria-label="Tutor email address"
             type="email"
             className="gk-input text-xs"
             placeholder="Email address (optional)"
@@ -276,6 +288,7 @@ export default function AgencyPage() {
           </button>
         </div>
       </form>
+      )}
 
       {loading ? (
         <div className="gk-card p-8 text-center text-xs text-[var(--mid)]">
@@ -329,18 +342,22 @@ export default function AgencyPage() {
                           <div className="flex gap-2">
                             <button
                               type="button"
+                              disabled={busyTutorId === t.id}
                               onClick={() => toggleBusy(t)}
                               className="gk-btn-outline gk-btn-sm"
                             >
                               Toggle Busy
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => toggleDirectAccess(t)}
-                              className="gk-btn-outline gk-btn-sm"
-                            >
-                              Toggle Direct
-                            </button>
+                            {canManageAgency && (
+                              <button
+                                type="button"
+                                disabled={busyTutorId === t.id}
+                                onClick={() => toggleDirectAccess(t)}
+                                className="gk-btn-outline gk-btn-sm"
+                              >
+                                Toggle Direct
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>

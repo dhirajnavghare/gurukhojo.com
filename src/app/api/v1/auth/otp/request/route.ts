@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
     channel?: string;
     purpose?: string;
   };
-  const purpose = body.purpose || "";
+  const purpose = typeof body.purpose === "string" ? body.purpose : "";
   if (!VALID_PURPOSES.has(purpose)) {
     return apiError("VALIDATION_ERROR", "Invalid OTP purpose.", 400);
   }
@@ -73,17 +73,24 @@ export async function POST(req: NextRequest) {
       503
     );
   }
-  if (purpose === "LEAD_SUBMIT" && !caps.features.student_registration.effective && !isDemoModeAllowed()) {
+  if (purpose === "LEAD_SUBMIT" && (!caps.features.student_registration.effective || !caps.features.lead_generation.effective) && !isDemoModeAllowed()) {
     return apiError(
       "FEATURE_DISABLED",
-      caps.features.student_registration.reason || "Student verification is currently disabled.",
+      caps.features.lead_generation.reason || caps.features.student_registration.reason || "Student verification is currently disabled.",
+      503
+    );
+  }
+  if (purpose === "PARENTAL_CONSENT" && !caps.features.student_registration.effective && !caps.features.tutor_registration.effective && !isDemoModeAllowed()) {
+    return apiError(
+      "FEATURE_DISABLED",
+      "Verification for minor consent is currently disabled.",
       503
     );
   }
 
-  const cleanMobile = (body.mobile || "").replace(/\D/g, "");
-  const cleanEmail = (body.email || "").trim().toLowerCase();
-  const requestedChannel = (body.channel || "").toUpperCase();
+  const cleanMobile = typeof body.mobile === "string" ? body.mobile.replace(/\D/g, "") : "";
+  const cleanEmail = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+  const requestedChannel = typeof body.channel === "string" ? body.channel.toUpperCase() : "";
 
   let channel: AuthChannel;
   if (requestedChannel === "EMAIL") channel = "EMAIL";
@@ -116,10 +123,11 @@ export async function POST(req: NextRequest) {
       return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
     }
     return NextResponse.json({
-      message: `Demo OTP sent via ${channel} (use ${"123456".slice(0, caps.otpLength)})`,
+      message: `Demo OTP sent via ${channel} (use ${"12345678".slice(0, caps.otpLength)})`,
       otp_id: `demo-otp-${uuidv7()}`,
       channel,
       otp_length: caps.otpLength,
+      ttl_seconds: caps.otpTtlSeconds,
       resend_cooldown_secs: caps.otpResendCooldownSecs,
       source: "demo",
     });
@@ -144,13 +152,13 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Enforce configurable resend cooldown
+  // Enforce configurable resend cooldown (index-friendly predicate)
   const [recentRows] = await pool.query<RowDataPacket[]>(
     `SELECT created_at FROM otp_verifications
-     WHERE channel = ? AND COALESCE(destination, mobile) = ?
+     WHERE channel = ? AND (destination = ? OR (destination IS NULL AND mobile = ?))
        AND created_at >= DATE_SUB(NOW(3), INTERVAL ? SECOND)
      ORDER BY created_at DESC LIMIT 1`,
-    [channel, destination, caps.otpResendCooldownSecs]
+    [channel, destination, destination, caps.otpResendCooldownSecs]
   );
   if (recentRows.length > 0) {
     return apiError(
@@ -163,9 +171,9 @@ export async function POST(req: NextRequest) {
   // Enforce configurable hourly limit
   const [rateRows] = await pool.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS cnt FROM otp_verifications
-     WHERE channel = ? AND COALESCE(destination, mobile) = ?
+     WHERE channel = ? AND (destination = ? OR (destination IS NULL AND mobile = ?))
        AND created_at >= DATE_SUB(NOW(3), INTERVAL 1 HOUR)`,
-    [channel, destination]
+    [channel, destination, destination]
   );
   if (Number(rateRows[0]?.cnt ?? 0) >= bundle.config.business.otp_hourly_limit) {
     await recordAbuseFlag({

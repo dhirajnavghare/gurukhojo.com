@@ -25,7 +25,7 @@ export default function DisclaimerPage() {
         <section className="space-y-1.5">
           <h2 className="text-sm font-bold text-[var(--dark)]">1. Preview / Sample Data Notice</h2>
           <p>
-            When this website runs without a live MySQL database configured, sample names, tutor profiles, ratings, counts, and lead entries are displayed solely for demonstration and testing purposes. They do not represent real students, live tutors, actual reviews, or guaranteed service availability.
+            When preview/demo mode is explicitly enabled (<code>NEXT_PUBLIC_USE_MOCK_FALLBACK=true</code>) without a live MySQL database configured, sample names, tutor profiles, ratings, counts, and lead entries may be displayed solely for demonstration and testing purposes. In production fail-closed mode, unconfigured database endpoints return HTTP <code>503</code> instead of sample listings.
           </p>
         </section>
 

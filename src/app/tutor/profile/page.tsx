@@ -30,7 +30,11 @@ export default function TutorEditProfilePage() {
     ])
       .then(async ([searchRes, r]) => {
         setAreas(searchRes.data.areas);
-        if (!r.ok) return;
+        if (!r.ok) {
+          const body = (await r.json().catch(() => ({}))) as { message?: string };
+          setError(body.message || "Could not load tutor profile.");
+          return;
+        }
         const data = (await r.json()) as {
           bio?: string | null;
           photo_s3_key?: string | null;
@@ -42,7 +46,7 @@ export default function TutorEditProfilePage() {
           setSelectedAreas(data.service_area_ids.map(String));
         }
       })
-      .catch(() => {})
+      .catch(() => setError("Network error loading tutor profile."))
       .finally(() => setLoading(false));
   }, []);
 
@@ -181,8 +185,9 @@ export default function TutorEditProfilePage() {
           <StatusBadge variant="green">Instant Save</StatusBadge>
         </div>
         <div>
-          <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Bio</label>
+          <label htmlFor="tutor-profile-bio" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Bio</label>
           <textarea
+            id="tutor-profile-bio"
             className="gk-input min-h-[100px]"
             disabled={loading}
             placeholder={loading ? "Loading profile…" : "Describe your teaching experience, subjects, and approach..."}
@@ -191,16 +196,17 @@ export default function TutorEditProfilePage() {
           />
         </div>
         <div>
-          <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+          <span className="text-xs font-semibold text-[var(--dark3)] block mb-1">
             Profile Photo (JPEG / PNG)
-          </label>
-          <label className="gk-btn-outline inline-flex items-center gap-2 text-xs cursor-pointer">
+          </span>
+          <label htmlFor="tutor-profile-photo" className="gk-btn-outline inline-flex items-center gap-2 text-xs cursor-pointer">
             <FileUp className="w-3.5 h-3.5" />
             {uploadingPhoto ? "Uploading…" : photoKey ? "Replace Profile Photo" : "Upload Profile Photo"}
             <input
+              id="tutor-profile-photo"
               type="file"
               accept="image/jpeg,image/png"
-              className="hidden"
+              className="sr-only"
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 if (f) void handlePhotoUpload(f);
@@ -262,8 +268,8 @@ export default function TutorEditProfilePage() {
 
         <div className="grid sm:grid-cols-2 gap-3">
           <div>
-            <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Locked Field</label>
-            <select className="gk-input" value={fieldName} onChange={(e) => setFieldName(e.target.value)}>
+            <label htmlFor="update-field" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Locked Field</label>
+            <select id="update-field" className="gk-input" value={fieldName} onChange={(e) => setFieldName(e.target.value)}>
               <option value="stream">Stream</option>
               <option value="subjects">Subjects</option>
               <option value="classes">Classes / Levels</option>
@@ -271,8 +277,9 @@ export default function TutorEditProfilePage() {
             </select>
           </div>
           <div>
-            <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Proposed New Value</label>
+            <label htmlFor="update-new-value" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Proposed New Value</label>
             <input
+              id="update-new-value"
               className="gk-input"
               placeholder="e.g. Science or Physics (Class 11–12)"
               value={proposedValue}
@@ -287,8 +294,9 @@ export default function TutorEditProfilePage() {
         </div>
 
         <div>
-          <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Reason / Proof Summary</label>
+          <label htmlFor="update-reason" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Reason / Proof Summary</label>
           <textarea
+            id="update-reason"
             className="gk-input min-h-[70px]"
             placeholder="Explain why this locked field should be updated..."
             value={reason}

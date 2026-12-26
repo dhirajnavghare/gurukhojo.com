@@ -13,7 +13,7 @@ import {
 
 test("Migration sequence is valid, ordered, unique, and non-destructive", () => {
   const migrations = listMigrations({ includeSeed: false });
-  assert.ok(migrations.length >= 6, "Expected migrations 001, 003, 004, 005, 006, 007");
+  assert.ok(migrations.length >= 14, `Expected >=14 migrations (001, 003..015), got ${migrations.length}`);
   assert.deepEqual(validateMigrationSequence(migrations), []);
   for (const m of migrations) {
     assert.deepEqual(
@@ -46,6 +46,10 @@ test("Destructive SQL detector blocks DROP TABLE, DROP COLUMN, TRUNCATE, and uns
   assert.equal(detectDestructiveStatements("ALTER TABLE users DROP COLUMN email;").length > 0, true);
   assert.equal(detectDestructiveStatements("TRUNCATE TABLE sessions;").length > 0, true);
   assert.equal(detectDestructiveStatements("DELETE FROM users;").length > 0, true);
+  assert.equal(detectDestructiveStatements("DELETE FROM `users` WHERE 1=1;").length > 0, true);
+  assert.equal(detectDestructiveStatements("DROP VIEW v_matchable_tutors;").length > 0, true);
+  assert.equal(detectDestructiveStatements("DROP INDEX idx_users_email ON users;").length > 0, true);
+  assert.equal(detectDestructiveStatements("ALTER TABLE tutor_profiles DROP FOREIGN KEY fk_tp_user;").length > 0, true);
   // Safe additive SQL passes
   assert.equal(
     detectDestructiveStatements("ALTER TABLE users ADD COLUMN note VARCHAR(50) NULL;").length,
@@ -107,6 +111,11 @@ test("Schema manifest captures all tables, altered columns, nullability, views, 
   assert.equal(schema.tables.get("tutor_metrics").columns.has("rating_count"), true);
   // Migration 014 adds composite index (tutor_id, day_of_week) for §17.4 NOT EXISTS check
   assert.equal(schema.tables.get("tutor_busy_slots").indexes.has("idx_tbs_tutor_day"), true);
+  // Migration 015 adds email/session indexes + single-city UPDATE trigger hardening
+  assert.equal(schema.tables.get("users").indexes.has("idx_users_email"), true);
+  assert.equal(schema.tables.get("student_requirements").indexes.has("idx_sr_email_created"), true);
+  assert.equal(schema.tables.get("sessions").indexes.has("uq_sessions_token_hash"), true);
+  assert.equal(schema.triggers.has("trg_tsa_before_update"), true);
   // Generated columns with `IS NOT NULL` inside AS(...) remain nullable
   assert.equal(schema.tables.get("users").columns.get("active_mobile").nullable, true);
   assert.equal(schema.tables.get("users").columns.get("active_email").nullable, true);

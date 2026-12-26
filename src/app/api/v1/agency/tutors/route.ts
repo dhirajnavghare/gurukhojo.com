@@ -5,12 +5,14 @@ import { getMysqlPool, uuidv7 } from "@/lib/db";
 import {
   apiError,
   getClientIp,
+  hasStaffModulePermission,
   isDemoModeAllowed,
   isSameOriginRequest,
   requireAuth,
   resolveAgencyScope,
   writeAuditLog,
 } from "@/lib/server/auth";
+import { requireFeatureEnabled } from "@/lib/server/config-service";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -32,7 +34,8 @@ export async function GET(req: NextRequest) {
             tp.availability_status, tp.direct_access, tp.is_verified, tp.response_rate, tp.acceptance_rate
      FROM tutor_profiles tp
      JOIN users u ON u.id = tp.user_id
-     WHERE tp.agency_id = ? AND tp.deleted_at IS NULL`,
+     WHERE tp.agency_id = ? AND tp.deleted_at IS NULL
+     LIMIT 200`,
     [scope.agencyId]
   );
   return NextResponse.json({
@@ -48,22 +51,36 @@ export async function POST(req: NextRequest) {
   const auth = await requireAuth(req, ["AGENCY_ADMIN"]);
   if ("error" in auth) return auth.error;
 
+  const regBlock = await requireFeatureEnabled("tutor_registration");
+  if (regBlock && !isDemoModeAllowed()) return regBlock;
+
   const { full_name, mobile, email, direct_access = false } = (await req.json().catch(() => ({}))) as {
     full_name?: string;
     mobile?: string;
     email?: string;
     direct_access?: boolean;
   };
-  const cleanMobile = (mobile || "").replace(/\D/g, "");
-  const cleanEmail = (email || "").trim().toLowerCase();
-  const hasMobile = /^[6-9]\d{9}$/.test(cleanMobile);
-  const hasEmail = EMAIL_RE.test(cleanEmail);
-  if (!full_name?.trim() || full_name.trim().length > 120 || (!hasMobile && !hasEmail)) {
+  const cleanName = typeof full_name === "string" ? full_name.trim() : "";
+  const rawMobile = typeof mobile === "string" ? mobile.trim() : "";
+  const rawEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+  const cleanMobile = rawMobile.replace(/\D/g, "");
+  const hasMobile = Boolean(rawMobile);
+  const hasEmail = Boolean(rawEmail);
+  if (!cleanName || cleanName.length > 120 || (!hasMobile && !hasEmail)) {
     return apiError(
       "VALIDATION_ERROR",
-      "full_name and a valid 10-digit mobile number or email address are required.",
+      "full_name (1-120 chars) and a valid 10-digit mobile number or email address are required.",
       400
     );
+  }
+  if (hasMobile && !/^[6-9]\d{9}$/.test(cleanMobile)) {
+    return apiError("VALIDATION_ERROR", "mobile must be a valid 10-digit Indian number.", 400);
+  }
+  if (hasEmail && !EMAIL_RE.test(rawEmail)) {
+    return apiError("VALIDATION_ERROR", "email must be a valid email address.", 400);
+  }
+  if (direct_access !== undefined && typeof direct_access !== "boolean") {
+    return apiError("VALIDATION_ERROR", "direct_access must be a boolean.", 400);
   }
 
   const pool = getMysqlPool();
@@ -76,12 +93,20 @@ export async function POST(req: NextRequest) {
   try {
     await conn.beginTransaction();
     const [agRows] = await conn.query<RowDataPacket[]>(
-      "SELECT id, city_id, tutor_limit FROM agency_profiles WHERE user_id = ? AND deleted_at IS NULL LIMIT 1 FOR UPDATE",
+      `SELECT ap.id, ap.city_id, ap.tutor_limit, u.account_status
+       FROM agency_profiles ap
+       JOIN users u ON u.id = ap.user_id
+       WHERE ap.user_id = ? AND ap.deleted_at IS NULL
+       LIMIT 1 FOR UPDATE`,
       [auth.user.sub]
     );
     if (agRows.length === 0) {
       await conn.rollback();
       return apiError("NOT_FOUND", "Agency profile not found.", 404);
+    }
+    if (String(agRows[0].account_status) !== "ACTIVE") {
+      await conn.rollback();
+      return apiError("FORBIDDEN", "Agency onboarding must be completed before adding tutors.", 403);
     }
     const agencyId = String(agRows[0].id);
     const cityId = agRows[0].city_id ? String(agRows[0].city_id) : null;
@@ -105,7 +130,7 @@ export async function POST(req: NextRequest) {
     await conn.query(
       `INSERT INTO users (id, mobile, mobile_verified, email_verified, role, account_status, full_name, email)
        VALUES (?, ?, 0, 0, 'TUTOR', 'PENDING', ?, ?)`,
-      [userId, hasMobile ? cleanMobile : null, full_name.trim(), hasEmail ? cleanEmail : null]
+      [userId, hasMobile ? cleanMobile : null, cleanName, hasEmail ? rawEmail : null]
     );
     await conn.query(
       `INSERT INTO tutor_profiles (id, user_id, city_id, agency_id, direct_access)
@@ -129,8 +154,11 @@ export async function POST(req: NextRequest) {
     );
   } catch (err) {
     await conn.rollback();
+    if ((err as { code?: string }).code === "ER_DUP_ENTRY") {
+      return apiError("CONFLICT", "A tutor with this mobile or email already exists.", 409);
+    }
     console.error("[AGENCY:TUTOR_CREATE_ERROR]", err instanceof Error ? err.message : err);
-    return apiError("CONFLICT", "Could not create tutor (mobile or email may already exist).", 409);
+    return apiError("INTERNAL_ERROR", "Unable to create tutor account.", 500);
   } finally {
     conn.release();
   }
@@ -145,7 +173,9 @@ export async function PUT(req: NextRequest) {
     availability_status?: "AVAILABLE" | "BUSY";
     direct_access?: boolean;
   };
-  if (!tutor_id) return apiError("VALIDATION_ERROR", "tutor_id required.", 400);
+  if (typeof tutor_id !== "string" || !tutor_id.trim()) {
+    return apiError("VALIDATION_ERROR", "tutor_id required.", 400);
+  }
   if (
     availability_status !== undefined &&
     availability_status !== "AVAILABLE" &&
@@ -153,10 +183,20 @@ export async function PUT(req: NextRequest) {
   ) {
     return apiError("VALIDATION_ERROR", "availability_status must be AVAILABLE or BUSY.", 400);
   }
+  if (direct_access !== undefined && typeof direct_access !== "boolean") {
+    return apiError("VALIDATION_ERROR", "direct_access must be a boolean.", 400);
+  }
+  // Only AGENCY_ADMIN may mutate direct_access (lead-routing bypass); staff need TUTOR_LEADS for availability.
+  if (direct_access !== undefined && !scope.isAgencyAdmin) {
+    return apiError("FORBIDDEN", "Only the Agency Admin can change direct_access routing.", 403);
+  }
   const pool = getMysqlPool();
   if (!pool) {
     if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
     return NextResponse.json({ message: "Updated (demo)" });
+  }
+  if (!scope.isAgencyAdmin && !(await hasStaffModulePermission(pool, scope.user.sub, "TUTOR_LEADS"))) {
+    return apiError("FORBIDDEN", "Missing required module permission: TUTOR_LEADS.", 403);
   }
 
   const [upd] = await pool.query<ResultSetHeader>(
@@ -174,7 +214,7 @@ export async function PUT(req: NextRequest) {
       direct_access === undefined ? null : direct_access ? 1 : 0,
       availability_status ?? null,
       availability_status ?? null,
-      tutor_id,
+      tutor_id.trim(),
       scope.agencyId,
     ]
   );

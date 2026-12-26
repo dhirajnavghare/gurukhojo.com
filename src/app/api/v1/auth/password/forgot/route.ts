@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
   }
 
   const body = (await req.json().catch(() => ({}))) as { email?: string };
-  const email = (body.email || "").trim().toLowerCase();
+  const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   if (!EMAIL_RE.test(email)) {
     return apiError("VALIDATION_ERROR", "Enter a valid email address.", 400);
   }
@@ -53,7 +53,7 @@ export async function POST(req: NextRequest) {
   }
 
   const [rows] = await pool.query<RowDataPacket[]>(
-    "SELECT id, account_status FROM users WHERE email = ? AND deleted_at IS NULL LIMIT 1",
+    "SELECT id, account_status FROM users WHERE email = ? AND email_verified = 1 AND deleted_at IS NULL LIMIT 1",
     [email]
   );
   if (rows.length === 0 || rows[0].account_status === "SUSPENDED" || rows[0].account_status === "DELETED") {
@@ -63,6 +63,11 @@ export async function POST(req: NextRequest) {
   const userId = String(rows[0].id);
   const { rawToken, tokenHash } = generateResetToken();
   const id = uuidv7();
+  // Invalidate prior unused tokens before issuing a fresh reset link.
+  await pool.query(
+    "UPDATE password_reset_tokens SET used_at = NOW(3) WHERE user_id = ? AND used_at IS NULL",
+    [userId]
+  );
   await pool.query(
     `INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at)
      VALUES (?, ?, ?, DATE_ADD(NOW(3), INTERVAL 30 MINUTE))`,
@@ -80,12 +85,9 @@ export async function POST(req: NextRequest) {
   );
   if (!sendRes.delivered) {
     await pool.query("DELETE FROM password_reset_tokens WHERE id = ?", [id]);
-    return apiError(
-      "PROVIDER_UNAVAILABLE",
-      "Unable to deliver the reset email right now. Please try again later.",
-      503
-    );
+    console.error("[AUTH:PASSWORD_FORGOT_DELIVERY_FAILED] Failed to deliver reset email.");
   }
 
+  // Always return generic 200 to prevent account-existence timing/status oracle.
   return NextResponse.json({ message: GENERIC_OK });
 }

@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Plus, Save, ShieldAlert } from "lucide-react";
+import { Plus, Save, ShieldAlert, X } from "lucide-react";
 import { fetchSearchData } from "@/lib/api";
 import { AutocompleteSelect, type AutocompleteOption } from "@/components/AutocompleteSelect";
 import { leadStatusVariant, StatusBadge } from "@/components/StatusBadge";
@@ -80,6 +80,9 @@ export default function StudentPortalPage() {
           const hit = searchRes.data.areas.find((a) => a.id === savedAreaId);
           if (hit?.city_id) setProfileCityId(hit.city_id);
         }
+      } else {
+        const errData = (await profRes.json().catch(() => ({}))) as { message?: string };
+        setError(errData.message || "Could not load your saved student profile.");
       }
       if (!leadsRes.ok) {
         const errData = (await leadsRes.json().catch(() => ({}))) as { message?: string };
@@ -104,7 +107,11 @@ export default function StudentPortalPage() {
   useEffect(() => {
     if (!complaintTarget) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setComplaintTarget(null);
+      if (e.key === "Escape") {
+        setComplaintTarget(null);
+        setComplaintText("");
+        setComplaintCategory("NO_RESPONSE");
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -310,6 +317,11 @@ export default function StudentPortalPage() {
                   </div>
                 </div>
 
+                {lead.status === "EXPIRED_SLA" ? (
+                  <div className="rounded-md bg-[var(--amber-light)] border border-[var(--amber)]/25 px-3 py-2 text-xs text-[var(--dark3)]">
+                    This request reached its matching window limit without a tutor acceptance. Post a new requirement to try again.
+                  </div>
+                ) : (
                 <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
                   {STAGES.map((stage, idx) => {
                     const done = idx <= currentIdx && currentIdx >= 0;
@@ -329,6 +341,7 @@ export default function StudentPortalPage() {
                     );
                   })}
                 </div>
+                )}
 
                 {canComplain && lead.accepted_tutor_id && (
                   <div className="flex justify-end">
@@ -358,30 +371,59 @@ export default function StudentPortalPage() {
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
         >
           <div className="gk-card w-full max-w-md p-5 space-y-3">
-            <h2 id="complaint-modal-title" className="text-base font-bold text-[var(--dark)]">
-              File a Complaint
-            </h2>
+            <div className="flex items-start justify-between gap-2">
+              <h2 id="complaint-modal-title" className="text-base font-bold text-[var(--dark)]">
+                File a Complaint
+              </h2>
+              <button
+                type="button"
+                aria-label="Close complaint modal"
+                onClick={() => {
+                  setComplaintTarget(null);
+                  setComplaintText("");
+                  setComplaintCategory("NO_RESPONSE");
+                }}
+                className="p-1.5 rounded-lg hover:bg-[var(--surface2)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
             <p className="text-xs text-[var(--mid)]">
               Report issues after a request has been accepted or closed. Never include raw Aadhaar numbers.
             </p>
-            <AutocompleteSelect
-              id="complaint-category"
-              ariaLabel="Complaint category"
-              value={complaintCategory}
-              options={COMPLAINT_CATEGORY_OPTIONS}
-              placeholder="Select reason..."
-              onChange={(val) => setComplaintCategory(val || "NO_RESPONSE")}
-            />
-            <textarea
-              className="gk-input min-h-[90px]"
-              placeholder="Describe the issue..."
-              value={complaintText}
-              onChange={(e) => setComplaintText(e.target.value)}
-            />
+            <div>
+              <label htmlFor="complaint-category" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                Category
+              </label>
+              <AutocompleteSelect
+                id="complaint-category"
+                ariaLabel="Complaint category"
+                value={complaintCategory}
+                options={COMPLAINT_CATEGORY_OPTIONS}
+                placeholder="Select reason..."
+                onChange={(val) => setComplaintCategory(val || "NO_RESPONSE")}
+              />
+            </div>
+            <div>
+              <label htmlFor="complaint-description" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                Description
+              </label>
+              <textarea
+                id="complaint-description"
+                className="gk-input min-h-[90px]"
+                placeholder="Describe the issue..."
+                value={complaintText}
+                onChange={(e) => setComplaintText(e.target.value)}
+              />
+            </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setComplaintTarget(null)}
+                onClick={() => {
+                  setComplaintTarget(null);
+                  setComplaintText("");
+                  setComplaintCategory("NO_RESPONSE");
+                }}
                 className="gk-btn-outline text-xs"
               >
                 Cancel

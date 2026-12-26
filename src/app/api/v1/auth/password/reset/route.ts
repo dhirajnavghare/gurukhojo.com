@@ -58,10 +58,13 @@ export async function POST(req: NextRequest) {
   try {
     await conn.beginTransaction();
     const [rows] = await conn.query<RowDataPacket[]>(
-      `SELECT id, user_id, token_hash, expires_at, used_at,
-              IF(expires_at <= NOW(3), 1, 0) AS is_expired
-       FROM password_reset_tokens
-       WHERE token_hash = ?
+      `SELECT prt.id, prt.user_id, prt.token_hash, prt.expires_at, prt.used_at,
+              IF(prt.expires_at <= NOW(3), 1, 0) AS is_expired
+       FROM password_reset_tokens prt
+       JOIN users u ON u.id = prt.user_id
+       WHERE prt.token_hash = ?
+         AND u.deleted_at IS NULL
+         AND u.account_status NOT IN ('SUSPENDED', 'DELETED')
        LIMIT 1 FOR UPDATE`,
       [tokenHash]
     );

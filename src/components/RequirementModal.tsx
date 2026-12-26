@@ -74,7 +74,7 @@ export function RequirementModal({
   defaultMode?: TeachingMode | "";
 }) {
   const isPreview = process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true";
-  const { role, setStudentSessionMode, showToast } = useRole();
+  const { role, refreshSession, setStudentSessionMode, showToast } = useRole();
   const [caps, setCaps] = useState<PublicCapabilities | null>(null);
   const [channel, setChannel] = useState<"EMAIL" | "SMS">("SMS");
   const [step, setStep] = useState<"FORM" | "OTP" | "DONE">("FORM");
@@ -102,6 +102,8 @@ export function RequirementModal({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [locating, setLocating] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [flaggedForReview, setFlaggedForReview] = useState(false);
   const [createdLeadId, setCreatedLeadId] = useState<string | null>(null);
 
   const handleDetectArea = () => {
@@ -140,19 +142,35 @@ export function RequirementModal({
   };
 
   useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const t = setInterval(() => setResendCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearInterval(t);
+  }, [resendCooldown]);
+
+  useEffect(() => {
     if (!open) return;
     let active = true;
     setStep("FORM");
     setError(null);
+    setName("");
+    setMobile("");
+    setEmail("");
+    setAge("19");
+    setTiming("Mon–Fri · 6:00 PM – 7:30 PM");
+    setConsent(false);
     setOtp("");
+    setGuardianMobile("");
+    setGuardianEmail("");
     setGuardianOtp("");
+    setResendCooldown(0);
+    setFlaggedForReview(false);
     setCreatedLeadId(null);
     const initialKey =
       defaultSubjectId && defaultLevelId ? `${defaultSubjectId}|${defaultLevelId}` : "";
     setSelectedSubjectKey(initialKey);
-    if (defaultCityId) setCityId(defaultCityId);
+    setCityId(defaultCityId || "");
     setAreaId(defaultAreaId || "");
-    if (defaultMode) setMode(defaultMode);
+    setMode(defaultMode || "BOTH");
 
     fetchSearchData()
       .then(({ data }) => {
@@ -201,7 +219,7 @@ export function RequirementModal({
           } | null;
           if (!p) return;
           if (p.full_name) setName((curr) => curr || p.full_name!);
-          if (p.area_id) setAreaId(p.area_id);
+          if (p.area_id && !defaultAreaId) setAreaId(p.area_id);
           if (p.email) setEmail((curr) => curr || p.email!);
           if (p.mobile) setMobile((curr) => curr || p.mobile!);
         })
@@ -357,10 +375,11 @@ export function RequirementModal({
 
     setLoading(true);
     try {
-      await requestOtp(target, "LEAD_SUBMIT", channel);
+      const otpRes = await requestOtp(target, "LEAD_SUBMIT", channel);
       if (isMinor) {
         await requestOtp(guardianTarget, "PARENTAL_CONSENT", channel);
       }
+      setResendCooldown(otpRes.resend_cooldown_secs ?? caps?.otp_resend_cooldown_secs ?? 45);
       setStep("OTP");
       const previewCode = "12345678".slice(0, otpLength);
       showToast(
@@ -415,9 +434,15 @@ export function RequirementModal({
         declared_age: Number(age),
       });
       setStudentSessionMode("OTP_TEMP");
+      void refreshSession();
+      setFlaggedForReview(Boolean(res.flagged_for_admin_review));
       setCreatedLeadId(res.lead_id);
       setStep("DONE");
-      showToast("Requirement submitted — matching local tutors now.");
+      showToast(
+        res.flagged_for_admin_review
+          ? "Requirement received and queued for review."
+          : "Requirement submitted — matching local tutors now."
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Verification failed");
     } finally {
@@ -436,12 +461,12 @@ export function RequirementModal({
         <div className="px-5 py-4 border-b border-[var(--border)] flex items-center justify-between">
           <div>
             <h2 id="req-modal-title" className="text-base font-bold text-[var(--dark)]">
-              {preselectedTutorName
-                ? `Request ${preselectedTutorName}`
-                : "Post Your Tuition Requirement"}
+              Post Tuition Requirement (Auto-Matched)
             </h2>
             <p className="text-xs text-[var(--mid)]">
-              Verified submission · Contact stays hidden until tutor accepts
+              {preselectedTutorName
+                ? `Auto-matched across eligible local tutors (starting with ${preselectedTutorName}'s subject & area). Contact stays hidden until acceptance.`
+                : "Verified submission · Contact stays hidden until a matched tutor accepts"}
             </p>
           </div>
           <button
@@ -477,7 +502,10 @@ export function RequirementModal({
                 <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
                   <button
                     type="button"
-                    onClick={() => setChannel("EMAIL")}
+                    onClick={() => {
+                      setChannel("EMAIL");
+                      setError(null);
+                    }}
                     className={`py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
                       channel === "EMAIL" ? "bg-[var(--brand)] text-white" : "text-[var(--dark3)]"
                     }`}
@@ -486,7 +514,10 @@ export function RequirementModal({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setChannel("SMS")}
+                    onClick={() => {
+                      setChannel("SMS");
+                      setError(null);
+                    }}
                     className={`py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
                       channel === "SMS" ? "bg-[var(--brand)] text-white" : "text-[var(--dark3)]"
                     }`}
@@ -623,21 +654,33 @@ export function RequirementModal({
                     For students under 18, a guardian {channel === "EMAIL" ? "email address" : "mobile number"} must verify consent via one-time code.
                   </p>
                   {channel === "EMAIL" ? (
-                    <input
-                      type="email"
-                      className="gk-input"
-                      value={guardianEmail}
-                      onChange={(e) => setGuardianEmail(e.target.value)}
-                      placeholder="parent@example.com"
-                    />
+                    <div>
+                      <label htmlFor="req-guardian-email" className="sr-only">
+                        Parent or guardian email address
+                      </label>
+                      <input
+                        id="req-guardian-email"
+                        type="email"
+                        className="gk-input"
+                        value={guardianEmail}
+                        onChange={(e) => setGuardianEmail(e.target.value)}
+                        placeholder="parent@example.com"
+                      />
+                    </div>
                   ) : (
-                    <input
-                      className="gk-input"
-                      value={guardianMobile}
-                      onChange={(e) => setGuardianMobile(e.target.value.replace(/\D/g, ""))}
-                      placeholder="Guardian 10-digit mobile"
-                      maxLength={10}
-                    />
+                    <div>
+                      <label htmlFor="req-guardian-mobile" className="sr-only">
+                        Parent or guardian mobile number
+                      </label>
+                      <input
+                        id="req-guardian-mobile"
+                        className="gk-input"
+                        value={guardianMobile}
+                        onChange={(e) => setGuardianMobile(e.target.value.replace(/\D/g, ""))}
+                        placeholder="Guardian 10-digit mobile"
+                        maxLength={10}
+                      />
+                    </div>
                   )}
                 </div>
               )}
@@ -657,10 +700,11 @@ export function RequirementModal({
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                  <label htmlFor="req-budget-min" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
                     Budget Min (₹)
                   </label>
                   <input
+                    id="req-budget-min"
                     className="gk-input"
                     type="number"
                     value={budgetMin}
@@ -668,10 +712,11 @@ export function RequirementModal({
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                  <label htmlFor="req-budget-max" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
                     Budget Max (₹)
                   </label>
                   <input
+                    id="req-budget-max"
                     className="gk-input"
                     type="number"
                     value={budgetMax}
@@ -682,10 +727,11 @@ export function RequirementModal({
 
               <div className="grid sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                  <label htmlFor="req-timing" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
                     Preferred Timing
                   </label>
                   <input
+                    id="req-timing"
                     className="gk-input"
                     value={timing}
                     onChange={(e) => setTiming(e.target.value)}
@@ -772,10 +818,13 @@ export function RequirementModal({
                 </div>
               {isMinor && (
                 <div>
-                  <label className="text-xs font-semibold text-[var(--amber)] block mb-1">
+                  <label htmlFor="req-guardian-otp" className="text-xs font-semibold text-[var(--amber)] block mb-1">
                     Guardian {otpLength}-Digit Verification Code
                   </label>
                   <input
+                    id="req-guardian-otp"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
                     className="gk-input text-center text-lg font-mono tracking-[0.4em]"
                     maxLength={otpLength}
                     value={guardianOtp}
@@ -784,10 +833,23 @@ export function RequirementModal({
                   />
                 </div>
               )}
+              <div className="text-xs text-[var(--mid)]">
+                <button
+                  type="button"
+                  disabled={resendCooldown > 0 || loading}
+                  onClick={(e) => void handleProceed(e as unknown as React.FormEvent)}
+                  className="font-semibold text-[var(--brand)] disabled:text-[var(--muted)] cursor-pointer"
+                >
+                  {resendCooldown > 0 ? `Resend code in ${resendCooldown}s` : "Resend verification code"}
+                </button>
+              </div>
               <div className="flex justify-between pt-2">
                 <button
                   type="button"
-                  onClick={() => setStep("FORM")}
+                  onClick={() => {
+                    setError(null);
+                    setStep("FORM");
+                  }}
                   className="gk-btn-outline"
                 >
                   Back
@@ -808,7 +870,15 @@ export function RequirementModal({
                 Requirement Submitted!
               </h3>
               <p className="text-xs text-[var(--mid)] max-w-sm mx-auto leading-relaxed">
-                Request <strong>{createdLeadId}</strong> has been received and matched with eligible local tutors. The first matched tutor receives an exclusive response window — your contact details stay hidden until they accept.
+                {flaggedForReview ? (
+                  <>
+                    Request <strong>{createdLeadId}</strong> has been received and flagged for platform admin review before routing. Your contact details remain private.
+                  </>
+                ) : (
+                  <>
+                    Request <strong>{createdLeadId}</strong> has been received and matched with eligible local tutors. The first matched tutor receives an exclusive response window — your contact details stay hidden until they accept.
+                  </>
+                )}
               </p>
               <div className="pt-2 flex justify-center gap-2">
                 <button type="button" onClick={onClose} className="gk-btn-primary">

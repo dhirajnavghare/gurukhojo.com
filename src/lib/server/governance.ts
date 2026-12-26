@@ -1,7 +1,15 @@
 import type { Pool, PoolConnection, RowDataPacket } from "mysql2/promise";
 import { uuidv7 } from "@/lib/db";
+import { getRuntimeConfig } from "./config-service";
 import { isSmtpConfigured, sendEmail, sendSms } from "./integrations";
 import { calculateCompletenessScore } from "./matching-utils";
+
+function resolveSmsTemplateId(type: "LEAD" | "VERIFICATION" | "ALERT" | "SYSTEM"): string | undefined {
+  if (type === "LEAD") return process.env.MSG91_TEMPLATE_ID_LEAD;
+  if (type === "VERIFICATION") return process.env.MSG91_TEMPLATE_ID_VERIFICATION;
+  if (type === "ALERT") return process.env.MSG91_TEMPLATE_ID_ALERT;
+  return process.env.MSG91_TEMPLATE_ID_SYSTEM;
+}
 
 /** Fetch numeric value from platform_settings with safe fallback. */
 export async function getNumericSetting(
@@ -120,8 +128,22 @@ export async function notifyUserWithRetry(
   }
 ): Promise<void> {
   const notifId = await createInAppNotification(pool, params);
-  if (params.mobile && process.env.MSG91_AUTH_KEY) {
-    const smsRes = await sendSms({ mobile: params.mobile, message: params.body });
+  const runtime = await getRuntimeConfig();
+  if (!runtime.config.features.notifications) {
+    return;
+  }
+  const smsTemplateId = resolveSmsTemplateId(params.type);
+  if (
+    params.mobile &&
+    runtime.config.providers.smsEnabled &&
+    process.env.MSG91_AUTH_KEY &&
+    smsTemplateId
+  ) {
+    const smsRes = await sendSms({
+      mobile: params.mobile,
+      message: params.body,
+      templateId: smsTemplateId,
+    });
     if (notifId) {
       await pool
         .query(
@@ -139,7 +161,7 @@ export async function notifyUserWithRetry(
         .catch(() => {});
     }
   }
-  if (params.email && isSmtpConfigured()) {
+  if (params.email && runtime.config.providers.emailEnabled && isSmtpConfigured()) {
     const emailRes = await sendEmail({
       to: params.email,
       subject: params.title,
@@ -149,9 +171,15 @@ export async function notifyUserWithRetry(
       await pool
         .query(
           `INSERT INTO notification_deliveries
-             (id, notification_id, channel, status, attempt_count, last_attempt_at, delivered_at)
-           VALUES (?, ?, 'EMAIL', ?, 1, NOW(3), IF(? = 1, NOW(3), NULL))`,
-          [uuidv7(), notifId, emailRes.delivered ? "SENT" : "FAILED", emailRes.delivered ? 1 : 0]
+             (id, notification_id, channel, status, attempt_count, last_attempt_at, delivered_at, next_retry_at)
+           VALUES (?, ?, 'EMAIL', ?, 1, NOW(3), IF(? = 1, NOW(3), NULL), IF(? = 0, DATE_ADD(NOW(3), INTERVAL 30 SECOND), NULL))`,
+          [
+            uuidv7(),
+            notifId,
+            emailRes.delivered ? "SENT" : "RETRYING",
+            emailRes.delivered ? 1 : 0,
+            emailRes.delivered ? 1 : 0,
+          ]
         )
         .catch(() => {});
     }
@@ -173,7 +201,7 @@ export async function recomputeTutorCompleteness(
   );
   if (!tp) return 0;
   const [[sc]] = await conn.query<RowDataPacket[]>(
-    "SELECT COUNT(*) AS cnt FROM tutor_subjects WHERE tutor_id = ?",
+    "SELECT COUNT(DISTINCT subject_id) AS cnt FROM tutor_subjects WHERE tutor_id = ?",
     [tutorId]
   );
   const [[ac]] = await conn.query<RowDataPacket[]>(

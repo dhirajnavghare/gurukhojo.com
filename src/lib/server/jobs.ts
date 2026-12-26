@@ -4,7 +4,7 @@ import { getMysqlPool, uuidv7 } from "@/lib/db";
 import { writeAuditLog } from "./auth";
 import { cacheInvalidatePrefix } from "./cache";
 import { getNumericSetting, isTutorAtDensityCap, notifyMainAdmins, notifyUserWithRetry } from "./governance";
-import { sendSms } from "./integrations";
+import { sendEmail, sendSms } from "./integrations";
 import { matchLead } from "./lead-engine";
 import { computeRetryBackoffSeconds } from "./matching-utils";
 
@@ -41,11 +41,12 @@ export async function runBackgroundJob(job: JobName) {
     const expiryHours = await getNumericSetting(pool, "lead_expiry_hours", 24);
     const staleHours = await getNumericSetting(pool, "lead_stale_accepted_hours", 72);
 
-    // 1a. Recover crashed MATCHING locks older than 10 minutes (§18.3)
+    // 1a. Recover crashed MATCHING locks or FAILED leads older than 10 minutes (§18.3)
     const [locksReset] = await pool.query<ResultSetHeader>(
       `UPDATE leads
        SET processing_state = 'PENDING', processing_lock = NULL
-       WHERE processing_state = 'MATCHING'
+       WHERE status = 'UNASSIGNED'
+         AND processing_state IN ('MATCHING','FAILED')
          AND updated_at < DATE_SUB(NOW(3), INTERVAL 10 MINUTE)`
     );
 
@@ -133,11 +134,18 @@ export async function runBackgroundJob(job: JobName) {
          AND l.sla_expires_at <= NOW(3)
        LIMIT 50`
     );
+    let expiredSlaCount = 0;
     for (const s of slaRows) {
-      await pool.query(
+      const [slaUpd] = await pool.query<ResultSetHeader>(
         `UPDATE leads
          SET status = 'EXPIRED_SLA', close_reason = 'SLA_CEILING_REACHED', closed_at = NOW(3)
          WHERE id = ? AND status IN ('UNASSIGNED','ASSIGNED')`,
+        [s.id]
+      );
+      if (slaUpd.affectedRows !== 1) continue;
+      expiredSlaCount += 1;
+      await pool.query(
+        "UPDATE lead_assignments SET status = 'TIMEOUT' WHERE lead_id = ? AND status = 'ASSIGNED'",
         [s.id]
       );
       await pool.query(
@@ -180,13 +188,19 @@ export async function runBackgroundJob(job: JobName) {
       );
     }
 
-    // 1f. Expiry -> CLOSED (configurable lead_expiry_hours, default 24h)
+    // 1f. Expiry -> CLOSED (configurable lead_expiry_hours, default 24h) + close stale assignments
     const [closed] = await pool.query<ResultSetHeader>(
       `UPDATE leads
        SET status = 'CLOSED', close_reason = 'NO_TUTOR_FOUND', closed_at = NOW(3)
        WHERE status IN ('UNASSIGNED','ASSIGNED')
          AND created_at < DATE_SUB(NOW(3), INTERVAL ? HOUR)`,
       [expiryHours]
+    );
+    await pool.query(
+      `UPDATE lead_assignments la
+       JOIN leads l ON l.id = la.lead_id
+       SET la.status = 'TIMEOUT'
+       WHERE la.status = 'ASSIGNED' AND l.status IN ('CLOSED','EXPIRED_SLA')`
     );
     if (closed.affectedRows > 0) {
       await writeAuditLog({
@@ -214,8 +228,14 @@ export async function runBackgroundJob(job: JobName) {
        LIMIT 50`,
       [staleHours]
     );
+    let staleFlaggedCount = 0;
     for (const r of staleRows) {
-      await pool.query("UPDATE leads SET stale_flagged_at = NOW(3) WHERE id = ?", [r.id]);
+      const [staleUpd] = await pool.query<ResultSetHeader>(
+        "UPDATE leads SET stale_flagged_at = NOW(3) WHERE id = ? AND status = 'ACCEPTED' AND stale_flagged_at IS NULL",
+        [r.id]
+      );
+      if (staleUpd.affectedRows !== 1) continue;
+      staleFlaggedCount += 1;
       await notifyUserWithRetry(pool, {
         userId: r.user_id,
         mobile: r.mobile,
@@ -226,11 +246,11 @@ export async function runBackgroundJob(job: JobName) {
         payload: { lead_id: r.id },
       });
     }
-    if (staleRows.length > 0) {
+    if (staleFlaggedCount > 0) {
       await notifyMainAdmins(
         pool,
         `${staleHours}-Hour Stagnant Accepted Lead Alert`,
-        `${staleRows.length} accepted lead(s) have remained idle for over ${staleHours} hours.`
+        `${staleFlaggedCount} accepted lead(s) have remained idle for over ${staleHours} hours.`
       );
     }
 
@@ -238,10 +258,10 @@ export async function runBackgroundJob(job: JobName) {
       stale_locks_reset: locksReset.affectedRows,
       timed_out: timedOutCount,
       agency_escalated_15m: agEsc.affectedRows,
-      expired_sla_90m: slaRows.length,
+      expired_sla_90m: expiredSlaCount,
       escalated_4h: esc.affectedRows,
       closed_24h: closed.affectedRows,
-      stale_72h: staleRows.length,
+      stale_72h: staleFlaggedCount,
     };
   }
 
@@ -335,8 +355,14 @@ export async function runBackgroundJob(job: JobName) {
     );
     const baseUrl = getSiteUrl();
     const reactivationLink = `${baseUrl}/auth?next=/tutor`;
+    let markedInactive = 0;
     for (const row of inactive) {
-      await pool.query("UPDATE tutor_profiles SET is_inactive = 1 WHERE id = ?", [row.id]);
+      const [inactUpd] = await pool.query<ResultSetHeader>(
+        "UPDATE tutor_profiles SET is_inactive = 1 WHERE id = ? AND is_inactive = 0",
+        [row.id]
+      );
+      if (inactUpd.affectedRows !== 1) continue;
+      markedInactive += 1;
       await notifyUserWithRetry(pool, {
         userId: row.user_id,
         mobile: row.mobile,
@@ -346,7 +372,7 @@ export async function runBackgroundJob(job: JobName) {
         body: `No login in ${inactivityDays} days. Tap to log in and reactivate your tutor dashboard: ${reactivationLink}`,
       });
     }
-    results.inactivity_checker = { marked_inactive: inactive.length, threshold_days: inactivityDays };
+    results.inactivity_checker = { marked_inactive: markedInactive, threshold_days: inactivityDays };
   }
 
   if (shouldRun("busy_expiry")) {
@@ -425,20 +451,54 @@ export async function runBackgroundJob(job: JobName) {
        LIMIT 50`
     );
     let promoted = 0;
+    const promotedByBucket = new Map<string, number>();
     for (const w of waitlisted) {
       const stillCapped = await isTutorAtDensityCap(pool, w.tutor_id);
-      if (!stillCapped) {
-        await pool.query("UPDATE users SET account_status = 'UNDER_REVIEW' WHERE id = ?", [w.user_id]);
-        await notifyUserWithRetry(pool, {
-          userId: w.user_id,
-          mobile: w.mobile,
-          email: w.email,
-          type: "VERIFICATION",
-          title: "Waitlist Slot Opened",
-          body: "Your tutor profile has been promoted from Waitlist to Under Review.",
-        });
-        promoted += 1;
+      if (stillCapped) continue;
+      // Reserve bucket slot counts in this run to avoid over-promoting multiple waitlisted tutors for 1 slot.
+      const [buckets] = await pool.query<RowDataPacket[]>(
+        `SELECT dc.subject_id, dc.level_id, dc.pincode, dc.max_tutors,
+                (
+                  SELECT COUNT(DISTINCT tp2.id)
+                  FROM tutor_profiles tp2
+                  JOIN users u2 ON u2.id = tp2.user_id
+                  JOIN tutor_subjects ts2 ON ts2.tutor_id = tp2.id
+                  JOIN tutor_service_areas tsa2 ON tsa2.tutor_id = tp2.id
+                  WHERE u2.account_status = 'ACTIVE' AND u2.deleted_at IS NULL AND tp2.deleted_at IS NULL
+                    AND ts2.subject_id = dc.subject_id AND ts2.level_id = dc.level_id AND tsa2.pincode = dc.pincode
+                ) AS active_count
+         FROM tutor_subjects ts
+         JOIN tutor_service_areas tsa ON tsa.tutor_id = ts.tutor_id
+         JOIN tutor_density_caps dc
+           ON dc.subject_id = ts.subject_id AND dc.level_id = ts.level_id AND dc.pincode = tsa.pincode
+         WHERE ts.tutor_id = ?`,
+        [w.tutor_id]
+      );
+      const wouldExceed = buckets.some((b) => {
+        const key = `${b.subject_id}|${b.level_id}|${b.pincode}`;
+        const pending = promotedByBucket.get(key) ?? 0;
+        return Number(b.active_count) + pending >= Number(b.max_tutors);
+      });
+      if (wouldExceed) continue;
+
+      const [promoRes] = await pool.query<ResultSetHeader>(
+        "UPDATE users SET account_status = 'UNDER_REVIEW' WHERE id = ? AND account_status = 'WAITLIST'",
+        [w.user_id]
+      );
+      if (promoRes.affectedRows !== 1) continue;
+      for (const b of buckets) {
+        const key = `${b.subject_id}|${b.level_id}|${b.pincode}`;
+        promotedByBucket.set(key, (promotedByBucket.get(key) ?? 0) + 1);
       }
+      await notifyUserWithRetry(pool, {
+        userId: w.user_id,
+        mobile: w.mobile,
+        email: w.email,
+        type: "VERIFICATION",
+        title: "Waitlist Slot Opened",
+        body: "Your tutor profile has been promoted from Waitlist to Under Review.",
+      });
+      promoted += 1;
     }
     results.waitlist_promotion = { promoted, scanned: waitlisted.length };
   }
@@ -478,26 +538,47 @@ export async function runBackgroundJob(job: JobName) {
 
   if (shouldRun("notification_retries")) {
     const [due] = await pool.query<RowDataPacket[]>(
-      `SELECT nd.id, nd.notification_id, nd.attempt_count, u.mobile, u.id AS user_id, n.body
+      `SELECT nd.id, nd.notification_id, nd.channel, nd.attempt_count, u.mobile, u.email, u.id AS user_id, n.type, n.title, n.body
        FROM notification_deliveries nd
        JOIN notifications n ON n.id = nd.notification_id
        JOIN users u ON u.id = n.user_id
-       WHERE nd.channel = 'SMS'
-         AND u.mobile IS NOT NULL AND u.mobile <> ''
-         AND nd.status IN ('PENDING','RETRYING')
+       WHERE nd.status IN ('PENDING','RETRYING')
          AND nd.next_retry_at <= NOW(3)
+         AND (
+           (nd.channel = 'SMS' AND u.mobile IS NOT NULL AND u.mobile <> '')
+           OR (nd.channel = 'EMAIL' AND u.email IS NOT NULL AND u.email <> '')
+         )
        LIMIT 50`
     );
     let sent = 0;
     let failedFinal = 0;
     for (const d of due) {
       const attempt = Number(d.attempt_count) + 1;
-      const smsRes = await sendSms({ mobile: d.mobile, message: d.body });
-      if (smsRes.delivered) {
+      let delivered = false;
+      if (d.channel === "EMAIL") {
+        const emailRes = await sendEmail({
+          to: d.email,
+          subject: d.title || "GuruKhojo Notification",
+          text: d.body,
+        });
+        delivered = emailRes.delivered;
+      } else {
+        const tpl =
+          d.type === "LEAD"
+            ? process.env.MSG91_TEMPLATE_ID_LEAD
+            : d.type === "VERIFICATION"
+            ? process.env.MSG91_TEMPLATE_ID_VERIFICATION
+            : d.type === "ALERT"
+            ? process.env.MSG91_TEMPLATE_ID_ALERT
+            : process.env.MSG91_TEMPLATE_ID_SYSTEM;
+        const smsRes = await sendSms({ mobile: d.mobile, message: d.body, templateId: tpl });
+        delivered = smsRes.delivered;
+      }
+      if (delivered) {
         await pool.query(
           `UPDATE notification_deliveries
            SET status = 'SENT', attempt_count = ?, last_attempt_at = NOW(3), delivered_at = NOW(3), next_retry_at = NULL
-           WHERE id = ?`,
+           WHERE id = ? AND status IN ('PENDING','RETRYING')`,
           [attempt, d.id]
         );
         sent += 1;
@@ -507,13 +588,13 @@ export async function runBackgroundJob(job: JobName) {
           await pool.query(
             `UPDATE notification_deliveries
              SET status = 'FAILED', attempt_count = ?, last_attempt_at = NOW(3), next_retry_at = NULL,
-                 error_message = 'SMS retries exhausted — fell back to in-app'
-             WHERE id = ?`,
-            [attempt, d.id]
+                 error_message = ?
+             WHERE id = ? AND status IN ('PENDING','RETRYING')`,
+            [attempt, `${d.channel} retries exhausted — fell back to in-app`, d.id]
           );
           await notifyMainAdmins(
             pool,
-            "SMS Delivery Failed (Retries Exhausted)",
+            `${d.channel} Delivery Failed (Retries Exhausted)`,
             `Notification ${d.notification_id} fell back to in-app after ${attempt} attempts.`
           );
           failedFinal += 1;
@@ -522,7 +603,7 @@ export async function runBackgroundJob(job: JobName) {
             `UPDATE notification_deliveries
              SET status = 'RETRYING', attempt_count = ?, last_attempt_at = NOW(3),
                  next_retry_at = DATE_ADD(NOW(3), INTERVAL ? SECOND)
-             WHERE id = ?`,
+             WHERE id = ? AND status IN ('PENDING','RETRYING')`,
             [attempt, nextDelay, d.id]
           );
         }

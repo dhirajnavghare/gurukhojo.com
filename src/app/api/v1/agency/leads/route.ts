@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
-import { apiError, isDemoModeAllowed, resolveAgencyScope } from "@/lib/server/auth";
+import { apiError, hasStaffModulePermission, isDemoModeAllowed, resolveAgencyScope } from "@/lib/server/auth";
 
 export async function GET(req: NextRequest) {
   const scope = await resolveAgencyScope(req);
@@ -10,6 +10,9 @@ export async function GET(req: NextRequest) {
   if (!pool) {
     if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
     return NextResponse.json({ leads: [] });
+  }
+  if (!scope.isAgencyAdmin && !(await hasStaffModulePermission(pool, scope.user.sub, "TUTOR_LEADS"))) {
+    return apiError("FORBIDDEN", "Missing required module permission: TUTOR_LEADS.", 403);
   }
 
   const [rows] = await pool.query<RowDataPacket[]>(
@@ -23,7 +26,8 @@ export async function GET(req: NextRequest) {
      LEFT JOIN tutor_profiles tp ON tp.id = l.accepted_by_tutor_id
      LEFT JOIN users tu ON tu.id = tp.user_id
      WHERE l.assigned_to_agency_id = ? AND l.deleted_at IS NULL
-     ORDER BY l.created_at DESC`,
+     ORDER BY l.created_at DESC
+     LIMIT 100`,
     [scope.agencyId]
   );
 
