@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from "react";
 import { CalendarClock, Plus, Trash2 } from "lucide-react";
 import { useRole } from "@/lib/role-context";
+import { PageHeader } from "@/components/PageHeader";
+import { EmptyState } from "@/components/EmptyState";
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -83,12 +85,14 @@ export default function TutorSchedulePage() {
 
   return (
     <div className="max-w-3xl space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-[var(--dark)]">Granular Busy Schedule</h1>
-        <p className="text-sm text-[var(--mid)]">
-          Block specific days and time windows. Lead matching skips conflicting student timings automatically.
-        </p>
-      </div>
+      <PageHeader
+        title="Granular Busy Schedule"
+        description="Block specific days and time windows. Lead matching skips conflicting student timings automatically."
+        breadcrumbs={[
+          { label: "Tutor Dashboard", href: "/tutor" },
+          { label: "Busy Schedule" },
+        ]}
+      />
 
       {error && (
         <div role="alert" className="rounded-xl bg-[var(--red-light)] border border-[var(--red)]/25 px-4 py-3 text-xs text-[var(--red)] font-medium">
@@ -118,14 +122,39 @@ export default function TutorSchedulePage() {
             <Plus className="w-3.5 h-3.5" /> {saving ? "Saving…" : "Add Busy Slot"}
           </button>
         </div>
+        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--border)]">
+          <span className="text-xs font-semibold text-[var(--mid)]">Quick presets:</span>
+          {[
+            { label: "Sunday morning (09:00–12:00)", day: 0, start: "09:00", end: "12:00" },
+            { label: "Saturday afternoon (14:00–17:00)", day: 6, start: "14:00", end: "17:00" },
+            { label: "Monday evening (18:00–20:00)", day: 1, start: "18:00", end: "20:00" },
+          ].map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              onClick={() => {
+                setDay(preset.day);
+                setStart(preset.start);
+                setEnd(preset.end);
+              }}
+              className="px-2.5 py-1 rounded-full bg-[var(--surface)] border border-[var(--border)] text-xs font-medium text-[var(--dark3)] hover:border-[var(--brand)] hover:text-[var(--brand)] cursor-pointer"
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="gk-card divide-y divide-[var(--border)]">
         {loading ? (
-          <div className="p-8 text-center text-xs text-[var(--mid)]">Loading schedule…</div>
+          <div className="p-8 text-center text-sm text-[var(--mid)]">Loading schedule…</div>
         ) : slots.length === 0 ? (
-          <div className="p-8 text-center text-xs text-[var(--mid)]">
-            No blocked slots configured. You are eligible across all timings.
+          <div className="p-4">
+            <EmptyState
+              icon={<CalendarClock className="w-5 h-5" />}
+              title="No blocked time slots"
+              description="You are currently eligible for enquiries across all timings. Use a quick preset or pick a time window above to block hours."
+            />
           </div>
         ) : (
           slots.map((slot) => (

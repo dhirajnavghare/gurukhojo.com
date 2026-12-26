@@ -2,6 +2,12 @@
   "name": "gurukhojo-web",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only",
+  "homepage": "https://gurukhojo.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dhirajnavghare/gurukhojo.com.git"
+  },
   "engines": {
     "node": ">=20.9.0"
   },
@@ -34,7 +40,7 @@
     "lucide-react": "^1.96.0",
     "mysql2": "^3.27.0",
     "next": "^16.5.3",
-    "nodemailer": "^11.1.0",
+    "nodemailer": "^11.4.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

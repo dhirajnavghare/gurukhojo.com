@@ -1,6 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import { Lock, ShieldCheck, Database, Cookie, AlertTriangle, Mail } from "lucide-react";
+import { PageHeader } from "@/components/PageHeader";
 
 export const metadata = {
   title: "Privacy Policy",
@@ -16,14 +17,17 @@ export const metadata = {
 export default function PrivacyNoticePage() {
   return (
     <div className="max-w-4xl space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-[var(--dark)]">Privacy Policy</h1>
-        <p className="text-xs text-[var(--mid)] mt-1">
-          Last updated: 25 December 2026 · Plain-language privacy notice reflecting actual platform practices.
-        </p>
+      <PageHeader
+        title="Privacy Policy"
+        description="Last updated: 25 December 2026 · Plain-language privacy notice reflecting actual platform practices."
+        breadcrumbs={[{ label: "Home", href: "/" }, { label: "Privacy Policy" }]}
+      />
+
+      <div className="rounded-xl bg-[var(--brand-pale)] border border-[var(--brand)]/20 p-4 text-sm text-[var(--dark3)] leading-relaxed">
+        <strong>In short:</strong> Browse freely without an account. We never sell your data, show ad trackers, or publish your phone number — contact details are shared only after a tutor accepts your tuition request.
       </div>
 
-      <div className="gk-card p-5 space-y-2 text-xs text-[var(--dark3)] leading-relaxed">
+      <div className="gk-card p-5 space-y-2 text-sm text-[var(--dark3)] leading-relaxed">
         <h2 className="text-sm font-bold text-[var(--dark)]">1. Who Operates This Platform</h2>
         <p>
           GuruKhojo (gurukhojo.com) is currently operated as an independent, unregistered individual-run online platform (sole proprietor / individual operator model) in Maharashtra, India. It is not a registered company (Pvt. Ltd.), LLP, or partnership, and does not claim registered trademark (®) status unless and until formally registered.
@@ -72,7 +76,7 @@ export default function PrivacyNoticePage() {
         </div>
       </div>
 
-      <div className="gk-card p-5 space-y-3 text-xs text-[var(--dark3)] leading-relaxed">
+      <div className="gk-card p-5 sm:p-6 space-y-3 text-sm text-[var(--dark3)] leading-relaxed">
         <h2 className="text-sm font-bold text-[var(--dark)]">
           6. What Data We Collect &amp; Why
         </h2>

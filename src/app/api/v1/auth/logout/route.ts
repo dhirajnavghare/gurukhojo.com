@@ -13,10 +13,14 @@ export async function POST(req: NextRequest) {
 
   const pool = getMysqlPool();
   if (pool && token) {
-    await pool.query(
-      "UPDATE sessions SET revoked_at = NOW(3) WHERE token_hash = ?",
-      [sha256Hex(token)]
-    );
+    try {
+      await pool.query(
+        "UPDATE sessions SET revoked_at = NOW(3) WHERE token_hash = ? AND revoked_at IS NULL",
+        [sha256Hex(token)]
+      );
+    } catch (err) {
+      console.error("[AUTH:LOGOUT_REVOKE_ERROR]", err instanceof Error ? err.message : err);
+    }
   }
 
   const res = NextResponse.json({ message: "Logged out successfully." });

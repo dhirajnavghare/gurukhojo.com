@@ -30,11 +30,9 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# local env files
-.env*.local
-.env
-.env.production
-.env.staging
+# local env files (keep only .env.example tracked)
+.env*
+!.env.example
 
 # deploy / verification JSON reports
 *-report.json
@@ -54,7 +52,16 @@ next-env.d.ts
 
 # private local tutor uploads & backups (never commit)
 /.private-uploads/
+/private-uploads/
 /backups/
+*.sql.gz
+*.sql.gpg
+*.enc
+*.sha256
+*.dump
+*.bak
+*.orig
+*.swp
 
 # temporary Playwright QA artifacts & ledger (never commit)
 /qa-results/

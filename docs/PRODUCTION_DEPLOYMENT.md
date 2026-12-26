@@ -9,7 +9,7 @@
 ---
 
 ## 1. Hosting Requirements
-- **Runtime:** Node.js `>=20.9.0` (select Node.js `20` or `22` in Hostinger hPanel).
+- **Runtime:** Node.js `>=20.9.0` (select Node.js `22` LTS in Hostinger hPanel; `>=22.18.0` is required to run `.mts` unit tests natively in CI/dev).
 - **Database:** MySQL 8.0 or MariaDB 10.6+ created via hPanel → Databases.
 - **No VPS required:** No Docker, Redis, Postgres, root access, or resident daemons.
 - **Branch workflow:** Open PRs `feature/*` or `test` → `qa` (auto-runs CI & deploys staging), then PR `qa` → `main` (`enforce-main-source.yml` blocks non-`qa` PRs into `main`).
@@ -20,8 +20,8 @@
 - **Install:** `npm install` (runs automatically on Hostinger Git deploy).
 - **Build command:** `npm run build`  
   Executes in sequence (safe when DB env vars are present during build):
-  1. `node scripts/migrate.mjs --if-configured` (`001`, `003`–`014` with SHA-256 checksum tracking & advisory lock)
-  2. `node scripts/schema-verify.mjs --if-configured` (verifies `v014`: 42 tables, 2 views, 8 triggers)
+  1. `node scripts/migrate.mjs --if-configured` (`001`, `003`–`016` with SHA-256 checksum tracking & advisory lock)
+  2. `node scripts/schema-verify.mjs --if-configured` (verifies `v016`: 42 tables, 2 views, 9 triggers)
   3. `node scripts/seed-reference.mjs --if-configured` (runs `reference_data_v1` once per DB — deleted rows stay deleted)
   4. `node scripts/bootstrap-admin.mjs --if-configured` (creates/promotes initial `MAIN_ADMIN` only when 0 active admins exist)
   5. `next build`
@@ -43,14 +43,19 @@
 | `MYSQL_SSL` | Recommended | `true` for remote TLS MySQL connections |
 | `MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL` | Optional | Keep `false` on untrusted networks |
 | `JWT_SECRET` | Yes | Random 256-bit secret (`>=32` chars) |
+| `HASH_SECRET` | Optional | Separate random secret for keyed HMAC hashes (defaults to `JWT_SECRET`) |
 | `JWT_EXPIRY_HOURS` | Yes | `24` |
 | `CRON_SECRET` | Yes | Random bearer token for `/api/v1/cron/run` |
-| `NEXT_PUBLIC_CONTACT_EMAIL`, `NEXT_PUBLIC_OPERATOR_NAME`, `NEXT_PUBLIC_OPERATOR_CITY` | Yes (launch) | Populates `/contact` & removes `[OPERATOR_TO_FILL]` |
+| `BUILD_SHA` | Optional | Commit SHA surfaced by `/api/v1/ready` |
+| `RUN_MIGRATIONS_ON_BUILD` / `RUN_SEED_ON_BUILD` | Optional | Keep `true` unless run strictly outside Hostinger build hook |
+| `ALLOW_DESTRUCTIVE_MIGRATION` | Optional | Keep `false` unless running an explicitly approved destructive migration |
+| `NEXT_PUBLIC_CONTACT_EMAIL`, `NEXT_PUBLIC_OPERATOR_NAME`, `NEXT_PUBLIC_OPERATOR_CITY` | Yes (launch) | Populates `/contact` and removes the unconfigured operator banner |
+| `NEXT_PUBLIC_CONTACT_PHONE`, `NEXT_PUBLIC_SOCIAL_LINKS` | Optional | Public support phone & HTTPS social profile URLs for JSON-LD `sameAs` |
 | `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_MOBILE`, `BOOTSTRAP_ADMIN_NAME` | Initial setup | No-op once an active `MAIN_ADMIN` exists |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Optional* | Hostinger SMTP (`smtp.hostinger.com:465`) — *required if SMS is unset* |
 | `DOC_ENCRYPTION_KEY` | Recommended | 64 hex chars (32 bytes) for AES-256-GCM encryption of local private uploads |
 | `PRIVATE_UPLOAD_DIR` | Optional | Defaults to `.private-uploads/` outside `public_html` |
-| `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID_OTP` | Optional | SMS OTP & alerts |
+| `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID_{OTP,LEAD,VERIFICATION,ALERT,SYSTEM}` | Optional | SMS OTP & alerts |
 | `CLAMAV_HOST`, `CLAMAV_PORT` | Optional | External TCP ClamAV scanner |
 | `AWS_REGION`, `S3_BUCKET_STAGING`, `S3_BUCKET_PERMANENT` | Optional | Reserved for future S3 migration |
 | `BACKUP_DIR`, `BACKUP_PASSPHRASE` | Recommended | Used by `scripts/backup.sh` (keep `BACKUP_DIR` outside `public_html`) |

@@ -124,35 +124,60 @@ export async function POST(
       }
     }
 
-    // Atomically verify & claim the lock BEFORE modifying any file on disk
+    // Atomically verify allowed source status & claim the lock BEFORE modifying any file on disk
     const [claimRes] = await pool.query<ResultSetHeader>(
       `UPDATE tutor_documents
        SET redaction_locked_by = ?, redaction_locked_at = NOW(3)
-       WHERE id = ? AND ${lockCondition}`,
+       WHERE id = ? AND status IN ('MANUAL_REDACTION_REQUIRED', 'PENDING', 'VIRUS_SCAN_OK') AND ${lockCondition}`,
       [auth.user.sub, id, auth.user.sub, isAdmin ? 1 : 0]
     );
     if (claimRes.affectedRows === 0) {
-      return apiError("CONFLICT", "Document not found or locked by another staff member.", 409);
+      return apiError("CONFLICT", "Document not found, locked by another staff member, or not eligible for promotion.", 409);
     }
 
     const [docRows] = await pool.query<RowDataPacket[]>(
-      "SELECT s3_key FROM tutor_documents WHERE id = ? LIMIT 1",
+      "SELECT s3_key, status FROM tutor_documents WHERE id = ? LIMIT 1",
       [id]
     );
     if (docRows.length === 0) return apiError("NOT_FOUND", "Document not found.", 404);
+    if (
+      docRows[0].status === "MANUAL_REDACTION_REQUIRED" &&
+      !redactedBuffer &&
+      !external_redaction_confirmed
+    ) {
+      await pool
+        .query("UPDATE tutor_documents SET redaction_locked_by = NULL, redaction_locked_at = NULL WHERE id = ? AND redaction_locked_by = ?", [id, auth.user.sub])
+        .catch(() => {});
+      return apiError(
+        "VALIDATION_ERROR",
+        "MANUAL_REDACTION_REQUIRED documents cannot be promoted without uploading a redacted_file or confirming external redaction.",
+        400
+      );
+    }
     const currentKey = String(docRows[0].s3_key);
-    const permanentKey = buildPermanentDocKey(currentKey);
+    const basePermanentKey = buildPermanentDocKey(currentKey);
+    // Write to a fresh key when re-redacting an already-permanent doc so DB rollback never deletes the only copy.
+    const targetPermanentKey =
+      redactedBuffer && currentKey === basePermanentKey
+        ? `${basePermanentKey.replace(/\.[^/.]+$/, "")}_v${Date.now()}${basePermanentKey.match(/\.[^/.]+$/)?.[0] || ""}`
+        : basePermanentKey;
     let savedRedacted = false;
     let moved = false;
 
     if (redactedBuffer) {
-      await savePrivateObject(permanentKey, redactedBuffer);
+      await savePrivateObject(targetPermanentKey, redactedBuffer);
       savedRedacted = true;
-    } else {
-      moved = await movePrivateObject(currentKey, permanentKey);
+    } else if (currentKey !== targetPermanentKey) {
+      moved = await movePrivateObject(currentKey, targetPermanentKey);
+      if (!moved) {
+        await pool
+          .query("UPDATE tutor_documents SET redaction_locked_by = NULL, redaction_locked_at = NULL WHERE id = ? AND redaction_locked_by = ?", [id, auth.user.sub])
+          .catch(() => {});
+        return apiError("STORAGE_ERROR", "Failed to promote document out of staging storage.", 500);
+      }
     }
 
-    const nextKey = savedRedacted || moved ? permanentKey : currentKey;
+    const nextKey = savedRedacted || moved ? targetPermanentKey : currentKey;
     const [res] = await pool.query<ResultSetHeader>(
       `UPDATE tutor_documents
        SET status = 'PENDING',
@@ -174,12 +199,12 @@ export async function POST(
       ]
     );
     if (res.affectedRows === 0) {
-      if (savedRedacted) await deletePrivateObject(permanentKey);
-      else if (moved) await movePrivateObject(permanentKey, currentKey);
+      if (savedRedacted && targetPermanentKey !== currentKey) await deletePrivateObject(targetPermanentKey);
+      else if (moved) await movePrivateObject(targetPermanentKey, currentKey);
       return apiError("CONFLICT", "Document lock lost during promotion. Please retry.", 409);
     }
-    // Only delete unredacted staging copy AFTER the DB now references the new redacted permanent object!
-    if (savedRedacted && currentKey !== permanentKey) {
+    // Only delete old staging/previous object AFTER DB commits the new key!
+    if (savedRedacted && currentKey !== targetPermanentKey) {
       await deletePrivateObject(currentKey);
     }
     await writeAuditLog({

@@ -100,7 +100,7 @@ export function listMigrations({ includeSeed = false, dir = MIGRATIONS_DIR } = {
   return fs
     .readdirSync(dir)
     .filter((f) => f.endsWith(".sql"))
-    .filter((f) => includeSeed || !f.toLowerCase().includes("seed"))
+    .filter((f) => includeSeed || f !== "002_seed_reference_data.sql")
     .sort()
     .map((filename) => {
       const fullPath = path.join(dir, filename);
@@ -146,7 +146,7 @@ const DESTRUCTIVE_PATTERNS = [
   { name: "DROP VIEW", re: /\bDROP\s+VIEW\b/i },
   { name: "DROP INDEX", re: /\bDROP\s+INDEX\b/i },
   { name: "DROP FOREIGN KEY", re: /\bDROP\s+FOREIGN\s+KEY\b/i },
-  { name: "DROP COLUMN", re: /\bDROP\s+COLUMN\b/i },
+  { name: "DROP COLUMN", re: /\bALTER\s+TABLE\b[\s\S]*\bDROP\s+(?:COLUMN\s+)?(?!INDEX\b|KEY\b|FOREIGN\s+KEY\b|PRIMARY\s+KEY\b|CONSTRAINT\b|CHECK\b|PARTITION\b)`?[a-z_][a-z0-9_]*`?/i },
   { name: "TRUNCATE", re: /\bTRUNCATE\s+(?:TABLE\s+)?`?[a-z_][a-z0-9_]*`?/i },
   { name: "UNSCOPED DELETE", re: /^\s*DELETE\s+FROM\s+`?[a-z_][a-z0-9_]*`?(?:\s+WHERE\s+1\s*=\s*1)?\s*$/i },
 ];

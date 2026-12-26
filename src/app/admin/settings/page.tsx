@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Activity, RotateCcw, Save, Settings, ShieldCheck } from "lucide-react";
+import { Activity, RotateCcw, Save, ShieldCheck } from "lucide-react";
 import { StatusBadge } from "@/components/StatusBadge";
+import { PageHeader } from "@/components/PageHeader";
 import { PasswordSecurityCard } from "@/components/PasswordSecurityCard";
 import { useRole } from "@/lib/role-context";
 
@@ -228,33 +229,28 @@ export default function AdminSettingsPage() {
 
   return (
     <div className="max-w-5xl space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-[var(--dark)] flex items-center gap-2">
-          <Settings className="w-6 h-6 text-[var(--brand)]" />
-          Adaptive Configuration Center
-        </h1>
-        <p className="text-sm text-[var(--mid)]">
-          Manage capabilities, authentication modes, feature flags, business rules, and providers live — zero redeploy required.
-        </p>
-      </div>
+      <PageHeader
+        title="Platform Settings"
+        description="Configure sign-in channels, feature flags, business rules, and connected services live — no redeploy needed."
+        breadcrumbs={[
+          { label: "Admin Dashboard", href: "/admin" },
+          { label: "Platform Settings" },
+        ]}
+      />
 
       {error && (
-        <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
+        <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-sm text-[var(--red)] font-medium">
           {error}
         </div>
       )}
 
-      <div className="flex flex-wrap gap-2">
+      <div className="gk-tab-bar">
         {tabs.map((t) => (
           <button
             key={t.key}
             type="button"
             onClick={() => setTab(t.key)}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold border cursor-pointer ${
-              tab === t.key
-                ? "bg-[var(--brand)] text-white border-[var(--brand)]"
-                : "bg-[var(--white)] text-[var(--dark3)] border-[var(--border)]"
-            }`}
+            className={`gk-tab ${tab === t.key ? "gk-tab-active" : ""}`}
           >
             {t.label}
           </button>
@@ -350,6 +346,7 @@ export default function AdminSettingsPage() {
                 </div>
                 <div className="flex items-center gap-2">
                   <select
+                    aria-label="Authentication mode"
                     className="gk-input text-xs w-44"
                     value={String(raw.auth_mode || "AUTO")}
                     onChange={(e) => saveSetting("auth_mode", e.target.value)}

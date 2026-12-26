@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Bookmark,
@@ -23,6 +23,8 @@ import {
   type TutorCard,
 } from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
+import { PageHeader } from "@/components/PageHeader";
+import { EmptyState } from "@/components/EmptyState";
 import { RequirementModal } from "@/components/RequirementModal";
 import { AutocompleteSelect, type AutocompleteOption } from "@/components/AutocompleteSelect";
 
@@ -50,12 +52,14 @@ export default function SearchPage() {
   const [source, setSource] = useState<"api" | "demo">("api");
   const [searchError, setSearchError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
   const [reqModalOpen, setReqModalOpen] = useState(false);
   const [reqTutorName, setReqTutorName] = useState<string | undefined>(undefined);
   const [shortlist, setShortlist] = useState<string[]>([]);
   const [shortlistSnapshots, setShortlistSnapshots] = useState<Record<string, TutorCard>>({});
   const [compareOpen, setCompareOpen] = useState(false);
   const [locating, setLocating] = useState(false);
+  const searchReqSeqRef = useRef(0);
 
   const handleDetectLocation = () => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
@@ -380,6 +384,7 @@ export default function SearchPage() {
 
   useEffect(() => {
     if (!hydrated) return;
+    const reqId = ++searchReqSeqRef.current;
     setLoading(true);
     setSearchError(null);
     searchTutors({
@@ -395,20 +400,25 @@ export default function SearchPage() {
       available_only: availableOnly || undefined,
     })
       .then(({ data, source: src }) => {
+        if (searchReqSeqRef.current !== reqId) return;
         setResults(data.tutors);
         setNextCursor(data.next_cursor ?? null);
         setSource(src);
       })
       .catch(() => {
+        if (searchReqSeqRef.current !== reqId) return;
         setResults([]);
         setNextCursor(null);
         setSearchError("Unable to load tutors right now. Please try again in a moment.");
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (searchReqSeqRef.current === reqId) setLoading(false);
+      });
   }, [hydrated, catId, boardId, subjectId, levelId, cityId, areaId, mode, debouncedKeyword, sortBy, availableOnly]);
 
   const handleLoadMore = async () => {
     if (!nextCursor || loadingMore) return;
+    const reqId = searchReqSeqRef.current;
     setLoadingMore(true);
     try {
       const { data, source: src } = await searchTutors({
@@ -424,6 +434,7 @@ export default function SearchPage() {
         available_only: availableOnly || undefined,
         cursor: nextCursor,
       });
+      if (searchReqSeqRef.current !== reqId) return;
       setResults((prev) => {
         const seen = new Set(prev.map((t) => t.id));
         return [...prev, ...data.tutors.filter((t) => !seen.has(t.id))];
@@ -431,9 +442,11 @@ export default function SearchPage() {
       setNextCursor(data.next_cursor ?? null);
       setSource(src);
     } catch {
-      setSearchError("Could not load more tutors right now. Please try again.");
+      if (searchReqSeqRef.current === reqId) {
+        setSearchError("Could not load more tutors right now. Please try again.");
+      }
     } finally {
-      setLoadingMore(false);
+      if (searchReqSeqRef.current === reqId) setLoadingMore(false);
     }
   };
 
@@ -480,6 +493,20 @@ export default function SearchPage() {
       .filter((t): t is TutorCard => Boolean(t));
   }, [results, shortlist, shortlistSnapshots]);
 
+  const activeFilterChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; clear: () => void }> = [];
+    if (keyword.trim()) chips.push({ key: "q", label: `"${keyword.trim()}"`, clear: () => { setKeyword(""); setDebouncedKeyword(""); } });
+    if (catId) chips.push({ key: "cat", label: categoryOptions.find((o) => o.value === catId)?.label || "Category", clear: () => { setCatId(""); setBoardId(""); setLevelId(""); setSubjectId(""); } });
+    if (boardId) chips.push({ key: "board", label: boardOptions.find((o) => o.value === boardId)?.label || "Board", clear: () => { setBoardId(""); setLevelId(""); setSubjectId(""); } });
+    if (levelId) chips.push({ key: "lvl", label: levelOptions.find((o) => o.value === levelId)?.label || "Level", clear: () => { setLevelId(""); setSubjectId(""); } });
+    if (subjectId) chips.push({ key: "sub", label: subjectOptions.find((o) => o.value === subjectId)?.label || "Subject", clear: () => setSubjectId("") });
+    if (cityId) chips.push({ key: "city", label: cityOptions.find((o) => o.value === cityId)?.label || "City", clear: () => { setCityId(""); setAreaId(""); } });
+    if (areaId) chips.push({ key: "area", label: filteredAreaOptions.find((o) => o.value === areaId)?.label || "Area", clear: () => setAreaId("") });
+    if (mode) chips.push({ key: "mode", label: formatTeachingMode(mode), clear: () => setMode("") });
+    if (availableOnly) chips.push({ key: "avail", label: "Available Only", clear: () => setAvailableOnly(false) });
+    return chips;
+  }, [keyword, catId, boardId, levelId, subjectId, cityId, areaId, mode, availableOnly, categoryOptions, boardOptions, levelOptions, subjectOptions, cityOptions, filteredAreaOptions]);
+
   const resetFilters = () => {
     setCatId("");
     setBoardId("");
@@ -496,57 +523,53 @@ export default function SearchPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-[var(--dark)]">
-            Find Local Tutors
-          </h1>
-          <p className="text-sm text-[var(--mid)]">
-            Browse platform-reviewed tutors with no login required. Compare up to 3 shortlisted tutors in your browser.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {searchError && (
-            <div role="alert" className="w-full sm:w-auto rounded-lg bg-[var(--amber-light)] border border-[var(--amber)]/30 px-3 py-1.5 text-xs text-[var(--dark3)] font-medium">
-              {searchError}
-            </div>
-          )}
-          {source === "demo" && (
-            <StatusBadge variant="amber">Preview Data</StatusBadge>
-          )}
-          {shortlist.length > 0 && (
+      <PageHeader
+        title="Find Local Tutors"
+        description="Browse platform-reviewed tutors with no login required. Compare up to 3 shortlisted tutors in your browser."
+        breadcrumbs={[{ label: "Home", href: "/" }, { label: "Find Tutors" }]}
+        badge={source === "demo" ? <StatusBadge variant="amber">Preview Data</StatusBadge> : undefined}
+        actions={
+          <>
+            {shortlist.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setCompareOpen(true)}
+                className="gk-btn-outline text-xs"
+              >
+                <GitCompareArrows className="w-3.5 h-3.5 text-[var(--brand)]" />
+                Compare ({shortlist.length}/3)
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setCompareOpen(true)}
-              className="gk-btn-outline text-xs"
+              onClick={() => {
+                setReqTutorName(undefined);
+                setReqModalOpen(true);
+              }}
+              className="gk-btn-primary text-xs"
             >
-              <GitCompareArrows className="w-3.5 h-3.5 text-[var(--brand)]" />
-              Compare ({shortlist.length}/3)
+              <Send className="w-3.5 h-3.5" />
+              Post Your Requirement
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setReqTutorName(undefined);
-              setReqModalOpen(true);
-            }}
-            className="gk-btn-primary text-xs"
-          >
-            <Send className="w-3.5 h-3.5" />
-            Post Your Requirement
-          </button>
+          </>
+        }
+      />
+
+      {searchError && (
+        <div role="alert" className="rounded-xl bg-[var(--amber-light)] border border-[var(--amber)]/30 px-4 py-3 text-sm text-[var(--dark3)] font-medium">
+          {searchError}
         </div>
-      </div>
+      )}
 
       {/* Filters */}
-      <div className="gk-card p-4 space-y-3">
+      <div className="gk-card p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--dark3)]">
             <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--brand)]" />
             Search &amp; Filter Tutors
           </div>
           <div className="flex items-center gap-3">
-            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--dark3)] cursor-pointer">
+            <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--dark3)] cursor-pointer">
               <input
                 type="checkbox"
                 checked={availableOnly}
@@ -557,11 +580,21 @@ export default function SearchPage() {
             </label>
             <button
               type="button"
-              onClick={resetFilters}
-              className="text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer"
+              onClick={() => setMoreFiltersOpen((v) => !v)}
+              aria-expanded={moreFiltersOpen}
+              className="sm:hidden py-1.5 px-1 text-xs font-semibold text-[var(--dark3)] underline cursor-pointer"
             >
-              Clear All
+              {moreFiltersOpen ? "Fewer filters" : "More filters"}
             </button>
+            {activeFilterChips.length > 0 && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer"
+              >
+                Clear All
+              </button>
+            )}
           </div>
         </div>
 
@@ -571,7 +604,7 @@ export default function SearchPage() {
             <Search className="w-4 h-4 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               className={`gk-input text-sm pl-9 ${keyword ? "pr-9" : ""}`}
-              placeholder="Search by tutor name, subject, keyword, or area..."
+              placeholder="Search name, subject, or area..."
               aria-label="Search tutors by keyword"
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
@@ -593,6 +626,7 @@ export default function SearchPage() {
           <AutocompleteSelect
             id="search-sort"
             ariaLabel="Sort tutors"
+            clearable={false}
             value={sortBy}
             options={sortOptions}
             placeholder="Sort: Best Match"
@@ -600,117 +634,165 @@ export default function SearchPage() {
           />
         </div>
 
-        {/* 4-tier Hierarchy (all searchable; child selection auto-fills parents) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <AutocompleteSelect
-            id="search-category"
-            ariaLabel="Filter by category"
-            value={catId}
-            options={categoryOptions}
-            placeholder="All Categories"
-            emptyText="No matching categories"
-            onChange={(val) => {
-              setCatId(val);
-              setBoardId("");
-              setLevelId("");
-              setSubjectId("");
-            }}
-          />
-
-          <AutocompleteSelect
-            id="search-board"
-            ariaLabel="Filter by board"
-            value={boardId}
-            options={boardOptions}
-            placeholder="All Boards"
-            emptyText="No matching boards"
-            onChange={(val) => {
-              setBoardId(val);
-              setLevelId("");
-              setSubjectId("");
-              if (val && !catId) {
-                const parentCat = hierarchyLookup.boardToCat.get(val);
-                if (parentCat) setCatId(parentCat);
-              }
-            }}
-          />
-
-          <AutocompleteSelect
-            id="search-level"
-            ariaLabel="Filter by level"
-            value={levelId}
-            options={levelOptions}
-            placeholder="All Levels"
-            emptyText="No matching levels"
-            onChange={(val) => {
-              setLevelId(val);
-              setSubjectId("");
-              if (val) {
-                const p = hierarchyLookup.levelToParent.get(val);
-                if (p) {
-                  if (!catId) setCatId(p.catId);
-                  if (!boardId) setBoardId(p.boardId);
-                }
-              }
-            }}
-          />
-
-          <AutocompleteSelect
-            id="search-subject"
-            ariaLabel="Filter by subject"
-            value={subjectId}
-            options={subjectOptions}
-            placeholder="All Subjects"
-            emptyText="No matching subjects"
-            onChange={(val) => {
-              setSubjectId(val);
-              if (val) {
-                const p = hierarchyLookup.subjectToParent.get(val);
-                if (p) {
-                  setCatId(p.catId);
-                  setBoardId(p.boardId);
-                  setLevelId(p.levelId);
-                }
-              }
-            }}
-          />
-        </div>
-
         {/* Location (City -> Area) + Mode */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <AutocompleteSelect
-            id="search-city"
-            ariaLabel="City"
-            value={cityId}
-            options={cityOptions}
-            placeholder="All Cities"
-            emptyText="No active cities"
-            onChange={(val) => {
-              setCityId(val);
-              setAreaId("");
-            }}
-          />
-
-          <AutocompleteSelect
-            id="search-area"
-            ariaLabel="Area or Locality"
-            disabled={!cityId}
-            value={areaId}
-            options={filteredAreaOptions}
-            placeholder={cityId ? "All Areas in selected city" : "Select a city first"}
-            emptyText="No areas found in this city"
-            onChange={(val) => setAreaId(val)}
-          />
-
-          <AutocompleteSelect
-            id="search-mode"
-            ariaLabel="Filter by teaching mode"
-            value={mode}
-            options={modeOptions}
-            placeholder="Any Mode"
-            onChange={(val) => setMode((val as TeachingMode) || "")}
-          />
+          <div>
+            <label htmlFor="search-city" className="text-xs font-semibold text-[var(--mid)] block mb-1">
+              City
+            </label>
+            <AutocompleteSelect
+              id="search-city"
+              ariaLabel="City"
+              value={cityId}
+              options={cityOptions}
+              placeholder="All Cities"
+              emptyText="No active cities"
+              onChange={(val) => {
+                setCityId(val);
+                setAreaId("");
+              }}
+            />
+          </div>
+          <div>
+            <label htmlFor="search-area" className="text-xs font-semibold text-[var(--mid)] block mb-1">
+              Area / Locality
+            </label>
+            <AutocompleteSelect
+              id="search-area"
+              ariaLabel="Area or Locality"
+              disabled={!cityId}
+              value={areaId}
+              options={filteredAreaOptions}
+              placeholder={cityId ? "All Areas in selected city" : "Select a city first"}
+              emptyText="No areas found in this city"
+              onChange={(val) => setAreaId(val)}
+            />
+          </div>
+          <div>
+            <label htmlFor="search-mode" className="text-xs font-semibold text-[var(--mid)] block mb-1">
+              Class Mode
+            </label>
+            <AutocompleteSelect
+              id="search-mode"
+              ariaLabel="Class Mode"
+              value={mode}
+              options={modeOptions}
+              placeholder="Any Mode"
+              onChange={(val) => setMode((val as TeachingMode) || "")}
+            />
+          </div>
         </div>
+
+        {/* 4-tier Hierarchy (always visible on sm+; toggleable on narrow phones) */}
+        <div className={`${moreFiltersOpen ? "grid" : "hidden sm:grid"} grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3`}>
+          <div>
+            <label htmlFor="search-category" className="text-xs font-semibold text-[var(--mid)] block mb-1">
+              Category
+            </label>
+            <AutocompleteSelect
+              id="search-category"
+              ariaLabel="Category"
+              value={catId}
+              options={categoryOptions}
+              placeholder="All Categories"
+              emptyText="No matching categories"
+              onChange={(val) => {
+                setCatId(val);
+                setBoardId("");
+                setLevelId("");
+                setSubjectId("");
+              }}
+            />
+          </div>
+          <div>
+            <label htmlFor="search-board" className="text-xs font-semibold text-[var(--mid)] block mb-1">
+              Board / Exam
+            </label>
+            <AutocompleteSelect
+              id="search-board"
+              ariaLabel="Board / Exam"
+              value={boardId}
+              options={boardOptions}
+              placeholder="All Boards"
+              emptyText="No matching boards"
+              onChange={(val) => {
+                setBoardId(val);
+                setLevelId("");
+                setSubjectId("");
+                if (val && !catId) {
+                  const parentCat = hierarchyLookup.boardToCat.get(val);
+                  if (parentCat) setCatId(parentCat);
+                }
+              }}
+            />
+          </div>
+          <div>
+            <label htmlFor="search-level" className="text-xs font-semibold text-[var(--mid)] block mb-1">
+              Class / Level
+            </label>
+            <AutocompleteSelect
+              id="search-level"
+              ariaLabel="Class / Level"
+              value={levelId}
+              options={levelOptions}
+              placeholder="All Levels"
+              emptyText="No matching levels"
+              onChange={(val) => {
+                setLevelId(val);
+                setSubjectId("");
+                if (val) {
+                  const p = hierarchyLookup.levelToParent.get(val);
+                  if (p) {
+                    if (!catId) setCatId(p.catId);
+                    if (!boardId) setBoardId(p.boardId);
+                  }
+                }
+              }}
+            />
+          </div>
+          <div>
+            <label htmlFor="search-subject" className="text-xs font-semibold text-[var(--mid)] block mb-1">
+              Subject
+            </label>
+            <AutocompleteSelect
+              id="search-subject"
+              ariaLabel="Subject"
+              value={subjectId}
+              options={subjectOptions}
+              placeholder="All Subjects"
+              emptyText="No matching subjects"
+              onChange={(val) => {
+                setSubjectId(val);
+                if (val) {
+                  const p = hierarchyLookup.subjectToParent.get(val);
+                  if (p) {
+                    setCatId(p.catId);
+                    setBoardId(p.boardId);
+                    setLevelId(p.levelId);
+                  }
+                }
+              }}
+            />
+          </div>
+        </div>
+
+        {activeFilterChips.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--border)]">
+            <span className="text-xs font-semibold text-[var(--mid)]">Active:</span>
+            {activeFilterChips.map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                onClick={chip.clear}
+                aria-label={`Remove filter ${chip.label}`}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--brand-pale)] border border-[var(--brand)]/25 text-xs font-semibold text-[var(--brand)] hover:bg-[var(--brand-light)] cursor-pointer"
+              >
+                {chip.label}
+                <X className="w-3 h-3" />
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="text-xs text-[var(--mid)] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
@@ -721,7 +803,7 @@ export default function SearchPage() {
             type="button"
             disabled={locating}
             onClick={handleDetectLocation}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1 py-1.5 text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer disabled:opacity-50"
           >
             <MapPin className="w-3.5 h-3.5" />
             {locating ? "Detecting nearest area…" : "Use my location"}
@@ -731,34 +813,43 @@ export default function SearchPage() {
 
       {/* Results */}
       {loading ? (
-        <div className="gk-card p-10 text-center text-sm text-[var(--mid)]">
-          Searching tutors…
+        <div role="status" className="grid md:grid-cols-2 gap-4">
+          <span className="sr-only">Searching tutors…</span>
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="gk-card p-5 space-y-3 animate-pulse">
+              <div className="h-5 w-44 rounded bg-[var(--surface2)]" />
+              <div className="h-3.5 w-64 max-w-full rounded bg-[var(--surface2)]" />
+              <div className="h-12 rounded bg-[var(--surface2)]" />
+              <div className="flex gap-2">
+                <div className="h-9 flex-1 rounded-lg bg-[var(--surface2)]" />
+                <div className="h-9 flex-1 rounded-lg bg-[var(--surface2)]" />
+              </div>
+            </div>
+          ))}
         </div>
       ) : displayedResults.length === 0 ? (
-        <div className="gk-card p-10 text-center space-y-3">
-          <Search className="w-8 h-8 mx-auto text-[var(--muted)]" />
-          <h2 className="text-base font-bold text-[var(--dark)]">
-            No tutors matched those filters
-          </h2>
-          <p className="text-xs text-[var(--mid)] max-w-md mx-auto">
-            Try clearing filters or post your requirement so the platform can review and route it.
-          </p>
-          <div className="flex justify-center gap-2">
-            <button type="button" onClick={resetFilters} className="gk-btn-outline text-xs">
-              Reset Filters
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setReqTutorName(undefined);
-                setReqModalOpen(true);
-              }}
-              className="gk-btn-primary text-xs"
-            >
-              Post Your Requirement
-            </button>
-          </div>
-        </div>
+        <EmptyState
+          icon={<Search className="w-5 h-5" />}
+          title="No tutors matched those filters"
+          description="Try removing a filter or post your tuition requirement so eligible local tutors can respond."
+          action={
+            <>
+              <button type="button" onClick={resetFilters} className="gk-btn-outline">
+                Reset Filters
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setReqTutorName(undefined);
+                  setReqModalOpen(true);
+                }}
+                className="gk-btn-primary"
+              >
+                Post Your Requirement
+              </button>
+            </>
+          }
+        />
       ) : (
         <div className="space-y-3">
           <div className="text-xs font-semibold text-[var(--mid)]">
@@ -768,7 +859,7 @@ export default function SearchPage() {
             {displayedResults.map((t) => {
               const saved = shortlist.includes(t.id);
               return (
-                <div key={t.id} className="gk-card p-5 flex flex-col gap-3">
+                <div key={t.id} className="gk-card gk-card-interactive p-5 flex flex-col gap-3">
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
@@ -836,7 +927,7 @@ export default function SearchPage() {
                     <MapPin className="w-3.5 h-3.5 shrink-0 text-[var(--brand)]" />
                     <span>{t.service_areas.join(", ")}</span>
                     {t.distance_km !== null && (
-                      <span className="ml-auto font-medium text-[var(--dark3)]">
+                      <span className="ml-auto font-medium text-[var(--dark3)] whitespace-nowrap shrink-0">
                         ~{t.distance_km} km
                       </span>
                     )}
@@ -944,7 +1035,7 @@ export default function SearchPage() {
                             <button
                               type="button"
                               onClick={() => toggleShortlist(t.id)}
-                              className="text-[var(--muted)] hover:text-[var(--red)] cursor-pointer"
+                              className="min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded text-[var(--muted)] hover:text-[var(--red)] hover:bg-[var(--red-light)] cursor-pointer"
                               aria-label={`Remove ${t.full_name}`}
                             >
                               <X className="w-3.5 h-3.5" />

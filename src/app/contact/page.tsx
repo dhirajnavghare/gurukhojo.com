@@ -1,6 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import { Mail, Phone, MapPin, Clock, AlertCircle } from "lucide-react";
+import { PageHeader } from "@/components/PageHeader";
 
 export const metadata = {
   title: "Contact & Grievance Redressal",
@@ -22,14 +23,11 @@ export default function ContactPage() {
 
   return (
     <div className="max-w-3xl space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-[var(--dark)]">
-          Contact &amp; Grievance Redressal
-        </h1>
-        <p className="text-xs text-[var(--mid)] mt-1">
-          Published for transparency, consumer grievances, privacy requests, and content takedowns.
-        </p>
-      </div>
+      <PageHeader
+        title="Contact & Grievance Redressal"
+        description="Published for transparency, consumer grievances, privacy requests, and content takedowns."
+        breadcrumbs={[{ label: "Home", href: "/" }, { label: "Contact & Grievance" }]}
+      />
 
       {!configured && (
         <div className="rounded-xl bg-[var(--amber-light)]/75 border border-[var(--amber)]/30 p-4 text-xs text-[var(--dark3)] flex items-start gap-2.5">
@@ -40,7 +38,7 @@ export default function ContactPage() {
         </div>
       )}
 
-      <div className="gk-card p-6 space-y-4 text-xs text-[var(--dark3)]">
+      <div className="gk-card p-6 space-y-5 text-sm text-[var(--dark3)]">
         <div className="flex items-start gap-3">
           <Mail className="w-4 h-4 text-[var(--brand)] mt-0.5 shrink-0" />
           <div>

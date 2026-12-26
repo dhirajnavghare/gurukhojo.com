@@ -51,7 +51,7 @@ npm run test:e2e:cleanup
 ## How to Add a New Route or Test
 
 1. Add the new page under `src/app/<path>/page.tsx`.
-2. Add an entry to [route-inventory.json](file:///Users/dhirajnavghare/Developer/gurukhojo.com/tests/e2e/route-inventory.json) with:
+2. Add an entry to [route-inventory.json](../tests/e2e/route-inventory.json) with:
    - `route`: exact path matching the Next.js folder (e.g. `"/tutor/payouts"` or `"/tutors/[id]"`)
    - `role`: `PUBLIC` | `STUDENT` | `TUTOR` | `AGENCY_ADMIN` | `STAFF` | `MAIN_ADMIN`
    - `classification`: `READ` | `REVERSIBLE_WRITE` | `RISKY`
@@ -72,5 +72,6 @@ Generated automatically in `qa-results/report.md` and attached to `$GITHUB_STEP_
 ## PII Masking
 
 - `qa-results/` is gitignored; CI artifacts expire after **14 days**.
-- Playwright global auto-screenshots are disabled; failure screenshots pass through `takeMaskedScreenshot()` masking mobile/email/token fields and `td.font-mono` cells.
+- Playwright global auto-screenshots **and CI failure traces (`trace: "off"` when `CI` is set)** are disabled so unmasked cookies, DOM snapshots, and network bodies are never uploaded.
+- Failure screenshots pass through `takeMaskedScreenshot()` masking `tel`/`email`/`password` inputs, `mailto:`/`tel:` links, `[data-pii]`, and `.font-mono` elements.
 - `scrubPii()` redacts JWTs, 10-digit Indian phone numbers, emails, and 12-digit ID numbers from console logs, error notes, and `report.md`.

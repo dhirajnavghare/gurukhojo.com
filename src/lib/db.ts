@@ -1,4 +1,5 @@
-import mysql from "mysql2/promise";
+import mysqlCallback from "mysql2";
+import type mysql from "mysql2/promise";
 import crypto from "crypto";
 
 declare global {
@@ -23,9 +24,10 @@ export function getMysqlPool(): mysql.Pool | null {
   if (!isMysqlConfigured()) return null;
 
   if (!global.__gkMysqlPool) {
-    const sslEnabled = process.env.MYSQL_SSL === "true";
-    const allowPublicKeyRetrieval =
-      process.env.MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL === "true";
+    const sslFlag = (process.env.MYSQL_SSL || "").trim().toLowerCase();
+    const sslEnabled = sslFlag === "true" || sslFlag === "1" || sslFlag === "yes";
+    const apkFlag = (process.env.MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL || "").trim().toLowerCase();
+    const allowPublicKeyRetrieval = apkFlag === "true" || apkFlag === "1" || apkFlag === "yes";
 
     const rawPort = Number(process.env.MYSQL_PORT || 3306);
     const port = Number.isInteger(rawPort) && rawPort > 0 && rawPort <= 65535 ? rawPort : 3306;
@@ -33,7 +35,9 @@ export function getMysqlPool(): mysql.Pool | null {
     const connectionLimit =
       Number.isInteger(rawPoolLimit) && rawPoolLimit > 0 && rawPoolLimit <= 50 ? rawPoolLimit : 5;
 
-    const pool = mysql.createPool({
+    // Use callback pool event hook so SET time_zone runs cleanly on the underlying
+    // raw mysql2 PoolConnection (mysql2/promise forwards the non-promise connection).
+    const corePool = mysqlCallback.createPool({
       host: process.env.MYSQL_HOST,
       port,
       user: process.env.MYSQL_USER,
@@ -51,7 +55,11 @@ export function getMysqlPool(): mysql.Pool | null {
       ...(allowPublicKeyRetrieval ? { allowPublicKeyRetrieval: true } : {}),
     });
 
-    global.__gkMysqlPool = pool;
+    corePool.on("connection", (conn) => {
+      conn.query("SET time_zone = '+00:00'", () => {});
+    });
+
+    global.__gkMysqlPool = corePool.promise();
   }
 
   return global.__gkMysqlPool;

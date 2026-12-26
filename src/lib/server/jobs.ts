@@ -32,6 +32,26 @@ export async function runBackgroundJob(job: JobName) {
   const pool = getMysqlPool();
   if (!pool) return { ok: false, reason: "MYSQL_NOT_CONFIGURED" };
 
+  // Advisory lock prevents overlapping cron runs from double-sending notifications or double-rotating leads.
+  const lockConn = await pool.getConnection();
+  const lockName = `gk_cron_${job}`.slice(0, 64);
+  let locked = false;
+  try {
+    const [lockRows] = await lockConn.query<RowDataPacket[]>("SELECT GET_LOCK(?, 0) AS acquired", [lockName]);
+    locked = Number(lockRows[0]?.acquired ?? 0) === 1;
+    if (!locked) {
+      return { ok: true, skipped: true, reason: "JOB_ALREADY_RUNNING" };
+    }
+    return await executeBackgroundJob(pool, job);
+  } finally {
+    if (locked) {
+      await lockConn.query("SELECT RELEASE_LOCK(?)", [lockName]).catch(() => {});
+    }
+    lockConn.release();
+  }
+}
+
+async function executeBackgroundJob(pool: NonNullable<ReturnType<typeof getMysqlPool>>, job: JobName) {
   const results: Record<string, unknown> = {};
   const shouldRun = (name: Exclude<JobName, "all">) => job === "all" || job === name;
 
@@ -49,6 +69,22 @@ export async function runBackgroundJob(job: JobName) {
          AND processing_state IN ('MATCHING','FAILED')
          AND updated_at < DATE_SUB(NOW(3), INTERVAL 10 MINUTE)`
     );
+
+    // 1a-bis. Re-dispatch unflagged UNASSIGNED + PENDING leads that were recovered or reopened
+    const [pendingLeads] = await pool.query<RowDataPacket[]>(
+      `SELECT id FROM leads
+       WHERE status = 'UNASSIGNED'
+         AND processing_state = 'PENDING'
+         AND DATE_ADD(COALESCE(reopened_at, created_at), INTERVAL 90 MINUTE) > NOW(3)
+         AND (admin_notes IS NULL OR (admin_notes NOT LIKE '%[DUPLICATE_FLAGGED]%' AND admin_notes NOT LIKE '%[FRAUD_REVIEW]%'))
+       ORDER BY COALESCE(reopened_at, created_at) ASC
+       LIMIT 20`
+    );
+    let redispatched = 0;
+    for (const pl of pendingLeads) {
+      const mRes = await matchLead(String(pl.id));
+      if (mRes.assigned) redispatched += 1;
+    }
 
     // 1b. Timed-out ASSIGNED assignments -> TIMEOUT + penalty + tutor_metrics sync + notify + re-match
     const [timedOut] = await pool.query<RowDataPacket[]>(
@@ -125,13 +161,13 @@ export async function runBackgroundJob(job: JobName) {
       );
     }
 
-    // 1d. 90-minute SLA ceiling -> EXPIRED_SLA (§11.4.5)
+    // 1d. 90-minute SLA ceiling -> EXPIRED_SLA (§11.4.5, honoring reopened_at)
     const [slaRows] = await pool.query<RowDataPacket[]>(
       `SELECT l.id, sr.user_id, sr.contact_mobile, sr.contact_email
        FROM leads l
        JOIN student_requirements sr ON sr.id = l.requirement_id
        WHERE l.status IN ('UNASSIGNED','ASSIGNED')
-         AND l.sla_expires_at <= NOW(3)
+         AND DATE_ADD(COALESCE(l.reopened_at, l.created_at), INTERVAL 90 MINUTE) <= NOW(3)
        LIMIT 50`
     );
     let expiredSlaCount = 0;
@@ -165,13 +201,14 @@ export async function runBackgroundJob(job: JobName) {
       }
     }
 
-    // 1e. Escalation flag (configurable lead_escalation_hours, default 4h)
+    // 1e. Escalation flag using dedicated escalated_at column (prevents spoofing via admin_notes)
     const [esc] = await pool.query<ResultSetHeader>(
       `UPDATE leads
-       SET admin_notes = CONCAT(COALESCE(admin_notes, ''), '\n[ESCALATED]')
+       SET escalated_at = NOW(3),
+           admin_notes = CONCAT(COALESCE(admin_notes, ''), '\n[ESCALATED]')
        WHERE status IN ('UNASSIGNED','ASSIGNED')
-         AND created_at < DATE_SUB(NOW(3), INTERVAL ? HOUR)
-         AND (admin_notes IS NULL OR admin_notes NOT LIKE '%[ESCALATED]%')`,
+         AND COALESCE(reopened_at, created_at) < DATE_SUB(NOW(3), INTERVAL ? HOUR)
+         AND escalated_at IS NULL`,
       [escalationHours]
     );
     if (esc.affectedRows > 0) {
@@ -349,7 +386,7 @@ export async function runBackgroundJob(job: JobName) {
       `SELECT tp.id, tp.user_id, u.mobile, u.email
        FROM tutor_profiles tp
        JOIN users u ON u.id = tp.user_id
-       WHERE tp.last_login_at < DATE_SUB(NOW(3), INTERVAL ? DAY)
+       WHERE COALESCE(tp.last_login_at, tp.created_at) < DATE_SUB(NOW(3), INTERVAL ? DAY)
          AND tp.is_inactive = 0 AND tp.deleted_at IS NULL`,
       [inactivityDays]
     );
@@ -391,26 +428,26 @@ export async function runBackgroundJob(job: JobName) {
   }
 
   if (shouldRun("otp_cleanup")) {
+    // Keep exhausted unverified rows for at least 1 hour so checkOtpFailureStreak() can detect 3 strikes.
     const [r] = await pool.query<ResultSetHeader>(
-      "DELETE FROM otp_verifications WHERE expires_at < NOW(3) OR verified = 1"
+      "DELETE FROM otp_verifications WHERE (expires_at < NOW(3) AND created_at < DATE_SUB(NOW(3), INTERVAL 1 HOUR)) OR verified = 1"
     );
     results.otp_cleanup = { deleted: r.affectedRows };
   }
 
   if (shouldRun("penalty_reset")) {
-    // §16.3: Clear active 7-day penalty strictly when penalty_expires_at elapses (or Main Admin clears it manually).
+    // §16.3: Activate missing penalties FIRST before clearing elapsed penalties so consecutive_ignores >= 5 isn't cleared prematurely.
+    const [activatedRes] = await pool.query<ResultSetHeader>(
+      `UPDATE tutor_profiles
+       SET response_penalty_active = 1, penalty_expires_at = DATE_ADD(NOW(3), INTERVAL 7 DAY)
+       WHERE consecutive_ignores >= 5 AND penalty_expires_at IS NULL`
+    );
     const [resetRes] = await pool.query<ResultSetHeader>(
       `UPDATE tutor_profiles
        SET response_penalty_active = 0, penalty_expires_at = NULL, consecutive_ignores = 0
        WHERE response_penalty_active = 1
-         AND (penalty_expires_at IS NULL OR penalty_expires_at <= NOW(3))`
-    );
-    const [activatedRes] = await pool.query<ResultSetHeader>(
-      `UPDATE tutor_profiles
-       SET penalty_expires_at = DATE_ADD(NOW(3), INTERVAL 7 DAY),
-           response_penalty_active = 1
-       WHERE consecutive_ignores >= 5
-         AND penalty_expires_at IS NULL`
+         AND penalty_expires_at IS NOT NULL
+         AND penalty_expires_at <= NOW(3)`
     );
     await pool.query(
       `UPDATE tutor_metrics tm
@@ -510,7 +547,11 @@ export async function runBackgroundJob(job: JobName) {
        JOIN leads l ON l.requirement_id = sr.id
        SET sr.contact_name = 'REDACTED',
            sr.contact_mobile = IF(sr.contact_mobile IS NULL, NULL, 'REDACTED'),
-           sr.contact_email = IF(sr.contact_email IS NULL, NULL, 'REDACTED')
+           sr.contact_email = IF(sr.contact_email IS NULL, NULL, 'REDACTED'),
+           sr.latitude = NULL,
+           sr.longitude = NULL,
+           sr.pincode = NULL,
+           sr.preferred_timing = NULL
        WHERE l.status IN ('CLOSED','EXPIRED_SLA')
          AND COALESCE(l.closed_at, l.updated_at) < DATE_SUB(NOW(3), INTERVAL ? MONTH)
          AND (

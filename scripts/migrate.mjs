@@ -114,9 +114,15 @@ async function main() {
     );
   }
 
-  const sslEnabled = process.env.MYSQL_SSL === "true";
-  const allowPublicKeyRetrieval =
-    process.env.MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL === "true";
+  if (INCLUDE_SEED && (process.env.APP_ENV === "production" || process.env.NODE_ENV === "production")) {
+    throw new Error(
+      "Refusing to run --seed (002_seed_reference_data.sql) in production. Use `npm run db:seed` (reference_data.sql) instead."
+    );
+  }
+  const sslFlag = (process.env.MYSQL_SSL || "").trim().toLowerCase();
+  const sslEnabled = sslFlag === "true" || sslFlag === "1" || sslFlag === "yes";
+  const apkFlag = (process.env.MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL || "").trim().toLowerCase();
+  const allowPublicKeyRetrieval = apkFlag === "true" || apkFlag === "1" || apkFlag === "yes";
 
   const report = {
     timestamp: new Date().toISOString(),
@@ -243,6 +249,7 @@ async function main() {
         }
       }
 
+      await conn.query("SET time_zone = '+00:00'");
       await conn.query(
         "INSERT INTO schema_migrations (version, filename, checksum) VALUES (?, ?, ?)",
         [m.version, m.filename, m.checksum]

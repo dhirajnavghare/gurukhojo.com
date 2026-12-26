@@ -54,6 +54,8 @@ export async function POST(req: NextRequest) {
   }
 
   const tokenHash = hashResetToken(rawToken);
+  // Hash outside the DB transaction so scrypt never holds a FOR UPDATE row lock.
+  const newHash = await hashPassword(policy.password);
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
@@ -79,7 +81,6 @@ export async function POST(req: NextRequest) {
     }
 
     const userId = String(rows[0].user_id);
-    const newHash = await hashPassword(policy.password);
     await conn.query(
       "UPDATE users SET password_hash = ?, password_updated_at = NOW(3) WHERE id = ?",
       [newHash, userId]

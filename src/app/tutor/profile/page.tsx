@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { FileUp, Lock, Save, Send } from "lucide-react";
+import { FileUp, Lock, Save, Search, Send } from "lucide-react";
 import { fetchSearchData } from "@/lib/api";
 import { useRole } from "@/lib/role-context";
 import { StatusBadge } from "@/components/StatusBadge";
+import { PageHeader } from "@/components/PageHeader";
 import { PasswordSecurityCard } from "@/components/PasswordSecurityCard";
 import type { AreaPublic } from "@/lib/types";
 
@@ -14,6 +15,7 @@ export default function TutorEditProfilePage() {
   const [photoKey, setPhotoKey] = useState("");
   const [areas, setAreas] = useState<AreaPublic[]>([]);
   const [selectedAreas, setSelectedAreas] = useState<string[]>([]);
+  const [areaFilter, setAreaFilter] = useState("");
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -164,14 +166,14 @@ export default function TutorEditProfilePage() {
 
   return (
     <div className="max-w-4xl space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-[var(--dark)]">
-          Edit Profile &amp; Locked Field Requests
-        </h1>
-        <p className="text-sm text-[var(--mid)]">
-          Bio and service areas are freely editable. Subjects, stream, classes, and qualification documents require admin review after approval.
-        </p>
-      </div>
+      <PageHeader
+        title="Edit Profile & Locked Field Requests"
+        description="Bio, photo, and service areas save immediately. Subjects, stream, classes, and qualification documents require admin review after approval."
+        breadcrumbs={[
+          { label: "Tutor Dashboard", href: "/tutor" },
+          { label: "Edit Profile" },
+        ]}
+      />
 
       {error && (
         <div role="alert" className="rounded-xl bg-[var(--red-light)] border border-[var(--red)]/25 px-4 py-3 text-xs text-[var(--red)] font-medium">
@@ -216,30 +218,47 @@ export default function TutorEditProfilePage() {
           </label>
         </div>
         <div>
-          <label className="text-xs font-semibold text-[var(--dark3)] block mb-2">
-            Service Areas (Max 5 · Single-city constraint · {selectedAreas.length}/5)
-          </label>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <label htmlFor="profile-area-filter" className="text-xs font-semibold text-[var(--dark3)]">
+              Service Areas (Max 5 · Single-city constraint · {selectedAreas.length}/5)
+            </label>
+            <div className="relative w-full sm:w-56">
+              <Search className="w-3.5 h-3.5 text-[var(--muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                id="profile-area-filter"
+                className="gk-input gk-input-sm pl-8"
+                placeholder="Filter areas…"
+                value={areaFilter}
+                onChange={(e) => setAreaFilter(e.target.value)}
+              />
+            </div>
+          </div>
           {areas.length === 0 ? (
             <div className="text-xs text-[var(--mid)]">No active localities loaded.</div>
           ) : (
-            <div className="flex flex-wrap gap-2">
-              {areas.map((area) => {
-                const active = selectedAreas.includes(area.id);
-                return (
-                  <button
-                    key={area.id}
-                    type="button"
-                    onClick={() => toggleArea(area.id)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
-                      active
-                        ? "bg-[var(--brand-light)] text-[var(--brand)] border-[var(--brand)]"
-                        : "bg-[var(--white)] text-[var(--dark3)] border-[var(--border)]"
-                    }`}
-                  >
-                    {area.name} ({area.city_name})
-                  </button>
-                );
-              })}
+            <div className="flex flex-wrap gap-2 max-h-56 overflow-y-auto pr-1">
+              {areas
+                .filter((area) => {
+                  const q = areaFilter.trim().toLowerCase();
+                  return !q || area.name.toLowerCase().includes(q) || (area.city_name || "").toLowerCase().includes(q);
+                })
+                .map((area) => {
+                  const active = selectedAreas.includes(area.id);
+                  return (
+                    <button
+                      key={area.id}
+                      type="button"
+                      onClick={() => toggleArea(area.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                        active
+                          ? "bg-[var(--brand-light)] text-[var(--brand)] border-[var(--brand)]"
+                          : "bg-[var(--white)] text-[var(--dark3)] border-[var(--border)] hover:border-[var(--brand)]"
+                      }`}
+                    >
+                      {area.name} ({area.city_name})
+                    </button>
+                  );
+                })}
             </div>
           )}
         </div>

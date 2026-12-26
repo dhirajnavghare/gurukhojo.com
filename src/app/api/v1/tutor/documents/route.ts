@@ -13,6 +13,7 @@ import { requireFeatureEnabled } from "@/lib/server/config-service";
 import { notifyUserWithRetry, recomputeTutorCompleteness } from "@/lib/server/governance";
 import { buildPrivateDocKey, scanBufferWithClamAV } from "@/lib/server/integrations";
 import { detectMagicBytes } from "@/lib/server/matching-utils";
+import { checkRateLimit } from "@/lib/server/rate-limit";
 import { savePrivateObject, deletePrivateObject } from "@/lib/server/storage";
 
 const ALLOWED_DOC_TYPES = new Set([
@@ -64,6 +65,14 @@ export async function POST(req: NextRequest) {
   }
   const auth = await requireAuth(req, ["TUTOR"]);
   if ("error" in auth) return auth.error;
+  const rl = checkRateLimit(`doc_upload:${auth.user.sub}`, 20, 60 * 60 * 1000);
+  if (!rl.allowed) {
+    return apiError(
+      "RATE_LIMIT_EXCEEDED",
+      `Too many document uploads. Retry in ${rl.retryAfterSecs}s.`,
+      429
+    );
+  }
   const docBlock = await requireFeatureEnabled("tutor_document_verification");
   if (docBlock && !isDemoModeAllowed()) return docBlock;
 
@@ -254,8 +263,14 @@ export async function POST(req: NextRequest) {
       savedToDisk = true;
     }
 
-    // Supersede previous profile photo (`OTHER`) rows cleanly so photo replacements don't clutter verification docs.
+    // Supersede previous profile photo (`OTHER`) rows cleanly and delete their old files after commit.
+    let supersededOtherKeys: string[] = [];
     if (docType === "OTHER") {
+      const [oldOthers] = await conn.query<RowDataPacket[]>(
+        "SELECT s3_key FROM tutor_documents WHERE tutor_id = ? AND doc_type = 'OTHER' AND status <> 'REJECTED'",
+        [tutorId]
+      );
+      supersededOtherKeys = oldOthers.map((r) => String(r.s3_key));
       await conn.query(
         "UPDATE tutor_documents SET status = 'REJECTED' WHERE tutor_id = ? AND doc_type = 'OTHER' AND status <> 'REJECTED'",
         [tutorId]
@@ -281,6 +296,9 @@ export async function POST(req: NextRequest) {
     );
     const profileCompleteness = await recomputeTutorCompleteness(conn, tutorId);
     await conn.commit();
+    for (const oldKey of supersededOtherKeys) {
+      await deletePrivateObject(oldKey).catch(() => {});
+    }
 
     return NextResponse.json(
       {

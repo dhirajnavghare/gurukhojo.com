@@ -19,7 +19,7 @@ test.describe("Authenticated READ-Only Portal Verification", () => {
     await loginAs("STUDENT");
 
     await page.goto("/student");
-    await expect(page.getByRole("heading", { name: /Student Portal/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /My Tuition Requirements/i })).toBeVisible();
     await expect(page.locator("body")).not.toContainText("MOCK_");
     await assertNoHorizontalOverflow(page);
 
@@ -80,7 +80,7 @@ test.describe("Authenticated READ-Only Portal Verification", () => {
     await loginAs("STAFF");
 
     await page.goto("/staff");
-    await expect(page.getByRole("heading", { name: /Manual Redaction Queue/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Staff Redaction Queue/i })).toBeVisible();
     await assertNoHorizontalOverflow(page);
   });
 
@@ -108,8 +108,10 @@ test.describe("Authenticated READ-Only Portal Verification", () => {
 
     await page.goto("/admin/leads");
     await expect(page.getByRole("heading", { name: /Lead Pipeline/i })).toBeVisible();
-    await page.getByRole("button", { name: "CONVERTED" }).click();
-    await page.getByRole("button", { name: "ALL" }).click();
+    await page.getByRole("button", { name: /^Enrolled$/i }).click();
+    await expect(page.getByRole("button", { name: /^Enrolled$/i })).toHaveClass(/gk-tab-active/);
+    await page.getByRole("button", { name: /^All Leads$/i }).click();
+    await expect(page.getByRole("button", { name: /^All Leads$/i })).toHaveClass(/gk-tab-active/);
     await assertNoHorizontalOverflow(page);
   });
 
@@ -118,10 +120,12 @@ test.describe("Authenticated READ-Only Portal Verification", () => {
     await loginAs("MAIN_ADMIN");
 
     await page.goto("/admin/governance");
-    await expect(page.getByRole("heading", { name: /Governance:/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Subjects, Locations & Caps/i })).toBeVisible();
     await expect(page.locator("body")).not.toContainText("Redis");
     for (const label of [/^Cities/, /^Density Caps/, /^Update Requests/, /^Subject Requests/]) {
-      await page.getByRole("button", { name: label }).click();
+      const btn = page.getByRole("button", { name: label });
+      await btn.click();
+      await expect(btn).toHaveClass(/gk-tab-active/);
     }
     await assertNoHorizontalOverflow(page);
   });
@@ -156,7 +160,7 @@ test.describe("Authenticated READ-Only Portal Verification", () => {
 
     await page.goto("/admin/settings");
     await expect(
-      page.getByRole("heading", { name: /Adaptive Configuration Center/i })
+      page.getByRole("heading", { name: /Platform Settings/i })
     ).toBeVisible();
     await page.getByRole("button", { name: /^Business Rules/i }).click();
     await expect(page.getByText("match_radius_km")).toBeVisible();

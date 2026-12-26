@@ -130,7 +130,7 @@ function buildStructuredData() {
 export default function HomePage() {
   return (
     <>
-      <script type="application/ld+json">{JSON.stringify(buildStructuredData())}</script>
+      <script type="application/ld+json">{JSON.stringify(buildStructuredData()).replace(/</g, "\\u003c")}</script>
       <HomeClient />
     </>
   );

@@ -228,7 +228,11 @@ export async function DELETE(
         `UPDATE student_requirements
          SET contact_name = 'REDACTED',
              contact_mobile = IF(contact_mobile IS NULL, NULL, 'REDACTED'),
-             contact_email = IF(contact_email IS NULL, NULL, 'REDACTED')
+             contact_email = IF(contact_email IS NULL, NULL, 'REDACTED'),
+             latitude = NULL,
+             longitude = NULL,
+             pincode = NULL,
+             preferred_timing = NULL
          WHERE user_id = ?`,
         [u.id]
       );
@@ -252,7 +256,7 @@ export async function DELETE(
         escalatedLeads = lr.affectedRows;
         await conn.query(
           `UPDATE agency_profiles
-           SET agency_name = CONCAT('DELETED_', LEFT(id, 8)),
+           SET agency_name = CONCAT('DELETED_', id),
                contact_person = 'REDACTED', address = NULL, gst_number = NULL,
                setup_token_hash = NULL, setup_expires_at = NULL, deleted_at = NOW(3)
            WHERE id = ?`,
@@ -273,6 +277,13 @@ export async function DELETE(
       await conn.query("DELETE FROM staff_permissions WHERE user_id = ?", [u.id]);
     }
 
+    const delIds = [u.mobile, u.email].filter((v): v is string => Boolean(v));
+    if (delIds.length > 0) {
+      await conn.query(
+        "DELETE FROM otp_verifications WHERE destination IN (?) OR mobile IN (?)",
+        [delIds, delIds]
+      );
+    }
     await conn.query("DELETE FROM notifications WHERE user_id = ?", [u.id]);
     await conn.query(
       `UPDATE users
@@ -284,8 +295,13 @@ export async function DELETE(
     await conn.commit();
 
     // Perform irreversible storage deletions, cache invalidation, and notifications only after commit
+    let failedDocDeletions = 0;
     for (const s3Key of keysToDelete) {
-      await deletePrivateObject(s3Key);
+      const ok = await deletePrivateObject(s3Key);
+      if (!ok) failedDocDeletions += 1;
+    }
+    if (failedDocDeletions > 0) {
+      console.error(`[ADMIN:USER_DELETE_ORPHAN_DOCS] ${failedDocDeletions} document object(s) failed to delete for user ${targetUserId}.`);
     }
     if (shouldInvalidateSearch) {
       cacheInvalidatePrefix("search:tutors:");

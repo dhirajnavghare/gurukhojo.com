@@ -15,6 +15,9 @@ All notable changes to **GuruKhojo Web** are documented in this file.
 - **UX & OSS Excellence**: Light/Dark theme toggle with WCAG AA contrast tuning, anonymous side-by-side Tutor Shortlist & Compare drawer (up to 3 tutors, snapshot-persisted in browser), keyword search + multi-factor sorting + availability toggle, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `ARCHITECTURE.md`, issue/PR templates, PR CI workflow (MySQL 8.0 + MariaDB 10.6), and Hostinger deployment/rollback runbook (`DEPLOYMENT_HOSTINGER.md`).
 - Automated unit, config-matrix, migration-safety, and security-audit tests (`npm run test:unit`), live HTTP smoke test suite (`npm run test:smoke`), and Playwright E2E suite (`npm run test:e2e`).
 
+### Changed
+- Changed repository software license going forward from The Unlicense to **GNU Affero General Public License v3.0 (`AGPL-3.0-only`)** (`LICENSE`, `package.json`, `README.md`, `CONTRIBUTING.md`, `/intellectual-property`, and AGPL-3.0 §13 source links). Previously published commits remain subject to the license in force when published.
+
 ### Security
 - Refused hardcoded `JWT_SECRET` fallback in `NODE_ENV=production`.
 - Removed raw `err.message` exposure from production API responses.

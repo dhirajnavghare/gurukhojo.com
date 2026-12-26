@@ -4,6 +4,7 @@ import { getMysqlPool, uuidv7 } from "@/lib/db";
 import {
   apiError,
   getClientIp,
+  isAgencyScopedStaff,
   isDemoModeAllowed,
   isSameOriginRequest,
   requireStaffPermission,
@@ -21,6 +22,9 @@ export async function GET(req: NextRequest) {
   if (!pool) {
     if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
     return NextResponse.json({ items: [] });
+  }
+  if (auth.user.role === "STAFF" && (await isAgencyScopedStaff(pool, auth.user.sub))) {
+    return apiError("FORBIDDEN", "Platform feedback is restricted to platform administrators and platform staff.", 403);
   }
   const [rows] = await pool.query<RowDataPacket[]>(
     "SELECT * FROM feedback_items ORDER BY created_at DESC LIMIT 100"
@@ -49,6 +53,9 @@ export async function PATCH(req: NextRequest) {
   if (!pool) {
     if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
     return NextResponse.json({ id: id || uuidv7(), status });
+  }
+  if (auth.user.role === "STAFF" && (await isAgencyScopedStaff(pool, auth.user.sub))) {
+    return apiError("FORBIDDEN", "Platform feedback is restricted to platform administrators and platform staff.", 403);
   }
   const hasReply = admin_reply !== undefined;
   const cleanReply = hasReply ? redactAadhaarDigits(admin_reply.trim()) || null : null;

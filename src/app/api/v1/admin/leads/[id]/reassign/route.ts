@@ -76,9 +76,16 @@ export async function POST(
         "UPDATE lead_assignments SET status = 'TIMEOUT' WHERE lead_id = ? AND status = 'ASSIGNED'",
         [leadId]
       );
+      const runtimeReopen = await getRuntimeConfig();
+      const reopenExpiryHours = Math.max(1, runtimeReopen.config.business.lead_expiry_hours || 24);
       await conn.query(
-        "UPDATE leads SET status = 'UNASSIGNED', processing_state = 'PENDING', processing_lock = NULL, close_reason = NULL, closed_at = NULL WHERE id = ?",
-        [leadId]
+        `UPDATE leads
+         SET status = 'UNASSIGNED', processing_state = 'PENDING', processing_lock = NULL,
+             close_reason = NULL, closed_at = NULL, reopened_at = NOW(3),
+             escalated_at = NULL, stale_flagged_at = NULL,
+             expiry_at = DATE_ADD(NOW(3), INTERVAL ? HOUR)
+         WHERE id = ?`,
+        [reopenExpiryHours, leadId]
       );
       await conn.query(
         "INSERT INTO lead_events (id, lead_id, event_type, actor_id, payload) VALUES (?, ?, 'REOPENED', ?, ?)",
@@ -93,6 +100,8 @@ export async function POST(
         newValue: { reason: cleanReason },
         ipAddress: getClientIp(req),
       });
+      const { matchLead } = await import("@/lib/server/lead-engine");
+      await matchLead(leadId).catch(() => {});
       return NextResponse.json({ lead_id: leadId, status: "UNASSIGNED" });
     }
 
@@ -137,9 +146,11 @@ export async function POST(
            accepted_by_tutor_id = NULL, assigned_to_agency_id = ?,
            agency_routed_at = IF(? IS NOT NULL, NOW(3), NULL),
            assigned_at = NOW(3), closed_at = NULL, close_reason = NULL,
-           expiry_at = COALESCE(expiry_at, DATE_ADD(NOW(3), INTERVAL ? HOUR))
+           stale_flagged_at = NULL, escalated_at = NULL,
+           reopened_at = IF(? IN ('CLOSED','EXPIRED_SLA'), NOW(3), reopened_at),
+           expiry_at = DATE_ADD(NOW(3), INTERVAL ? HOUR)
        WHERE id = ?`,
-      [routeAgency, routeAgency, expiryHours, leadId]
+      [routeAgency, routeAgency, lead.status, expiryHours, leadId]
     );
     await conn.query(
       "INSERT INTO lead_events (id, lead_id, event_type, actor_id, payload) VALUES (?, ?, 'REASSIGNED', ?, ?)",

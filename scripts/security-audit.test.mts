@@ -385,7 +385,29 @@ test("Deep-audit regressions: completeness, atomic state guards, post-commit del
   // 12. Second independent audit regressions
   assert.match(read("src/app/api/v1/tutor/complaints/route.ts"), /created_at AS issued_at/);
   assert.match(read("src/app/api/v1/auth/otp/verify/route.ts"), /secondary_otp_code/);
-  assert.match(read("src/app/api/v1/tutor/documents/[id]/download/route.ts"), /session-jti:/);
+  // C-1: Signed document URL revocation MUST check sessions.id = signedJti (not hmacKeyedHash session-jti)
+  const docDownloadSrc = read("src/app/api/v1/tutor/documents/[id]/download/route.ts");
+  assert.match(docDownloadSrc, /WHERE id = \? AND user_id = \? AND revoked_at IS NULL AND expires_at > NOW\(3\)/);
+  assert.equal(docDownloadSrc.includes("session-jti:"), false);
+  // C-2: Pool enforces SET time_zone = '+00:00' on raw callback PoolConnection
+  assert.match(read("src/lib/db.ts"), /corePool\.on\("connection"/);
+  assert.match(read("src/lib/db.ts"), /SET time_zone = '\+00:00'/);
+  // JWT_SECRET < 32 chars rejected in prod; isMockFallbackAllowed & api.ts blocked in prod
+  assert.match(read("src/lib/server/auth.ts"), /secret\.length < 32/);
+  assert.match(read("src/lib/server/auth.ts"), /isMockFallbackAllowed[\s\S]*NODE_ENV !== "production"/);
+  assert.match(read("src/lib/api.ts"), /ALLOW_FALLBACK[\s\S]*NODE_ENV !== "production"/);
+  // H-1: agency link regen rejects non-PENDING and never persists setupUrl in notifications
+  const agRegenSrc = read("src/app/api/v1/admin/agencies/[id]/route.ts");
+  assert.match(agRegenSrc, /account_status !== "PENDING"/);
+  assert.equal(agRegenSrc.match(/notifyUserWithRetry\(pool,\s*\{[\s\S]*?\}\);/)?.[0]?.includes("setupUrl") ?? false, false);
+  // H-6 / H-7 / H-11 / uq_agency_name / prod --seed guard / safeNext
+  assert.match(read("src/app/api/v1/leads/route.ts"), /INSERT INTO consent_logs/);
+  assert.match(read("src/lib/server/lead-engine.ts"), /AND status = 'UNASSIGNED'/);
+  assert.match(read("src/app/api/v1/search/tutors/route.ts"), /private, no-store/);
+  assert.equal(read("src/app/api/v1/admin/privacy-requests/[id]/resolve/route.ts").includes("LEFT(id, 8)"), false);
+  assert.equal(read("src/app/api/v1/admin/users/[id]/route.ts").includes("LEFT(id, 8)"), false);
+  assert.match(read("scripts/migrate.mjs"), /Refusing to run --seed/);
+  assert.match(read("src/app/auth/page.tsx"), /new URL\(raw, window\.location\.origin\)/);
   assert.match(read("src/app/api/v1/admin/complaints/route.ts"), /filed_by.*null/);
   assert.match(read("src/lib/server/integrations.ts"), /stream:\\s\*OK/);
   assert.match(read("src/lib/server/config-service.ts"), /lastKnownGoodBundle/);

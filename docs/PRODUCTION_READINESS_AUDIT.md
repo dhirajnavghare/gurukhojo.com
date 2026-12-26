@@ -10,9 +10,9 @@
 
 ## 1. Architecture & Complete Repository Inventory
 
-- **Frontend:** Next.js `16.5.3` (App Router, React `19.3.1`, TypeScript `5.7`, Tailwind CSS `4.1`), **27 page routes**, **7 reusable components** under `src/components/`, **0 `dangerouslySetInnerHTML`/`eval`/TS `any` sinks**, **0 tracked `.env`/key/secret files**.
-- **Backend API:** **73 route handlers** under `src/app/api/**` covering Health/Readiness, Capabilities, Adaptive OTP & Optional `scrypt` Password Auth, Public Search + Nearest-Area Haversine GPS, Student Leads/Profile, Tutor Onboarding/Documents/Schedule/Leads/Complaints/Flag Abuse, Agency Onboarding/Leads/Tutors/Staff/Complaints, Staff Redaction Queue, Admin KPI/Monitoring/Verification/Leads/Governance/Config/Rollback/Providers/Complaints/Blacklist/Users/Students/Audit, DPDP Privacy Rights, Notifications, and `CRON_SECRET`-protected Background Jobs.
-- **Database:** MySQL / MariaDB with **13 sequential deploy-time migrations** (`001`, `003`–`014`; `002` is demo-only seed) totaling **42 tables, 2 views, 8 triggers**, plus one-time reference seed `database/mysql/seeds/reference_data.sql` (`reference_data_v1`, 22 statements, zero fake accounts/tutors) and env-driven initial admin bootstrap (`scripts/bootstrap-admin.mjs`).
+- **Frontend:** Next.js `16.5.3` (App Router, React `19.3.1`, TypeScript `5.7`, Tailwind CSS `4.1`), **28 page routes**, **12 reusable components** under `src/components/`, **0 `dangerouslySetInnerHTML`/`eval`/TS `any` sinks**, **0 tracked `.env`/key/secret files**.
+- **Backend API:** **74 route handlers** under `src/app/api/**` covering Health/Readiness, Capabilities, Adaptive OTP & Optional `scrypt` Password Auth, Public Search + Nearest-Area Haversine GPS, Student Leads/Profile, Tutor Onboarding/Documents/Schedule/Leads/Complaints/Flag Abuse, Agency Onboarding/Leads/Tutors/Staff/Complaints, Staff Redaction Queue, Admin KPI/Monitoring/Verification/Leads/Governance/Config/Rollback/Providers/Complaints/Blacklist/Users/Students/Audit, DPDP Privacy Rights, Notifications, MCP, and `CRON_SECRET`-protected Background Jobs.
+- **Database:** MySQL / MariaDB with **15 sequential deploy-time migrations** (`001`, `003`–`016`; `002` is demo-only seed inserting cities/areas/subjects + placeholder `MAIN_ADMIN`/`Priya Sharma`, guarded against production execution) totaling **42 tables, 2 views, 9 triggers**, plus one-time reference seed `database/mysql/seeds/reference_data.sql` (`reference_data_v1`, 22 statements, zero fake accounts/tutors) and env-driven initial admin bootstrap (`scripts/bootstrap-admin.mjs`).
 - **Route & API Security Gate:** `src/proxy.ts` enforces HS256 JWT signature/expiry + role-to-portal RBAC on `/admin`, `/staff`, `/agency`, `/tutor`, `/student`; API handlers additionally enforce `requireAuth()` / `requireStaffPermission()` / `resolveAgencyScope()`, live DB session revocation, live `users.role === claims.role`, `isSameOriginRequest()` (`Origin` + `Sec-Fetch-Site: cross-site`), parameterized SQL, and security headers in `next.config.ts`.
 - **Dependencies:** `lucide-react`, `mysql2`, `next`, `nodemailer`, `react`, `react-dom` (lean footprint; `npm audit --audit-level=high`: **0 vulnerabilities** across all severities).
 - **Exclusions:** `node_modules/`, `.next/`, `.git/`, and local runtime artifacts (`.private-uploads/`, `qa-results/`) are excluded from source audit.
@@ -77,7 +77,7 @@ Executed locally on **2026-12-25** (no local MySQL/Docker/SMTP/MSG91/ClamAV avai
 - Local ephemeral `smoke-test.mjs` (`127.0.0.1:3099`, `NEXT_PUBLIC_USE_MOCK_FALLBACK=false`, no MySQL, ephemeral `JWT_SECRET`, `EXPECT_AUTH_DISABLED=true`): **113 passed**, **4 search-data checks failed closed with `503`** (expected without MySQL or mock fallback).
 
 **NOT VERIFIED locally** (must run via CI / live staging before production sign-off):
-1. Live MySQL 8.0 / MariaDB execution of migrations `009`–`014` (`mysql-integration` CI job).
+1. Live MySQL 8.0 / MariaDB execution of migrations `009`–`016` (`mysql-integration` CI job).
 2. Live authenticated Playwright E2E flows across all roles (`post-deploy-qa.yml` on `https://qa.gurukhojo.com`).
 3. Live SMTP / MSG91 / ClamAV / off-host backup sync & quarterly restore drill.
 4. Load testing (k6/Locust) and 1,000-iteration MySQL concurrency harnesses (§18.12).

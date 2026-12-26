@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { fetchSearchData } from "@/lib/api";
 import { GSTIN_REGEX } from "@/lib/types";
+import { PageHeader } from "@/components/PageHeader";
 import { useRole } from "@/lib/role-context";
 import type { AreaPublic } from "@/lib/types";
 
@@ -88,14 +89,14 @@ export default function AgencyOnboardingPage() {
 
   return (
     <div className="max-w-2xl space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-[var(--dark)]">
-          Agency Onboarding Setup
-        </h1>
-        <p className="text-sm text-[var(--mid)]">
-          Complete setup within the 48-hour onboarding link window. Enforces GSTIN format and single-city scope.
-        </p>
-      </div>
+      <PageHeader
+        title="Agency Onboarding Setup"
+        description="Complete setup within your 48-hour onboarding link window. Enforces GSTIN format and single-city scope."
+        breadcrumbs={[
+          { label: "Agency Console", href: "/agency" },
+          { label: "Setup" },
+        ]}
+      />
 
       {error && (
         <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">

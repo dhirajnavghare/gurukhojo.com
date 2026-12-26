@@ -37,5 +37,8 @@ export async function POST(req: NextRequest) {
     return apiError("VALIDATION_ERROR", `Unknown job name: ${String(job)}`, 400);
   }
   const result = await runBackgroundJob(job as JobName);
+  if (!result.ok && "reason" in result && result.reason === "MYSQL_NOT_CONFIGURED") {
+    return NextResponse.json(result, { status: 503 });
+  }
   return NextResponse.json(result);
 }

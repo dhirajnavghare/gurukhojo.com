@@ -19,4 +19,5 @@ Examples of unacceptable behavior:
 ## Enforcement
 Project maintainers are responsible for clarifying and enforcing standards of acceptable behavior and may remove, edit, or reject comments, commits, issues, and pull requests that violate this Code of Conduct. Report concerns privately via the repository maintainer contact listed on `/contact`.
 
-*Adapted from Contributor Covenant v2.1.*
+## Attribution
+This Code of Conduct is adapted and shortened from the [Contributor Covenant](https://www.contributor-covenant.org), version 2.1, available at <https://www.contributor-covenant.org/version/2/1/code_of_conduct/>, licensed under the [Creative Commons Attribution 4.0 International License (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/).

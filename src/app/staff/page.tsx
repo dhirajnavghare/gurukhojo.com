@@ -1,9 +1,11 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Download, Lock, XCircle } from "lucide-react";
+import { Download, Lock, ShieldCheck, XCircle } from "lucide-react";
 import { KpiCard } from "@/components/KpiCard";
 import { StatusBadge } from "@/components/StatusBadge";
+import { PageHeader } from "@/components/PageHeader";
+import { EmptyState } from "@/components/EmptyState";
 import { RedactionCanvas, type RedactionSubmission } from "@/components/RedactionCanvas";
 import { useRole } from "@/lib/role-context";
 
@@ -148,13 +150,17 @@ export default function StaffRedactionPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-[var(--dark)]">
-          Staff Dashboard &amp; Manual Redaction Queue
-        </h1>
-        <p className="text-sm text-[var(--mid)]">
-          ID documents awaiting manual masking review before final verification. Locks auto-expire after 10 minutes.
-        </p>
+      <PageHeader
+        title="Staff Redaction Queue"
+        description="Review and mask sensitive ID digits on uploaded tutor documents before final approval. Locks clear automatically after 10 minutes."
+        breadcrumbs={[{ label: "Home", href: "/" }, { label: "Redaction Queue" }]}
+      />
+
+      <div className="gk-card p-3.5 bg-[var(--brand-pale)] border-[var(--brand)]/20 text-xs sm:text-sm text-[var(--dark3)] flex flex-wrap items-center gap-x-5 gap-y-1.5">
+        <span className="font-bold text-[var(--brand)]">Quick steps:</span>
+        <span><strong>1.</strong> Pick a document on the left</span>
+        <span><strong>2.</strong> Cover sensitive ID digits in black (or upload masked PDF)</span>
+        <span><strong>3.</strong> Promote to private storage</span>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
@@ -177,9 +183,12 @@ export default function StaffRedactionPage() {
           {loading ? (
             <div className="gk-card p-6 text-center text-xs text-[var(--mid)]">Loading queue…</div>
           ) : queue.length === 0 ? (
-            <div className="gk-card p-6 text-center text-xs text-[var(--green)] font-semibold">
-              Redaction queue is clear!
-            </div>
+            <EmptyState
+              tone="success"
+              icon={<ShieldCheck className="w-5 h-5" />}
+              title="Queue is all clear"
+              description="No tutor ID documents are waiting for masking right now."
+            />
           ) : (
             queue.map((item) => {
               const selected = activeDoc?.id === item.id;

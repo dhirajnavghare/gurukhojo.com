@@ -25,12 +25,13 @@ export async function POST(
   if ("error" in auth) return auth.error;
 
   const { id } = await context.params;
-  const { decision = "APPROVE", kind = "profile", review_note } = (await req
+  const { decision = "APPROVE", kind = "profile", review_note, level_id: bodyLevelId } = (await req
     .json()
     .catch(() => ({}))) as {
     decision?: "APPROVE" | "REJECT";
     kind?: "profile" | "subject";
     review_note?: string;
+    level_id?: string;
   };
   if (decision !== "APPROVE" && decision !== "REJECT") {
     return apiError("VALIDATION_ERROR", "decision must be APPROVE or REJECT.", 400);
@@ -74,13 +75,16 @@ export async function POST(
         return apiError("CONFLICT", "Request already processed.", 409);
       }
       if (decision === "APPROVE") {
-        if (!reqRow.level_id) {
+        const overrideLevelId =
+          typeof bodyLevelId === "string" && bodyLevelId.trim() ? bodyLevelId.trim() : null;
+        const targetLevelId = reqRow.level_id ? String(reqRow.level_id) : overrideLevelId;
+        if (!targetLevelId) {
           await conn.rollback();
           return apiError("VALIDATION_ERROR", "Subject addition request requires a target level_id before approval.", 400);
         }
         const [lvExists] = await conn.query<RowDataPacket[]>(
           "SELECT id FROM levels WHERE id = ? AND deleted_at IS NULL LIMIT 1",
-          [reqRow.level_id]
+          [targetLevelId]
         );
         if (lvExists.length === 0) {
           await conn.rollback();
@@ -89,7 +93,7 @@ export async function POST(
         try {
           await conn.query("INSERT INTO subjects (id, level_id, name) VALUES (?, ?, ?)", [
             uuidv7(),
-            reqRow.level_id,
+            targetLevelId,
             reqRow.requested_name,
           ]);
         } catch (err) {
@@ -98,6 +102,12 @@ export async function POST(
             return apiError("CONFLICT", `Subject "${reqRow.requested_name}" already exists under this level.`, 409);
           }
           throw err;
+        }
+        if (!reqRow.level_id && overrideLevelId) {
+          await conn.query(
+            "UPDATE subject_addition_requests SET level_id = ? WHERE id = ?",
+            [overrideLevelId, id]
+          );
         }
         cacheInvalidatePrefix("search:");
       }
@@ -151,7 +161,11 @@ export async function POST(
         await conn.rollback();
         return apiError("VALIDATION_ERROR", "Stored update request value is not valid JSON.", 400);
       }
-      if (reqRow.field_name === "stream" && typeof parsedVal === "string") {
+      if (reqRow.field_name === "stream") {
+        if (typeof parsedVal !== "string") {
+          await conn.rollback();
+          return apiError("VALIDATION_ERROR", "Stream value must be a non-empty string (1–50 characters).", 400);
+        }
         const cleanStream = parsedVal.trim();
         if (!cleanStream || cleanStream.length > 50) {
           await conn.rollback();

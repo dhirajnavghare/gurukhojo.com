@@ -50,9 +50,10 @@ jobs:
           BOOTSTRAP_ADMIN_EMAIL: ${{ secrets.BOOTSTRAP_ADMIN_EMAIL }}
           BOOTSTRAP_ADMIN_MOBILE: ${{ secrets.BOOTSTRAP_ADMIN_MOBILE }}
           BOOTSTRAP_ADMIN_NAME: ${{ secrets.BOOTSTRAP_ADMIN_NAME }}
+          GITHUB_MANAGED_MIGRATIONS: ${{ vars.GITHUB_MANAGED_MIGRATIONS }}
         run: |
           if [ -z "$MYSQL_HOST" ] || [ -z "$MYSQL_USER" ] || [ -z "$MYSQL_DATABASE" ]; then
-            if [ "${{ vars.GITHUB_MANAGED_MIGRATIONS }}" = "true" ]; then
+            if [ "$GITHUB_MANAGED_MIGRATIONS" = "true" ]; then
               echo "::error::GITHUB_MANAGED_MIGRATIONS=true but MYSQL_* secrets are missing."
               exit 1
             fi
@@ -80,9 +81,10 @@ jobs:
           BOOTSTRAP_ADMIN_EMAIL: ${{ secrets.QA_BOOTSTRAP_ADMIN_EMAIL }}
           BOOTSTRAP_ADMIN_MOBILE: ${{ secrets.QA_BOOTSTRAP_ADMIN_MOBILE }}
           BOOTSTRAP_ADMIN_NAME: ${{ secrets.QA_BOOTSTRAP_ADMIN_NAME }}
+          GITHUB_MANAGED_MIGRATIONS: ${{ vars.GITHUB_MANAGED_MIGRATIONS }}
         run: |
           if [ -z "$MYSQL_HOST" ] || [ -z "$MYSQL_USER" ] || [ -z "$MYSQL_DATABASE" ]; then
-            if [ "${{ vars.GITHUB_MANAGED_MIGRATIONS }}" = "true" ]; then
+            if [ "$GITHUB_MANAGED_MIGRATIONS" = "true" ]; then
               echo "::error::GITHUB_MANAGED_MIGRATIONS=true but QA_MYSQL_* secrets are missing."
               exit 1
             fi
@@ -108,5 +110,9 @@ jobs:
             [ -f seed-report.json ] && { echo '```json'; cat seed-report.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Build Next.js production bundle
+      - name: Build Next.js production bundle (fail-closed validation)
+        env:
+          NEXT_PUBLIC_USE_MOCK_FALLBACK: "false"
+          RUN_MIGRATIONS_ON_BUILD: "false"
+          RUN_SEED_ON_BUILD: "false"
         run: npm run build

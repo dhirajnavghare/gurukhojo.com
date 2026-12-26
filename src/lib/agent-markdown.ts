@@ -62,6 +62,7 @@ ${contactLines.join("\n")}
 - [Disclaimer](${siteUrl}/disclaimer)
 - [Acceptable Use Policy](${siteUrl}/acceptable-use)
 - [IP & Brand Notice](${siteUrl}/intellectual-property)
+- [Source Code (AGPL-3.0-only)](${DEFAULT_GITHUB_URL})
 
 ## Machine-Readable Resources
 
@@ -126,6 +127,7 @@ GuruKhojo does not collect tuition fees or charge pay-to-play coins right now. F
 - [Disclaimer](${siteUrl}/disclaimer)
 - [Acceptable Use](${siteUrl}/acceptable-use)
 - [IP & Brand Notice](${siteUrl}/intellectual-property)
+- [Source Code (AGPL-3.0-only)](${DEFAULT_GITHUB_URL})
 
 ## Contact
 ${contactSection}

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { stripTrailingComment } from "./migration-utils.mjs";
 
 // Core pure helpers imported directly from TypeScript source (Node 22+ strip-types)
@@ -159,7 +160,8 @@ test("SQL inline comment stripper preserves -- inside quotes", () => {
 
 test("Security & config guards: no .env committed, migrations exist, prod JWT guard", () => {
   const root = process.cwd();
-  assert.equal(fs.existsSync(path.join(root, ".env")), false, ".env must not exist in repo");
+  const trackedEnv = execFileSync("git", ["ls-files", ".env"], { cwd: root, encoding: "utf8" }).trim();
+  assert.equal(trackedEnv, "", ".env must not be committed to git");
   assert.equal(fs.existsSync(path.join(root, "database/mysql/migrations/001_initial_schema.sql")), true);
   assert.equal(fs.existsSync(path.join(root, "database/mysql/migrations/003_settings_feedback.sql")), true);
   const authSrc = fs.readFileSync(path.join(root, "src/lib/server/auth.ts"), "utf8");
@@ -416,4 +418,34 @@ test("Legal compliance regression: no ®/™ claims, updated IT Rules/DPDP/CCPA 
   const wizard = fs.readFileSync(path.join(root, "src/app/tutor/wizard/page.tsx"), "utf8");
   assert.match(wizard, /masked Aadhaar/i);
   assert.match(wizard, /VOTER_ID/);
+});
+
+test("License consistency regression: AGPL-3.0-only declared cleanly, accurate third-party notices, §13 source link", () => {
+  const root = process.cwd();
+  const licenseText = fs.readFileSync(path.join(root, "LICENSE"), "utf8");
+  assert.match(licenseText, /^ {20}GNU AFFERO GENERAL PUBLIC LICENSE/);
+  assert.match(licenseText, /Version 3, 19 November 2007/);
+
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+  assert.equal(pkg.license, "AGPL-3.0-only");
+  assert.match(pkg.repository?.url || "", /github\.com\/dhirajnavghare\/gurukhojo\.com/);
+
+  for (const rel of ["README.md", "CONTRIBUTING.md", "src/app/intellectual-property/page.tsx"]) {
+    const content = fs.readFileSync(path.join(root, rel), "utf8");
+    assert.match(content, /AGPL-3\.0-only/, `Missing AGPL-3.0-only in ${rel}`);
+    assert.equal(/\bunlicense\b/i.test(content), false, `Stale Unlicense reference in ${rel}`);
+  }
+
+  const ip = fs.readFileSync(path.join(root, "src/app/intellectual-property/page.tsx"), "utf8");
+  assert.match(ip, /MIT-0/);
+  assert.match(ip, /caniuse-lite/);
+  assert.match(ip, /CC-BY-4\.0/);
+
+  const appShell = fs.readFileSync(path.join(root, "src/components/AppShell.tsx"), "utf8");
+  assert.match(appShell, /Source Code \(AGPL-3\.0\)/);
+  assert.match(appShell, /https:\/\/github\.com\/dhirajnavghare\/gurukhojo\.com/);
+
+  const coc = fs.readFileSync(path.join(root, "CODE_OF_CONDUCT.md"), "utf8");
+  assert.match(coc, /creativecommons\.org\/licenses\/by\/4\.0\//);
+  assert.match(coc, /contributor-covenant\.org\/version\/2\/1\/code_of_conduct\//);
 });

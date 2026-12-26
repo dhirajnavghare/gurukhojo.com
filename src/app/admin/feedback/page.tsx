@@ -2,7 +2,9 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { MessageSquare } from "lucide-react";
-import { StatusBadge } from "@/components/StatusBadge";
+import { humanizeStatus, StatusBadge } from "@/components/StatusBadge";
+import { PageHeader } from "@/components/PageHeader";
+import { EmptyState } from "@/components/EmptyState";
 import { useRole } from "@/lib/role-context";
 
 interface FeedbackRow {
@@ -104,15 +106,14 @@ export default function AdminFeedbackPage() {
 
   return (
     <div className="max-w-4xl space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-[var(--dark)] flex items-center gap-2">
-          <MessageSquare className="w-6 h-6 text-[var(--brand)]" />
-          Feedback Management
-        </h1>
-        <p className="text-sm text-[var(--mid)]">
-          Tutor and student feedback items backed by <code>feedback_items</code>.
-        </p>
-      </div>
+      <PageHeader
+        title="Feedback Management"
+        description="Review and resolve tutor and student feedback submitted on the platform."
+        breadcrumbs={[
+          { label: "Admin Dashboard", href: "/admin" },
+          { label: "Feedback" },
+        ]}
+      />
 
       {error && (
         <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
@@ -125,9 +126,11 @@ export default function AdminFeedbackPage() {
           Loading feedback…
         </div>
       ) : items.length === 0 ? (
-        <div className="gk-card p-6 text-center text-xs text-[var(--mid)]">
-          No feedback items submitted yet.
-        </div>
+        <EmptyState
+          icon={<MessageSquare className="w-5 h-5" />}
+          title="No feedback items yet"
+          description="Submitted tutor and student feedback will appear here for review."
+        />
       ) : (
         <div className="space-y-3">
           {items.map((item) => (
@@ -147,7 +150,7 @@ export default function AdminFeedbackPage() {
                         : "brand"
                     }
                   >
-                    {item.status}
+                    {humanizeStatus(item.status)}
                   </StatusBadge>
                 </div>
                 <span className="text-xs text-[var(--mid)]">{item.created_at}</span>

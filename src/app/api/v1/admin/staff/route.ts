@@ -145,7 +145,7 @@ export async function PUT(req: NextRequest) {
     modules?: string[];
     account_status?: "ACTIVE" | "SUSPENDED";
   };
-  if (!user_id) return apiError("VALIDATION_ERROR", "user_id is required.", 400);
+  if (typeof user_id !== "string" || !user_id.trim()) return apiError("VALIDATION_ERROR", "user_id is required.", 400);
 
   const pool = getMysqlPool();
   if (!pool) {
@@ -168,10 +168,24 @@ export async function PUT(req: NextRequest) {
   try {
     await conn.beginTransaction();
     if (Array.isArray(modules)) {
-      const filtered = Array.from(new Set(modules.filter((m) => typeof m === "string" && VALID_MODULES.has(m))));
+      const [agRows] = await conn.query<RowDataPacket[]>(
+        "SELECT module_key FROM staff_permissions WHERE user_id = ? AND module_key LIKE 'AGENCY:%' LIMIT 1",
+        [user_id]
+      );
+      const isAgencyStaff = agRows.length > 0;
+      const platformOnly = new Set(["DOC_VERIFICATION", "FEEDBACK_MGMT", "STUDENT_LEADS", "TUTOR_LEADS", "COMPLAINTS"]);
+      const requested = Array.from(new Set(modules.filter((m) => typeof m === "string" && VALID_MODULES.has(m))));
+      if (isAgencyStaff && requested.some((m) => platformOnly.has(m))) {
+        await conn.rollback();
+        return apiError(
+          "FORBIDDEN",
+          "Agency-scoped staff cannot be granted platform-wide modules.",
+          403
+        );
+      }
       // Preserve AGENCY:<id> tenant scope rows when updating platform module rights.
       await conn.query("DELETE FROM staff_permissions WHERE user_id = ? AND module_key NOT LIKE 'AGENCY:%'", [user_id]);
-      for (const mod of filtered) {
+      for (const mod of requested) {
         await conn.query("INSERT INTO staff_permissions (id, user_id, module_key) VALUES (?, ?, ?)", [
           uuidv7(),
           user_id,

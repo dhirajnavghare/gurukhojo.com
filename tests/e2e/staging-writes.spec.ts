@@ -68,12 +68,12 @@ test.describe("STAGING ONLY — Approved Reversible Writes with Guaranteed Resto
       const bioBox = page.locator("textarea").first();
       await bioBox.fill(markerBio);
 
-      // Save + double-click resilience (second click while saving shouldn't fail or corrupt)
+      // Save + double-click resilience (rapid second click while saving shouldn't fail or corrupt)
       const saveBtn = page.getByRole("button", { name: /Save Changes/i });
       const putPromise = page.waitForResponse(
         (r) => r.url().includes("/api/v1/tutor/profile") && r.request().method() === "PUT"
       );
-      await saveBtn.click();
+      await Promise.all([saveBtn.click(), saveBtn.click({ force: true }).catch(() => {})]);
       const putRes = await putPromise;
       expect(putRes.status()).toBe(200);
 
@@ -230,7 +230,7 @@ test.describe("STAGING ONLY — Approved Reversible Writes with Guaranteed Resto
     const initRes = await page.request.get("/api/v1/agency/tutors");
     expect(initRes.status()).toBe(200);
     const data = (await initRes.json()) as {
-      tutors?: Array<{ id: string; direct_access: number | boolean; availability_status: string }>;
+      tutors?: Array<{ id: string; full_name?: string; direct_access: number | boolean; availability_status: string }>;
     };
     const qaTutor = data.tutors?.[0];
     if (!qaTutor) {
@@ -265,8 +265,13 @@ test.describe("STAGING ONLY — Approved Reversible Writes with Guaranteed Resto
       expect((await putPromise).status()).toBe(200);
 
       await page.reload();
-      const updatedRow = page.locator("tr").filter({ hasText: originalDirect ? "AGENCY QUEUE" : "DIRECT" });
-      await expect(updatedRow.first()).toBeVisible();
+      const verifyRes = await page.request.get("/api/v1/agency/tutors");
+      expect(verifyRes.status()).toBe(200);
+      const verifyData = (await verifyRes.json()) as {
+        tutors?: Array<{ id: string; direct_access: number | boolean }>;
+      };
+      const persisted = verifyData.tutors?.find((t) => t.id === qaTutor.id);
+      expect(Boolean(persisted?.direct_access)).toBe(!originalDirect);
     } finally {
       const restore = await page.request.put("/api/v1/agency/tutors", {
         data: { tutor_id: qaTutor.id, direct_access: originalDirect },
