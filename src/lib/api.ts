@@ -78,16 +78,24 @@ export async function fetchSearchData(): Promise<{
 
 /** GET /api/v1/search/tutors — Verified-only, composite score ranked */
 export async function searchTutors(params: {
+  category_id?: string;
+  board_id?: string;
   subject_id?: string;
   level_id?: string;
+  city_id?: string;
   area_id?: string;
   mode?: TeachingMode | "";
+  q?: string;
 }): Promise<{ data: SearchResults; source: "api" | "demo" }> {
   const qs = new URLSearchParams();
+  if (params.category_id) qs.set("category_id", params.category_id);
+  if (params.board_id) qs.set("board_id", params.board_id);
   if (params.subject_id) qs.set("subject_id", params.subject_id);
   if (params.level_id) qs.set("level_id", params.level_id);
+  if (params.city_id) qs.set("city_id", params.city_id);
   if (params.area_id) qs.set("area_id", params.area_id);
   if (params.mode) qs.set("mode", params.mode);
+  if (params.q?.trim()) qs.set("q", params.q.trim());
 
   try {
     const query = qs.toString();
@@ -99,8 +107,25 @@ export async function searchTutors(params: {
     if (!ALLOW_FALLBACK) throw err;
 
     const selectedArea = MOCK_AREAS.find((a) => a.id === params.area_id);
+    const cityAreaNames = params.city_id
+      ? new Set(MOCK_AREAS.filter((a) => a.city_id === params.city_id).map((a) => a.name))
+      : null;
+    const allowedLevelIds = (() => {
+      if (!params.category_id && !params.board_id) return null;
+      const set = new Set<string>();
+      for (const cat of MOCK_SUBJECT_HIERARCHY) {
+        if (params.category_id && cat.id !== params.category_id) continue;
+        for (const board of cat.boards) {
+          if (params.board_id && board.id !== params.board_id) continue;
+          for (const lvl of board.levels) set.add(lvl.id);
+        }
+      }
+      return set;
+    })();
+    const qLower = (params.q || "").trim().toLowerCase();
     const filtered = MOCK_TUTORS.filter((t) => {
       if (!t.is_verified) return false;
+      if (allowedLevelIds && !t.subjects.some((s) => allowedLevelIds.has(s.level_id))) return false;
       if (params.subject_id) {
         const matchesSubj = t.subjects.some((s) => {
           const okSub = s.subject_id === params.subject_id;
@@ -111,6 +136,9 @@ export async function searchTutors(params: {
       } else if (params.level_id) {
         if (!t.subjects.some((s) => s.level_id === params.level_id)) return false;
       }
+      if (cityAreaNames && !t.service_areas.some((a) => cityAreaNames.has(a))) {
+        return false;
+      }
       if (selectedArea && !t.service_areas.includes(selectedArea.name)) {
         return false;
       }
@@ -118,6 +146,15 @@ export async function searchTutors(params: {
         if (t.teaching_mode !== "BOTH" && t.teaching_mode !== params.mode) {
           return false;
         }
+      }
+      if (qLower) {
+        const hit =
+          t.full_name.toLowerCase().includes(qLower) ||
+          t.stream.toLowerCase().includes(qLower) ||
+          t.bio.toLowerCase().includes(qLower) ||
+          t.service_areas.some((a) => a.toLowerCase().includes(qLower)) ||
+          t.subjects.some((s) => s.subject_name.toLowerCase().includes(qLower));
+        if (!hit) return false;
       }
       return true;
     }).sort((a, b) => b.composite_score - a.composite_score);

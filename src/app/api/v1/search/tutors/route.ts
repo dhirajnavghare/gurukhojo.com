@@ -6,7 +6,7 @@ import { recordApiLatency } from "@/lib/server/metrics";
 import { checkRateLimit } from "@/lib/server/rate-limit";
 import { apiError, getAuthUser, getClientIp, isMockFallbackAllowed } from "@/lib/server/auth";
 import { getRuntimeConfig } from "@/lib/server/config-service";
-import { MOCK_AREAS, MOCK_TUTORS } from "@/lib/mock-data";
+import { MOCK_AREAS, MOCK_SUBJECT_HIERARCHY, MOCK_TUTORS } from "@/lib/mock-data";
 import { computeCompositeScore, type TutorCard } from "@/lib/types";
 
 interface TutorRow extends RowDataPacket {
@@ -53,13 +53,18 @@ export async function GET(req: NextRequest) {
       return apiError("FEATURE_DISABLED", "Anonymous guest browsing is currently disabled. Please sign in.", 403);
     }
   }
+  const categoryId = sp.get("category_id") || "";
+  const boardId = sp.get("board_id") || "";
   const subjectId = sp.get("subject_id") || "";
   const levelId = sp.get("level_id") || "";
-  const areaId = runtime.capabilities.features.geographic_search.effective ? (sp.get("area_id") || "") : "";
+  const geoEnabled = runtime.capabilities.features.geographic_search.effective;
+  const cityId = geoEnabled ? (sp.get("city_id") || "") : "";
+  const areaId = geoEnabled ? (sp.get("area_id") || "") : "";
   const mode = sp.get("mode") || "";
+  const qRaw = (sp.get("q") || "").trim().slice(0, 80);
   const limit = Math.min(Math.max(Number(sp.get("limit") || 20), 1), 50);
 
-  const cacheKey = `search:tutors:${subjectId}:${levelId}:${areaId}:${mode}:${limit}`;
+  const cacheKey = `search:tutors:${categoryId}:${boardId}:${subjectId}:${levelId}:${cityId}:${areaId}:${mode}:${qRaw.toLowerCase()}:${limit}`;
   const cached = cacheGet<{ tutors: TutorCard[]; next_cursor: null; total_count: number; source: string }>(cacheKey);
   if (cached) {
     recordApiLatency(performance.now() - startedAt);
@@ -77,12 +82,39 @@ export async function GET(req: NextRequest) {
       return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
     }
     const selectedArea = MOCK_AREAS.find((a) => a.id === areaId);
+    const cityAreaNames = cityId
+      ? new Set(MOCK_AREAS.filter((a) => a.city_id === cityId).map((a) => a.name))
+      : null;
+    const allowedLevelIds = (() => {
+      if (!categoryId && !boardId) return null;
+      const set = new Set<string>();
+      for (const cat of MOCK_SUBJECT_HIERARCHY) {
+        if (categoryId && cat.id !== categoryId) continue;
+        for (const board of cat.boards) {
+          if (boardId && board.id !== boardId) continue;
+          for (const lvl of board.levels) set.add(lvl.id);
+        }
+      }
+      return set;
+    })();
+    const qLower = qRaw.toLowerCase();
     const tutors = MOCK_TUTORS.filter((t) => {
       if (!t.is_verified) return false;
+      if (allowedLevelIds && !t.subjects.some((s) => allowedLevelIds.has(s.level_id))) return false;
       if (subjectId && !t.subjects.some((s) => s.subject_id === subjectId && (!levelId || s.level_id === levelId))) return false;
       if (!subjectId && levelId && !t.subjects.some((s) => s.level_id === levelId)) return false;
+      if (cityAreaNames && !t.service_areas.some((a) => cityAreaNames.has(a))) return false;
       if (selectedArea && !t.service_areas.includes(selectedArea.name)) return false;
       if (mode && mode !== "BOTH" && t.teaching_mode !== "BOTH" && t.teaching_mode !== mode) return false;
+      if (qLower) {
+        const hit =
+          t.full_name.toLowerCase().includes(qLower) ||
+          t.stream.toLowerCase().includes(qLower) ||
+          t.bio.toLowerCase().includes(qLower) ||
+          t.service_areas.some((a) => a.toLowerCase().includes(qLower)) ||
+          t.subjects.some((s) => s.subject_name.toLowerCase().includes(qLower));
+        if (!hit) return false;
+      }
       return true;
     }).sort((a, b) => b.composite_score - a.composite_score);
 
@@ -129,6 +161,27 @@ export async function GET(req: NextRequest) {
       "tp.deleted_at IS NULL",
       "u.deleted_at IS NULL",
     ];
+    if (categoryId) {
+      where.push(
+        `EXISTS (
+           SELECT 1 FROM tutor_subjects ts_c
+           JOIN levels l_c ON l_c.id = ts_c.level_id
+           JOIN boards b_c ON b_c.id = l_c.board_id
+           WHERE ts_c.tutor_id = tp.id AND b_c.category_id = ?
+         )`
+      );
+      params.push(categoryId);
+    }
+    if (boardId) {
+      where.push(
+        `EXISTS (
+           SELECT 1 FROM tutor_subjects ts_b
+           JOIN levels l_b ON l_b.id = ts_b.level_id
+           WHERE ts_b.tutor_id = tp.id AND l_b.board_id = ?
+         )`
+      );
+      params.push(boardId);
+    }
     if (subjectId) {
       where.push("EXISTS (SELECT 1 FROM tutor_subjects ts2 WHERE ts2.tutor_id = tp.id AND ts2.subject_id = ?)");
       params.push(subjectId);
@@ -136,6 +189,12 @@ export async function GET(req: NextRequest) {
     if (levelId) {
       where.push("EXISTS (SELECT 1 FROM tutor_subjects ts3 WHERE ts3.tutor_id = tp.id AND ts3.level_id = ?)");
       params.push(levelId);
+    }
+    if (cityId) {
+      where.push(
+        "EXISTS (SELECT 1 FROM tutor_service_areas tsa3 JOIN areas a3 ON a3.id = tsa3.area_id WHERE tsa3.tutor_id = tp.id AND a3.city_id = ?)"
+      );
+      params.push(cityId);
     }
     if (areaId) {
       where.push("EXISTS (SELECT 1 FROM tutor_service_areas tsa2 WHERE tsa2.tutor_id = tp.id AND tsa2.area_id = ?)");
@@ -145,6 +204,28 @@ export async function GET(req: NextRequest) {
       where.push("(tp.teaching_mode = 'BOTH' OR tp.teaching_mode = ?)");
       params.push(mode);
     }
+    if (qRaw) {
+      const escaped = `%${qRaw.replace(/[\\%_]/g, "\\$&")}%`;
+      where.push(
+        `(u.full_name LIKE ? OR tp.stream LIKE ? OR tp.bio LIKE ?
+          OR EXISTS (
+            SELECT 1 FROM tutor_subjects ts_q
+            JOIN subjects s_q ON s_q.id = ts_q.subject_id
+            WHERE ts_q.tutor_id = tp.id AND s_q.name LIKE ?
+          )
+          OR EXISTS (
+            SELECT 1 FROM tutor_service_areas tsa_q
+            JOIN areas a_q ON a_q.id = tsa_q.area_id
+            WHERE tsa_q.tutor_id = tp.id AND a_q.name LIKE ?
+          ))`
+      );
+      params.push(escaped, escaped, escaped, escaped, escaped);
+    }
+
+    const orderBy =
+      refLat !== null && refLng !== null
+        ? "distance_km ASC, tp.response_rate DESC, tp.acceptance_rate DESC, tp.id ASC"
+        : "tp.response_rate DESC, tp.acceptance_rate DESC, tp.profile_completeness DESC, tp.id ASC";
 
     const sql = `
       SELECT
@@ -172,6 +253,7 @@ export async function GET(req: NextRequest) {
                tp.teaching_mode, tp.class_type, tp.availability_status,
                tp.response_rate, tp.acceptance_rate, tp.profile_completeness,
                tp.penalty_expires_at, tp.is_verified
+      ORDER BY ${orderBy}
       LIMIT ?
     `;
     params.push(limit);

@@ -24,6 +24,7 @@ import {
 } from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
 import { RequirementModal } from "@/components/RequirementModal";
+import { AutocompleteSelect, type AutocompleteOption } from "@/components/AutocompleteSelect";
 
 type SortKey = "SCORE" | "RESPONSE" | "DISTANCE" | "EXPERIENCE";
 const SHORTLIST_KEY = "gk_shortlist_ids_v1";
@@ -35,11 +36,14 @@ export default function SearchPage() {
   const [boardId, setBoardId] = useState("");
   const [levelId, setLevelId] = useState("");
   const [subjectId, setSubjectId] = useState("");
+  const [cityId, setCityId] = useState("");
   const [areaId, setAreaId] = useState("");
   const [mode, setMode] = useState<TeachingMode | "">("");
   const [keyword, setKeyword] = useState("");
+  const [debouncedKeyword, setDebouncedKeyword] = useState("");
   const [sortBy, setSortBy] = useState<SortKey>("SCORE");
   const [availableOnly, setAvailableOnly] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
   const [results, setResults] = useState<TutorCard[]>([]);
   const [source, setSource] = useState<"api" | "demo">("demo");
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -68,6 +72,7 @@ export default function SearchPage() {
             setSearchError(body?.message || "Could not match a nearby service area.");
             return;
           }
+          if (body.area.city_id) setCityId(String(body.area.city_id));
           setAreaId(String(body.area.id));
         } catch {
           setSearchError("Could not detect your nearest service area right now.");
@@ -87,20 +92,41 @@ export default function SearchPage() {
     try {
       const sp = new URLSearchParams(window.location.search);
       const qParam = sp.get("q");
+      const catParam = sp.get("category_id");
+      const boardParam = sp.get("board_id");
       const subjParam = sp.get("subject_id");
       const lvlParam = sp.get("level_id");
+      const cityParam = sp.get("city_id");
       const areaParam = sp.get("area_id");
       const modeParam = sp.get("mode");
-      if (qParam) setKeyword(qParam);
+      const sortParam = sp.get("sort");
+      const availParam = sp.get("available");
+      if (qParam) {
+        setKeyword(qParam);
+        setDebouncedKeyword(qParam);
+      }
+      if (catParam) setCatId(catParam);
+      if (boardParam) setBoardId(boardParam);
       if (subjParam) setSubjectId(subjParam);
       if (lvlParam) setLevelId(lvlParam);
+      if (cityParam) setCityId(cityParam);
       if (areaParam) setAreaId(areaParam);
       if (modeParam === "ONLINE" || modeParam === "OFFLINE" || modeParam === "BOTH") {
         setMode(modeParam);
       }
+      if (
+        sortParam === "SCORE" ||
+        sortParam === "RESPONSE" ||
+        sortParam === "DISTANCE" ||
+        sortParam === "EXPERIENCE"
+      ) {
+        setSortBy(sortParam);
+      }
+      if (availParam === "1") setAvailableOnly(true);
     } catch {
       // ignore
     }
+    setHydrated(true);
     fetchSearchData()
       .then(({ data, source: src }) => {
         setCategories(data.categories);
@@ -141,27 +167,200 @@ export default function SearchPage() {
     });
   };
 
-  const boards = useMemo(
-    () => categories.find((c) => c.id === catId)?.boards ?? [],
-    [categories, catId]
-  );
-  const levels = useMemo(
-    () => boards.find((b) => b.id === boardId)?.levels ?? [],
-    [boards, boardId]
-  );
-  const subjects = useMemo(
-    () => levels.find((l) => l.id === levelId)?.subjects ?? [],
-    [levels, levelId]
+  const categoryOptions = useMemo<AutocompleteOption[]>(
+    () =>
+      categories.map((c) => ({
+        value: c.id,
+        label: c.name,
+        subtitle: `${c.boards.length} ${c.boards.length === 1 ? "board" : "boards"}`,
+      })),
+    [categories]
   );
 
+  // Lookup maps so picking a Board / Level / Subject directly auto-fills its ancestors
+  const hierarchyLookup = useMemo(() => {
+    const boardToCat = new Map<string, string>();
+    const levelToParent = new Map<string, { catId: string; boardId: string }>();
+    const subjectToParent = new Map<string, { catId: string; boardId: string; levelId: string }>();
+    for (const cat of categories) {
+      for (const board of cat.boards) {
+        boardToCat.set(board.id, cat.id);
+        for (const lvl of board.levels) {
+          levelToParent.set(lvl.id, { catId: cat.id, boardId: board.id });
+          for (const subj of lvl.subjects) {
+            subjectToParent.set(subj.id, { catId: cat.id, boardId: board.id, levelId: lvl.id });
+          }
+        }
+      }
+    }
+    return { boardToCat, levelToParent, subjectToParent };
+  }, [categories]);
+
+  const boardOptions = useMemo<AutocompleteOption[]>(() => {
+    const out: AutocompleteOption[] = [];
+    for (const cat of categories) {
+      if (catId && cat.id !== catId) continue;
+      for (const board of cat.boards) {
+        out.push({
+          value: board.id,
+          label: board.name,
+          subtitle: catId ? undefined : cat.name,
+        });
+      }
+    }
+    return out;
+  }, [categories, catId]);
+
+  const levelOptions = useMemo<AutocompleteOption[]>(() => {
+    const out: AutocompleteOption[] = [];
+    for (const cat of categories) {
+      if (catId && cat.id !== catId) continue;
+      for (const board of cat.boards) {
+        if (boardId && board.id !== boardId) continue;
+        for (const lvl of board.levels) {
+          out.push({
+            value: lvl.id,
+            label: lvl.name,
+            subtitle: boardId ? undefined : `${board.name} · ${cat.name}`,
+          });
+        }
+      }
+    }
+    return out;
+  }, [categories, catId, boardId]);
+
+  const subjectOptions = useMemo<AutocompleteOption[]>(() => {
+    const out: AutocompleteOption[] = [];
+    for (const cat of categories) {
+      if (catId && cat.id !== catId) continue;
+      for (const board of cat.boards) {
+        if (boardId && board.id !== boardId) continue;
+        for (const lvl of board.levels) {
+          if (levelId && lvl.id !== levelId) continue;
+          for (const subj of lvl.subjects) {
+            out.push({
+              value: subj.id,
+              label: subj.name,
+              subtitle: levelId ? undefined : `${lvl.name} · ${board.name}`,
+            });
+          }
+        }
+      }
+    }
+    return out;
+  }, [categories, catId, boardId, levelId]);
+
+  const sortOptions = useMemo<AutocompleteOption[]>(
+    () => [
+      { value: "SCORE", label: "Sort: Best Match" },
+      { value: "RESPONSE", label: "Sort: Fastest Replies" },
+      {
+        value: "DISTANCE",
+        label: "Sort: Nearest Area",
+        subtitle: areaId ? undefined : "Select an area to rank by distance",
+      },
+      { value: "EXPERIENCE", label: "Sort: Most Experienced" },
+    ],
+    [areaId]
+  );
+
+  const modeOptions: AutocompleteOption[] = [
+    { value: "OFFLINE", label: "At Home / In-Person" },
+    { value: "ONLINE", label: "Online" },
+    { value: "BOTH", label: "Home & Online" },
+  ];
+
+  const cityOptions = useMemo<AutocompleteOption[]>(() => {
+    const map = new Map<string, { name: string; count: number }>();
+    for (const a of areas) {
+      const name = a.city_name || "City";
+      const prev = map.get(a.city_id);
+      if (prev) prev.count += 1;
+      else map.set(a.city_id, { name, count: 1 });
+    }
+    return Array.from(map.entries())
+      .map(([id, info]) => ({
+        value: id,
+        label: info.name,
+        subtitle: `${info.count} ${info.count === 1 ? "area" : "areas"}`,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [areas]);
+
+  const filteredAreaOptions = useMemo<AutocompleteOption[]>(() => {
+    if (!cityId) return [];
+    return areas
+      .filter((a) => a.city_id === cityId)
+      .map((a) => ({ value: a.id, label: a.name }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [areas, cityId]);
+
+  // Back-infer parent hierarchy from URL params (?subject_id=, ?level_id=, ?board_id=)
   useEffect(() => {
+    if (categories.length === 0) return;
+    if (subjectId) {
+      const p = hierarchyLookup.subjectToParent.get(subjectId);
+      if (p) {
+        if (!levelId) setLevelId(p.levelId);
+        if (!boardId) setBoardId(p.boardId);
+        if (!catId) setCatId(p.catId);
+      }
+    } else if (levelId) {
+      const p = hierarchyLookup.levelToParent.get(levelId);
+      if (p) {
+        if (!boardId) setBoardId(p.boardId);
+        if (!catId) setCatId(p.catId);
+      }
+    } else if (boardId) {
+      const c = hierarchyLookup.boardToCat.get(boardId);
+      if (c && !catId) setCatId(c);
+    }
+  }, [categories, hierarchyLookup, subjectId, levelId, boardId, catId]);
+
+  // If user landed with ?area_id=... without ?city_id=..., infer its city once areas load
+  useEffect(() => {
+    if (!areaId || cityId || areas.length === 0) return;
+    const hit = areas.find((a) => a.id === areaId);
+    if (hit?.city_id) setCityId(hit.city_id);
+  }, [areaId, cityId, areas]);
+
+  // Debounce keyword query for server-side SQL filtering
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedKeyword(keyword), 250);
+    return () => clearTimeout(t);
+  }, [keyword]);
+
+  // Keep browser URL in sync so Refresh / Back preserve every filter
+  useEffect(() => {
+    if (!hydrated || typeof window === "undefined") return;
+    const qs = new URLSearchParams();
+    if (keyword.trim()) qs.set("q", keyword.trim());
+    if (catId) qs.set("category_id", catId);
+    if (boardId) qs.set("board_id", boardId);
+    if (levelId) qs.set("level_id", levelId);
+    if (subjectId) qs.set("subject_id", subjectId);
+    if (cityId) qs.set("city_id", cityId);
+    if (areaId) qs.set("area_id", areaId);
+    if (mode) qs.set("mode", mode);
+    if (sortBy !== "SCORE") qs.set("sort", sortBy);
+    if (availableOnly) qs.set("available", "1");
+    const nextUrl = qs.toString() ? `/search?${qs.toString()}` : "/search";
+    window.history.replaceState(null, "", nextUrl);
+  }, [hydrated, keyword, catId, boardId, levelId, subjectId, cityId, areaId, mode, sortBy, availableOnly]);
+
+  useEffect(() => {
+    if (!hydrated) return;
     setLoading(true);
     setSearchError(null);
     searchTutors({
+      category_id: catId || undefined,
+      board_id: boardId || undefined,
       subject_id: subjectId || undefined,
       level_id: levelId || undefined,
+      city_id: cityId || undefined,
       area_id: areaId || undefined,
       mode,
+      q: debouncedKeyword.trim() || undefined,
     })
       .then(({ data, source: src }) => {
         setResults(data.tutors);
@@ -172,7 +371,7 @@ export default function SearchPage() {
         setSearchError("Unable to load tutors right now. Please try again in a moment.");
       })
       .finally(() => setLoading(false));
-  }, [subjectId, levelId, areaId, mode]);
+  }, [hydrated, catId, boardId, subjectId, levelId, cityId, areaId, mode, debouncedKeyword]);
 
   const displayedResults = useMemo(() => {
     const q = keyword.trim().toLowerCase();
@@ -208,9 +407,11 @@ export default function SearchPage() {
     setBoardId("");
     setLevelId("");
     setSubjectId("");
+    setCityId("");
     setAreaId("");
     setMode("");
     setKeyword("");
+    setDebouncedKeyword("");
     setAvailableOnly(false);
     setSortBy("SCORE");
   };
@@ -291,124 +492,146 @@ export default function SearchPage() {
           <div className="sm:col-span-2 relative">
             <Search className="w-4 h-4 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
-              className="gk-input text-sm pl-9"
+              className={`gk-input text-sm pl-9 ${keyword ? "pr-9" : ""}`}
               placeholder="Search by tutor name, subject, keyword, or area..."
               aria-label="Search tutors by keyword"
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
             />
+            {keyword && (
+              <button
+                type="button"
+                aria-label="Clear keyword search"
+                onClick={() => {
+                  setKeyword("");
+                  setDebouncedKeyword("");
+                }}
+                className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md inline-flex items-center justify-center text-[var(--muted)] hover:text-[var(--dark)] hover:bg-[var(--surface2)] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
-          <select
-            className="gk-input text-sm"
-            aria-label="Sort tutors"
+          <AutocompleteSelect
+            id="search-sort"
+            ariaLabel="Sort tutors"
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as SortKey)}
-          >
-            <option value="SCORE">Sort: Best Match</option>
-            <option value="RESPONSE">Sort: Fastest Replies</option>
-            <option value="DISTANCE">Sort: Nearest Area</option>
-            <option value="EXPERIENCE">Sort: Most Experienced</option>
-          </select>
+            options={sortOptions}
+            placeholder="Sort: Best Match"
+            onChange={(val) => setSortBy((val as SortKey) || "SCORE")}
+          />
         </div>
 
-        {/* 4-tier Hierarchy + Area + Mode */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
-          <select
-            className="gk-input text-xs"
-            aria-label="Filter by category"
+        {/* 4-tier Hierarchy (all searchable; child selection auto-fills parents) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <AutocompleteSelect
+            id="search-category"
+            ariaLabel="Filter by category"
             value={catId}
-            onChange={(e) => {
-              setCatId(e.target.value);
+            options={categoryOptions}
+            placeholder="All Categories"
+            emptyText="No matching categories"
+            onChange={(val) => {
+              setCatId(val);
               setBoardId("");
               setLevelId("");
               setSubjectId("");
             }}
-          >
-            <option value="">All Categories</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+          />
 
-          <select
-            className="gk-input text-xs"
-            aria-label="Filter by board"
+          <AutocompleteSelect
+            id="search-board"
+            ariaLabel="Filter by board"
             value={boardId}
-            disabled={!catId}
-            onChange={(e) => {
-              setBoardId(e.target.value);
+            options={boardOptions}
+            placeholder="All Boards"
+            emptyText="No matching boards"
+            onChange={(val) => {
+              setBoardId(val);
               setLevelId("");
               setSubjectId("");
+              if (val && !catId) {
+                const parentCat = hierarchyLookup.boardToCat.get(val);
+                if (parentCat) setCatId(parentCat);
+              }
             }}
-          >
-            <option value="">All Boards</option>
-            {boards.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
+          />
 
-          <select
-            className="gk-input text-xs"
-            aria-label="Filter by level"
+          <AutocompleteSelect
+            id="search-level"
+            ariaLabel="Filter by level"
             value={levelId}
-            disabled={!boardId}
-            onChange={(e) => {
-              setLevelId(e.target.value);
+            options={levelOptions}
+            placeholder="All Levels"
+            emptyText="No matching levels"
+            onChange={(val) => {
+              setLevelId(val);
               setSubjectId("");
+              if (val) {
+                const p = hierarchyLookup.levelToParent.get(val);
+                if (p) {
+                  if (!catId) setCatId(p.catId);
+                  if (!boardId) setBoardId(p.boardId);
+                }
+              }
             }}
-          >
-            <option value="">All Levels</option>
-            {levels.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.name}
-              </option>
-            ))}
-          </select>
+          />
 
-          <select
-            className="gk-input text-xs"
-            aria-label="Filter by subject"
+          <AutocompleteSelect
+            id="search-subject"
+            ariaLabel="Filter by subject"
             value={subjectId}
-            disabled={!levelId}
-            onChange={(e) => setSubjectId(e.target.value)}
-          >
-            <option value="">All Subjects</option>
-            {subjects.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
+            options={subjectOptions}
+            placeholder="All Subjects"
+            emptyText="No matching subjects"
+            onChange={(val) => {
+              setSubjectId(val);
+              if (val) {
+                const p = hierarchyLookup.subjectToParent.get(val);
+                if (p) {
+                  setCatId(p.catId);
+                  setBoardId(p.boardId);
+                  setLevelId(p.levelId);
+                }
+              }
+            }}
+          />
+        </div>
 
-          <select
-            className="gk-input text-xs"
-            aria-label="Filter by area"
+        {/* Location (City -> Area) + Mode */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <AutocompleteSelect
+            id="search-city"
+            ariaLabel="City"
+            value={cityId}
+            options={cityOptions}
+            placeholder="All Cities"
+            emptyText="No active cities"
+            onChange={(val) => {
+              setCityId(val);
+              setAreaId("");
+            }}
+          />
+
+          <AutocompleteSelect
+            id="search-area"
+            ariaLabel="Area or Locality"
+            disabled={!cityId}
             value={areaId}
-            onChange={(e) => setAreaId(e.target.value)}
-          >
-            <option value="">All Areas</option>
-            {areas.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name} — {a.city_name}
-              </option>
-            ))}
-          </select>
+            options={filteredAreaOptions}
+            placeholder={cityId ? "All Areas in selected city" : "Select a city first"}
+            emptyText="No areas found in this city"
+            onChange={(val) => setAreaId(val)}
+          />
 
-          <select
-            className="gk-input text-xs"
-            aria-label="Filter by teaching mode"
+          <AutocompleteSelect
+            id="search-mode"
+            ariaLabel="Filter by teaching mode"
             value={mode}
-            onChange={(e) => setMode(e.target.value as TeachingMode | "")}
-          >
-            <option value="">Any Mode</option>
-            <option value="OFFLINE">At Home / In-Person</option>
-            <option value="ONLINE">Online</option>
-            <option value="BOTH">Home &amp; Online</option>
-          </select>
+            options={modeOptions}
+            placeholder="Any Mode"
+            onChange={(val) => setMode((val as TeachingMode) || "")}
+          />
         </div>
 
         <div className="text-xs text-[var(--mid)] flex flex-wrap items-center justify-between gap-2">
@@ -664,6 +887,9 @@ export default function SearchPage() {
         preselectedTutorName={reqTutorName}
         defaultSubjectId={subjectId}
         defaultLevelId={levelId}
+        defaultCityId={cityId}
+        defaultAreaId={areaId}
+        defaultMode={mode}
       />
     </div>
   );

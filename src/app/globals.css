@@ -116,11 +116,13 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* WCAG 2.2 AA visible keyboard focus indicator */
-:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 2px;
-  border-radius: 4px;
+@layer base {
+  /* WCAG 2.2 AA visible keyboard focus indicator */
+  :focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
 }
 
 /* Respect user reduced-motion preferences */

@@ -22,6 +22,7 @@ import {
   Users,
 } from "lucide-react";
 import { fetchSearchData, searchTutors } from "@/lib/api";
+import { AutocompleteSelect, type AutocompleteOption } from "@/components/AutocompleteSelect";
 import type { AreaPublic, SubjectHierarchyFull, TutorCard } from "@/lib/types";
 
 const CORE_SUBJECTS = [
@@ -129,8 +130,9 @@ export function HomeClient() {
 
   // Hero inline search state
   const [subjectQuery, setSubjectQuery] = useState("");
+  const [selectedSubjectId, setSelectedSubjectId] = useState("");
   const [selectedLevelId, setSelectedLevelId] = useState("");
-  const [selectedCity, setSelectedCity] = useState("Nagpur");
+  const [selectedCityId, setSelectedCityId] = useState("");
   const [selectedAreaId, setSelectedAreaId] = useState("");
 
   // Lower interactive states
@@ -165,31 +167,84 @@ export function HomeClient() {
     };
   }, []);
 
-  const levelOptions = useMemo(() => {
-    const out: Array<{ id: string; label: string }> = [];
+  const levelOptions = useMemo<AutocompleteOption[]>(() => {
+    const out: AutocompleteOption[] = [];
     for (const cat of categories) {
       for (const board of cat.boards) {
         for (const lvl of board.levels) {
-          out.push({ id: lvl.id, label: `${lvl.name} · ${board.name}` });
+          out.push({
+            value: lvl.id,
+            label: `${lvl.name} · ${board.name}`,
+            subtitle: cat.name,
+          });
         }
       }
     }
     return out;
   }, [categories]);
 
-  const cityAreas = useMemo(
-    () =>
-      areas.filter((a) =>
-        selectedCity ? (a.city_name || "").toLowerCase() === selectedCity.toLowerCase() : true
-      ),
-    [areas, selectedCity]
+  const subjectOptions = useMemo<AutocompleteOption[]>(() => {
+    const byName = new Map<string, AutocompleteOption>();
+    for (const cat of categories) {
+      for (const board of cat.boards) {
+        for (const lvl of board.levels) {
+          if (selectedLevelId && lvl.id !== selectedLevelId) continue;
+          for (const subj of lvl.subjects) {
+            const key = selectedLevelId ? subj.id : subj.name.toLowerCase();
+            if (!byName.has(key)) {
+              byName.set(key, {
+                value: subj.id,
+                label: subj.name,
+                subtitle: selectedLevelId ? `${lvl.name} · ${board.name}` : cat.name,
+              });
+            }
+          }
+        }
+      }
+    }
+    return Array.from(byName.values()).sort((a, b) => a.label.localeCompare(b.label));
+  }, [categories, selectedLevelId]);
+
+  const cityOptions = useMemo<AutocompleteOption[]>(() => {
+    const map = new Map<string, { name: string; count: number }>();
+    for (const a of areas) {
+      const cityName = a.city_name || "City";
+      const prev = map.get(a.city_id);
+      if (prev) prev.count += 1;
+      else map.set(a.city_id, { name: cityName, count: 1 });
+    }
+    return Array.from(map.entries())
+      .map(([id, info]) => ({
+        value: id,
+        label: info.name,
+        subtitle: `${info.count} ${info.count === 1 ? "area" : "areas"}`,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [areas]);
+
+  const areaOptions = useMemo<AutocompleteOption[]>(() => {
+    if (!selectedCityId) return [];
+    return areas
+      .filter((a) => a.city_id === selectedCityId)
+      .map((a) => ({
+        value: a.id,
+        label: a.name,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [areas, selectedCityId]);
+
+  const selectedCityLabel = useMemo(
+    () => cityOptions.find((c) => c.value === selectedCityId)?.label ?? "",
+    [cityOptions, selectedCityId]
   );
 
   const handleHeroSearch = (e: React.FormEvent) => {
     e.preventDefault();
     const qs = new URLSearchParams();
-    if (subjectQuery.trim()) qs.set("q", subjectQuery.trim());
+    if (selectedSubjectId && selectedLevelId) qs.set("subject_id", selectedSubjectId);
+    else if (subjectQuery.trim()) qs.set("q", subjectQuery.trim());
     if (selectedLevelId) qs.set("level_id", selectedLevelId);
+    if (selectedCityId) qs.set("city_id", selectedCityId);
     if (selectedAreaId) qs.set("area_id", selectedAreaId);
     const target = qs.toString();
     router.push(target ? `/search?${target}` : "/search");
@@ -239,63 +294,82 @@ export function HomeClient() {
                 Search home and online tutors across CBSE, ICSE, and Maharashtra State Board.
               </p>
 
-              <div className="mt-5 grid sm:grid-cols-3 gap-3 items-end">
+              <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-end">
                 <div className="min-w-0">
                   <label htmlFor="hero-subject" className="block text-xs font-semibold text-[var(--dark3)] mb-1.5">
                     Subject
                   </label>
-                  <input
+                  <AutocompleteSelect
                     id="hero-subject"
-                    className="gk-input"
-                    placeholder="Maths, Science..."
+                    ariaLabel="Subject"
+                    allowCustom
                     value={subjectQuery}
-                    onChange={(e) => setSubjectQuery(e.target.value)}
+                    options={subjectOptions}
+                    placeholder="Maths, Science, Physics..."
+                    emptyText="No matching subjects"
+                    onChange={(val, opt) => {
+                      if (opt) {
+                        setSubjectQuery(opt.label);
+                        setSelectedSubjectId(selectedLevelId ? opt.value : "");
+                      } else {
+                        setSubjectQuery(val);
+                        setSelectedSubjectId("");
+                      }
+                    }}
                   />
                 </div>
                 <div className="min-w-0">
                   <label htmlFor="hero-level" className="block text-xs font-semibold text-[var(--dark3)] mb-1.5">
                     Class &amp; Board
                   </label>
-                  <select
+                  <AutocompleteSelect
                     id="hero-level"
-                    className="gk-input"
+                    ariaLabel="Class & Board"
                     value={selectedLevelId}
-                    onChange={(e) => setSelectedLevelId(e.target.value)}
-                  >
-                    <option value="">All Classes</option>
-                    {levelOptions.map((lvl) => (
-                      <option key={lvl.id} value={lvl.id}>
-                        {lvl.label}
-                      </option>
-                    ))}
-                  </select>
+                    options={levelOptions}
+                    placeholder="All Classes & Boards"
+                    emptyText="No matching classes"
+                    onChange={(val) => {
+                      setSelectedLevelId(val);
+                      setSelectedSubjectId("");
+                    }}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <label htmlFor="hero-city" className="block text-xs font-semibold text-[var(--dark3)] mb-1.5">
+                    City
+                  </label>
+                  <AutocompleteSelect
+                    id="hero-city"
+                    ariaLabel="City"
+                    value={selectedCityId}
+                    options={cityOptions}
+                    placeholder="All Cities"
+                    emptyText="No active cities"
+                    onChange={(val) => {
+                      setSelectedCityId(val);
+                      setSelectedAreaId("");
+                    }}
+                  />
                 </div>
                 <div className="min-w-0">
                   <label htmlFor="hero-area" className="block text-xs font-semibold text-[var(--dark3)] mb-1.5">
-                    City / Locality
+                    Area / Locality
                   </label>
-                  <select
+                  <AutocompleteSelect
                     id="hero-area"
-                    className="gk-input"
+                    ariaLabel="Area or Locality"
+                    disabled={!selectedCityId}
                     value={selectedAreaId}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (val === "CITY:Nagpur" || val === "CITY:Amravati") {
-                        setSelectedCity(val.replace("CITY:", ""));
-                        setSelectedAreaId("");
-                      } else {
-                        setSelectedAreaId(val);
-                      }
-                    }}
-                  >
-                    <option value="CITY:Nagpur">Nagpur (All Areas)</option>
-                    <option value="CITY:Amravati">Amravati (All Areas)</option>
-                    {cityAreas.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}, {a.city_name}
-                      </option>
-                    ))}
-                  </select>
+                    options={areaOptions}
+                    placeholder={
+                      selectedCityId
+                        ? `All Areas in ${selectedCityLabel}`
+                        : "Select a city first"
+                    }
+                    emptyText="No areas found in this city"
+                    onChange={(val) => setSelectedAreaId(val)}
+                  />
                 </div>
               </div>
             </div>
