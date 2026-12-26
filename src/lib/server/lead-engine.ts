@@ -99,6 +99,7 @@ export async function matchLead(leadId: string): Promise<{
     const refLat = Number(req.latitude);
     const refLng = Number(req.longitude);
     const radiusKm = await getNumericSetting(conn, "match_radius_km", 5);
+    const expiryHours = Math.max(1, await getNumericSetting(conn, "lead_expiry_hours", 24));
     const hourlyCooldownMax = Math.max(1, await getNumericSetting(conn, "tutor_cooldown_hourly_max", 3));
     const dailyCooldownMax = Math.max(1, await getNumericSetting(conn, "tutor_cooldown_daily_max", 20));
     // §17.4: Push granular tutor_busy_slots check directly into Stage 1 SQL via NOT EXISTS
@@ -243,11 +244,11 @@ export async function matchLead(leadId: string): Promise<{
            processing_state = 'ASSIGNED',
            processing_lock = NULL,
            assigned_at = COALESCE(assigned_at, NOW(3)),
-           expiry_at = COALESCE(expiry_at, DATE_ADD(NOW(3), INTERVAL 24 HOUR)),
+           expiry_at = COALESCE(expiry_at, DATE_ADD(NOW(3), INTERVAL ? HOUR)),
            assigned_to_agency_id = ?,
            agency_routed_at = IF(? IS NOT NULL, NOW(3), agency_routed_at)
        WHERE id = ?`,
-      [routeAgency, routeAgency, leadId]
+      [expiryHours, routeAgency, routeAgency, leadId]
     );
 
     await conn.query(
@@ -291,12 +292,17 @@ export async function matchLead(leadId: string): Promise<{
 
     if (routeAgency) {
       const [agRows] = await pool.query<RowDataPacket[]>(
-        "SELECT user_id FROM agency_profiles WHERE id = ? LIMIT 1",
+        `SELECT ap.user_id, u.mobile, u.email
+         FROM agency_profiles ap
+         JOIN users u ON u.id = ap.user_id
+         WHERE ap.id = ? LIMIT 1`,
         [routeAgency]
       );
       if (agRows.length > 0) {
         await notifyUserWithRetry(pool, {
           userId: agRows[0].user_id,
+          mobile: agRows[0].mobile,
+          email: agRows[0].email,
           type: "LEAD",
           title: "New Agency Lead Routed",
           body: `Lead for ${req.subject_name} in ${req.area_name} was routed to an affiliated tutor.`,
@@ -350,7 +356,7 @@ export async function acceptLeadAtomic(
     await conn.beginTransaction();
 
     const [rows] = await conn.query<RowDataPacket[]>(
-      `SELECT la.id, la.lead_id, la.tutor_id, la.status, la.assigned_at,
+      `SELECT la.id, la.lead_id, la.tutor_id, la.status, la.assigned_at, l.status AS lead_status,
               IF(TIMESTAMPDIFF(SECOND, la.assigned_at, NOW(3)) > ?, 1, 0) AS is_expired,
               sr.contact_name, sr.contact_mobile, sr.contact_email, tp.user_id
        FROM lead_assignments la
@@ -369,9 +375,9 @@ export async function acceptLeadAtomic(
       await conn.rollback();
       return { ok: false, code: "FORBIDDEN", message: "Not your assignment" };
     }
-    if (row.status !== "ASSIGNED") {
+    if (row.status !== "ASSIGNED" || row.lead_status !== "ASSIGNED") {
       await conn.rollback();
-      return { ok: false, code: "LEAD_ALREADY_ACCEPTED", message: "Assignment is no longer open" };
+      return { ok: false, code: "LEAD_ALREADY_ACCEPTED", message: "Assignment or lead is no longer open" };
     }
     if (Number(row.is_expired) === 1) {
       await conn.rollback();
@@ -380,6 +386,15 @@ export async function acceptLeadAtomic(
         code: "LEAD_ASSIGNMENT_EXPIRED",
         message: `The ${windowMinutes}-minute response window for this assignment has expired.`,
       };
+    }
+
+    const [leadUpd] = await conn.query<ResultSetHeader>(
+      "UPDATE leads SET status = 'ACCEPTED', accepted_by_tutor_id = ?, accepted_at = NOW(3) WHERE id = ? AND status = 'ASSIGNED'",
+      [row.tutor_id, row.lead_id]
+    );
+    if (leadUpd.affectedRows !== 1) {
+      await conn.rollback();
+      return { ok: false, code: "LEAD_ALREADY_ACCEPTED", message: "Lead is no longer open for acceptance" };
     }
 
     const [upd] = await conn.query<ResultSetHeader>(
@@ -392,11 +407,6 @@ export async function acceptLeadAtomic(
       await conn.rollback();
       return { ok: false, code: "LEAD_ALREADY_ACCEPTED", message: "Lead already claimed" };
     }
-
-    await conn.query(
-      "UPDATE leads SET status = 'ACCEPTED', accepted_by_tutor_id = ?, accepted_at = NOW(3) WHERE id = ?",
-      [row.tutor_id, row.lead_id]
-    );
     await conn.query(
       `UPDATE tutor_profiles
        SET availability_status = 'BUSY', busy_since = NOW(3), consecutive_ignores = 0

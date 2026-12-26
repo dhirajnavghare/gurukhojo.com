@@ -7,6 +7,7 @@ import {
   isDemoModeAllowed,
   isSameOriginRequest,
 } from "@/lib/server/auth";
+import { notifyMainAdmins } from "@/lib/server/governance";
 import { redactAadhaarDigits } from "@/lib/server/integrations";
 import { checkRateLimit } from "@/lib/server/rate-limit";
 
@@ -53,6 +54,12 @@ export async function POST(
   await pool.query(
     "INSERT INTO privacy_requests (id, user_id, request_type, details, status) VALUES (?, ?, ?, ?, 'OPEN')",
     [id, user?.sub ?? null, reqType, details ? redactAadhaarDigits(details) : null]
+  );
+  await notifyMainAdmins(
+    pool,
+    `New DPDP ${reqType} Request`,
+    `A ${reqType} privacy request (${id}) was submitted and awaits review.`,
+    { privacy_request_id: id, request_type: reqType }
   );
   return NextResponse.json({ id, request_type: reqType, status: "OPEN" }, { status: 201 });
 }

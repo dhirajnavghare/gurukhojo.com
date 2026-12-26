@@ -302,3 +302,83 @@ test("Timezone regression: MySQL pools parse UTC and expiry checks run strictly 
     );
   }
 });
+
+test("Deep-audit regressions: completeness, atomic state guards, post-commit deletion, scoping, and SQL ranking", () => {
+  const root = process.cwd();
+  const read = (rel: string) => fs.readFileSync(path.join(root, rel), "utf8");
+
+  // 1. Tutor completeness includes MANUAL_REDACTION_REQUIRED & recomputes across all 4 writers
+  const governanceSrc = read("src/lib/server/governance.ts");
+  assert.match(governanceSrc, /export async function recomputeTutorCompleteness/);
+  assert.match(governanceSrc, /MANUAL_REDACTION_REQUIRED/);
+  for (const rel of [
+    "src/app/api/v1/tutor/profile/route.ts",
+    "src/app/api/v1/tutor/documents/route.ts",
+    "src/app/api/v1/staff/documents/[id]/route.ts",
+    "src/app/api/v1/admin/update-requests/[id]/approve/route.ts",
+  ]) {
+    assert.match(read(rel), /recomputeTutorCompleteness\(/, `${rel} must call recomputeTutorCompleteness`);
+  }
+
+  // 2. acceptLeadAtomic prevents resurrecting cancelled/expired leads
+  const leadEngineSrc = read("src/lib/server/lead-engine.ts");
+  assert.match(leadEngineSrc, /lead_status !== "ASSIGNED"/);
+  assert.match(
+    leadEngineSrc,
+    /UPDATE leads[\s\S]*?WHERE id = \? AND status = 'ASSIGNED'/
+  );
+  assert.match(leadEngineSrc, /lead_expiry_hours/);
+
+  // 3. jobs.ts guards stale timeout penalty on ASSIGNED leads & skips null-mobile SMS retries
+  const jobsSrc = read("src/lib/server/jobs.ts");
+  assert.match(jobsSrc, /AND l\.status = 'ASSIGNED'/);
+  assert.match(jobsSrc, /u\.mobile IS NOT NULL AND u\.mobile <> ''/);
+
+  // 4. Agency-scoped staff isolation on admin KPI, students, leads, and tutors
+  assert.match(read("src/app/api/v1/admin/kpi/route.ts"), /isAgencyScopedStaff/);
+  assert.match(read("src/app/api/v1/admin/students/route.ts"), /isAgencyScopedStaff/);
+  assert.match(read("src/app/api/v1/admin/leads/route.ts"), /getAgencyScopeId/);
+  assert.match(read("src/app/api/v1/admin/tutors/route.ts"), /getAgencyScopeId/);
+
+  // 5. Staff document approval claims lock before movePrivateObject
+  const staffDocSrc = read("src/app/api/v1/staff/documents/[id]/route.ts");
+  const lockClaimIdx = staffDocSrc.indexOf("SET redaction_locked_by = ?");
+  const moveIdx = staffDocSrc.indexOf("movePrivateObject(");
+  assert.ok(lockClaimIdx > 0 && moveIdx > lockClaimIdx, "Lock must be claimed before movePrivateObject");
+
+  // 6. Irreversible private file deletions happen AFTER conn.commit()
+  for (const rel of [
+    "src/app/api/v1/admin/privacy-requests/[id]/resolve/route.ts",
+    "src/app/api/v1/admin/users/[id]/route.ts",
+  ]) {
+    const src = read(rel);
+    const commitIdx = src.indexOf("await conn.commit()");
+    const delIdx = src.indexOf("await deletePrivateObject(");
+    assert.ok(commitIdx > 0 && delIdx > commitIdx, `${rel} must delete files only after commit`);
+  }
+
+  // 7. tutor/leads enforces tutor_contact_visibility feature flag
+  assert.match(read("src/app/api/v1/tutor/leads/route.ts"), /tutor_contact_visibility/);
+
+  // 8. password/set enforces rate limiting
+  assert.match(read("src/app/api/v1/auth/password/set/route.ts"), /checkRateLimit\(/);
+
+  // 9. POST /api/v1/leads matches mobile OR email for EITHER auth mode
+  const leadsSrc = read("src/app/api/v1/leads/route.ts");
+  assert.match(leadsSrc, /!matchesMobile && !matchesEmail/);
+
+  // 10. search/tutors computes composite score + penalty multiplier inside SQL ORDER BY and true COUNT(DISTINCT)
+  const searchSrc = read("src/app/api/v1/search/tutors/route.ts");
+  assert.match(searchSrc, /response_penalty_active/);
+  assert.match(searchSrc, /COUNT\(DISTINCT tp\.id\)/);
+
+  // 11. REINSTATE guards against activating PENDING/REJECTED tutors with is_verified = 0
+  assert.match(
+    read("src/app/api/v1/admin/tutors/[id]/verify/route.ts"),
+    /!== "SUSPENDED"/
+  );
+  assert.match(
+    read("src/app/api/v1/admin/tutors/[id]/suspend/route.ts"),
+    /!== "SUSPENDED"/
+  );
+});

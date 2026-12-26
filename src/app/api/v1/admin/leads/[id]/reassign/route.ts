@@ -114,13 +114,16 @@ export async function POST(
       "INSERT INTO lead_assignments (id, lead_id, tutor_id, status, assigned_at) VALUES (?, ?, ?, 'ASSIGNED', NOW(3))",
       [asgnId, leadId, tutor_id]
     );
+    const runtime = await getRuntimeConfig();
+    const expiryHours = Math.max(1, runtime.config.business.lead_expiry_hours || 24);
+    const windowMins = runtime.config.business.lead_response_window_minutes || 30;
     await conn.query(
       `UPDATE leads
        SET status = 'ASSIGNED', processing_state = 'ASSIGNED', processing_lock = NULL,
            accepted_by_tutor_id = NULL, assigned_at = NOW(3),
-           expiry_at = COALESCE(expiry_at, DATE_ADD(NOW(3), INTERVAL 24 HOUR))
+           expiry_at = COALESCE(expiry_at, DATE_ADD(NOW(3), INTERVAL ? HOUR))
        WHERE id = ?`,
-      [leadId]
+      [expiryHours, leadId]
     );
     await conn.query(
       "INSERT INTO lead_events (id, lead_id, event_type, actor_id, payload) VALUES (?, ?, 'REASSIGNED', ?, ?)",
@@ -138,8 +141,6 @@ export async function POST(
       ipAddress: getClientIp(req),
     });
 
-    const runtime = await getRuntimeConfig();
-    const windowMins = runtime.config.business.lead_response_window_minutes || 30;
     await notifyUserWithRetry(pool, {
       userId: tRows[0].user_id,
       mobile: tRows[0].mobile,

@@ -102,16 +102,42 @@ export async function POST(req: NextRequest) {
   }
   const cleanMobile = String(contact_mobile || "").replace(/\D/g, "");
   const cleanEmail = String(contact_email || "").trim().toLowerCase();
+  const cleanName = typeof contact_name === "string" ? contact_name.trim() : "";
+  const validModes = new Set(["ONLINE", "OFFLINE", "BOTH"]);
   const hasValidMobile = /^[6-9]\d{9}$/.test(cleanMobile);
   const hasValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail);
-  if (!subject_id || !level_id || !area_id || !contact_name || (!hasValidMobile && !hasValidEmail)) {
+  if (
+    !subject_id ||
+    !level_id ||
+    !area_id ||
+    !cleanName ||
+    cleanName.length > 120 ||
+    (!hasValidMobile && !hasValidEmail)
+  ) {
     return apiError(
       "VALIDATION_ERROR",
-      "subject_id, level_id, area_id, contact_name, and a valid mobile number or email address are required.",
+      "subject_id, level_id, area_id, contact_name (1-120 chars), and a valid mobile number or email address are required.",
       400
     );
   }
-  const sessionIdentifier = hasValidMobile ? cleanMobile : cleanEmail;
+  if (!validModes.has(String(teaching_mode))) {
+    return apiError("VALIDATION_ERROR", "teaching_mode must be ONLINE, OFFLINE, or BOTH.", 400);
+  }
+  const hasBudgetMin = budget_min !== undefined && budget_min !== null && String(budget_min).trim() !== "";
+  const hasBudgetMax = budget_max !== undefined && budget_max !== null && String(budget_max).trim() !== "";
+  const parsedBudgetMin = hasBudgetMin ? Number(budget_min) : null;
+  const parsedBudgetMax = hasBudgetMax ? Number(budget_max) : null;
+  if (
+    (parsedBudgetMin !== null && (!Number.isFinite(parsedBudgetMin) || parsedBudgetMin < 0 || parsedBudgetMin > 1_000_000)) ||
+    (parsedBudgetMax !== null && (!Number.isFinite(parsedBudgetMax) || parsedBudgetMax < 0 || parsedBudgetMax > 1_000_000)) ||
+    (parsedBudgetMin !== null && parsedBudgetMax !== null && parsedBudgetMin > parsedBudgetMax)
+  ) {
+    return apiError(
+      "VALIDATION_ERROR",
+      "Budget values must be non-negative numbers with budget_min <= budget_max.",
+      400
+    );
+  }
 
   if (!pool) {
     if (!isDemoModeAllowed()) {
@@ -126,16 +152,18 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  if (
-    authUser &&
-    authUser.role !== "MAIN_ADMIN" &&
-    !safeEqual(hmacKeyedHash(sessionIdentifier), authUser.mobile_hash)
-  ) {
-    return apiError(
-      "FORBIDDEN",
-      "Contact details must match your verified session.",
-      403
-    );
+  if (authUser && authUser.role !== "MAIN_ADMIN") {
+    const matchesMobile =
+      hasValidMobile && safeEqual(hmacKeyedHash(cleanMobile), authUser.mobile_hash);
+    const matchesEmail =
+      hasValidEmail && safeEqual(hmacKeyedHash(cleanEmail), authUser.mobile_hash);
+    if (!matchesMobile && !matchesEmail) {
+      return apiError(
+        "FORBIDDEN",
+        "Contact details must match your verified session.",
+        403
+      );
+    }
   }
 
   const runtime = await getRuntimeConfig();
@@ -183,11 +211,18 @@ export async function POST(req: NextRequest) {
 
     // Resolve area snapshot coordinates (never exposed to public)
     const [areaRows] = await conn.query<RowDataPacket[]>(
-      "SELECT pincode, latitude, longitude FROM areas WHERE id = ? LIMIT 1",
+      "SELECT pincode, latitude, longitude FROM areas WHERE id = ? AND is_active = 1 LIMIT 1",
       [area_id]
     );
     if (areaRows.length === 0) {
-      return apiError("VALIDATION_ERROR", "Selected area does not exist.", 400);
+      return apiError("VALIDATION_ERROR", "Selected area does not exist or is inactive.", 400);
+    }
+    const [subjRows] = await conn.query<RowDataPacket[]>(
+      "SELECT id FROM subjects WHERE id = ? AND level_id = ? AND deleted_at IS NULL LIMIT 1",
+      [subject_id, level_id]
+    );
+    if (subjRows.length === 0) {
+      return apiError("VALIDATION_ERROR", "Selected subject and level combination does not exist.", 400);
     }
     const reqLat = Number(areaRows[0].latitude);
     const reqLng = Number(areaRows[0].longitude);
@@ -247,9 +282,9 @@ export async function POST(req: NextRequest) {
         typeof class_frequency === "string" && class_frequency.trim()
           ? class_frequency.trim().slice(0, 100)
           : null,
-        budget_min ?? null,
-        budget_max ?? null,
-        contact_name,
+        parsedBudgetMin,
+        parsedBudgetMax,
+        cleanName,
         hasValidMobile ? cleanMobile : null,
         hasValidEmail ? cleanEmail : null,
         isDuplicate ? 1 : 0,

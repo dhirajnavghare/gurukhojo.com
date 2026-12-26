@@ -32,9 +32,10 @@ export function getSameAsLinks(): string[] {
 }
 
 export function buildLlmsTxt(): string {
+  const siteUrl = getSiteUrl();
   const { email, phone } = getPublicContact();
   const contactLines = [
-    `- Contact & Grievance: ${SITE_URL}/contact`,
+    `- Contact & Grievance: ${siteUrl}/contact`,
     ...(email ? [`- Email: ${email}`] : []),
     ...(phone ? [`- Telephone: ${phone}`] : []),
   ];
@@ -47,37 +48,38 @@ Note: "Verified Tutor" indicates GuruKhojo platform onboarding review of submitt
 
 ## Key Pages
 
-- [Home](${SITE_URL}/): Overview, search launcher, how it works, and FAQs
-- [Find Tutors](${SITE_URL}/search): Filter tutors by subject, board, class, teaching mode, and locality
-- [About GuruKhojo](${SITE_URL}/about): Mission, coverage areas, verification approach, and platform disclosures
-- [Sign In / Register](${SITE_URL}/auth): One-time code verification for students, parents, and tutors
-- [Data & Privacy Rights](${SITE_URL}/data-rights): Consent history, access/erasure requests, and grievances
+- [Home](${siteUrl}/): Overview, search launcher, how it works, and FAQs
+- [Find Tutors](${siteUrl}/search): Filter tutors by subject, board, class, teaching mode, and locality
+- [About GuruKhojo](${siteUrl}/about): Mission, coverage areas, verification approach, and platform disclosures
+- [Sign In / Register](${siteUrl}/auth): One-time code verification for students, parents, and tutors
+- [Data & Privacy Rights](${siteUrl}/data-rights): Consent history, access/erasure requests, and grievances
 
 ## Trust, Legal & Contact
 
 ${contactLines.join("\n")}
-- [Privacy Policy](${SITE_URL}/privacy)
-- [Terms of Use](${SITE_URL}/terms)
-- [Disclaimer](${SITE_URL}/disclaimer)
-- [Acceptable Use Policy](${SITE_URL}/acceptable-use)
-- [IP & Brand Notice](${SITE_URL}/intellectual-property)
+- [Privacy Policy](${siteUrl}/privacy)
+- [Terms of Use](${siteUrl}/terms)
+- [Disclaimer](${siteUrl}/disclaimer)
+- [Acceptable Use Policy](${siteUrl}/acceptable-use)
+- [IP & Brand Notice](${siteUrl}/intellectual-property)
 
 ## Machine-Readable Resources
 
-- [Markdown Homepage](${SITE_URL}/index.md): Concise Markdown version of the homepage (also served at \`/\` for \`Accept: text/markdown\`)
-- [MCP Server Card](${SITE_URL}/.well-known/mcp/server-card.json): Read-only discovery MCP metadata (SEP-1649)
-- [Sitemap](${SITE_URL}/sitemap.xml): Public URL index
-- [Robots Policy](${SITE_URL}/robots.txt): Crawler rules and Content-Signal directives
+- [Markdown Homepage](${siteUrl}/index.md): Concise Markdown version of the homepage (also served at \`/\` for \`Accept: text/markdown\`)
+- [MCP Server Card](${siteUrl}/.well-known/mcp/server-card.json): Read-only discovery MCP metadata (SEP-1649)
+- [Sitemap](${siteUrl}/sitemap.xml): Public URL index
+- [Robots Policy](${siteUrl}/robots.txt): Crawler rules and Content-Signal directives
 `;
 }
 
 export function buildHomepageMarkdown(): string {
+  const siteUrl = getSiteUrl();
   const { email, phone } = getPublicContact();
   const contactSection = [
-    `- Contact & Grievance page: ${SITE_URL}/contact`,
+    `- Contact & Grievance page: ${siteUrl}/contact`,
     ...(email ? [`- Email: [${email}](mailto:${email})`] : []),
     ...(phone ? [`- Phone: [${phone}](tel:${phone})`] : []),
-    `- Data & Privacy Rights: ${SITE_URL}/data-rights`,
+    `- Data & Privacy Rights: ${siteUrl}/data-rights`,
   ].join("\n");
 
   return `# GuruKhojo — Local Tutor Discovery Platform
@@ -116,14 +118,14 @@ No. Browsing, filtering, and shortlisting up to 3 tutors work without signing in
 GuruKhojo does not collect tuition fees or charge pay-to-play coins right now. Families and tutors agree on fees, trial classes, and schedules directly.
 
 ## Links
-- [Find Tutors](${SITE_URL}/search)
-- [About GuruKhojo](${SITE_URL}/about)
-- [Sign In / Become a Tutor](${SITE_URL}/auth)
-- [Privacy Policy](${SITE_URL}/privacy)
-- [Terms of Use](${SITE_URL}/terms)
-- [Disclaimer](${SITE_URL}/disclaimer)
-- [Acceptable Use](${SITE_URL}/acceptable-use)
-- [IP & Brand Notice](${SITE_URL}/intellectual-property)
+- [Find Tutors](${siteUrl}/search)
+- [About GuruKhojo](${siteUrl}/about)
+- [Sign In / Become a Tutor](${siteUrl}/auth)
+- [Privacy Policy](${siteUrl}/privacy)
+- [Terms of Use](${siteUrl}/terms)
+- [Disclaimer](${siteUrl}/disclaimer)
+- [Acceptable Use](${siteUrl}/acceptable-use)
+- [IP & Brand Notice](${siteUrl}/intellectual-property)
 
 ## Contact
 ${contactSection}

@@ -69,7 +69,7 @@ export function RedactionCanvas({
     ctx.fillStyle = "#78716C";
     ctx.font = "11px sans-serif";
     ctx.fillText(
-      "Drag a box over sensitive digits before promoting to permanent S3.",
+      "Drag a box to record review completion before promoting to private storage.",
       24,
       202
     );
@@ -172,7 +172,7 @@ export function RedactionCanvas({
             className="gk-btn-primary gk-btn-sm"
           >
             <ShieldCheck className="w-3.5 h-3.5" />
-            Apply Mask &amp; Promote to S3
+            Apply Mask &amp; Promote to Private Storage
           </button>
         </div>
       </div>

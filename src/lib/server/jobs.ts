@@ -53,9 +53,12 @@ export async function runBackgroundJob(job: JobName) {
     const [timedOut] = await pool.query<RowDataPacket[]>(
       `SELECT la.id, la.lead_id, la.tutor_id, tp.user_id, u.mobile, u.email
        FROM lead_assignments la
+       JOIN leads l ON l.id = la.lead_id
        JOIN tutor_profiles tp ON tp.id = la.tutor_id
        JOIN users u ON u.id = tp.user_id
-       WHERE la.status = 'ASSIGNED' AND la.assigned_at < DATE_SUB(NOW(3), INTERVAL ? MINUTE)
+       WHERE la.status = 'ASSIGNED'
+         AND l.status = 'ASSIGNED'
+         AND la.assigned_at < DATE_SUB(NOW(3), INTERVAL ? MINUTE)
        LIMIT 50`,
       [responseWindowMin]
     );
@@ -414,7 +417,7 @@ export async function runBackgroundJob(job: JobName) {
 
   if (shouldRun("waitlist_promotion")) {
     const [waitlisted] = await pool.query<RowDataPacket[]>(
-      `SELECT tp.id AS tutor_id, tp.user_id, u.mobile
+      `SELECT tp.id AS tutor_id, tp.user_id, u.mobile, u.email
        FROM tutor_profiles tp
        JOIN users u ON u.id = tp.user_id
        WHERE u.account_status = 'WAITLIST' AND u.deleted_at IS NULL AND tp.deleted_at IS NULL
@@ -429,6 +432,7 @@ export async function runBackgroundJob(job: JobName) {
         await notifyUserWithRetry(pool, {
           userId: w.user_id,
           mobile: w.mobile,
+          email: w.email,
           type: "VERIFICATION",
           title: "Waitlist Slot Opened",
           body: "Your tutor profile has been promoted from Waitlist to Under Review.",
@@ -479,6 +483,7 @@ export async function runBackgroundJob(job: JobName) {
        JOIN notifications n ON n.id = nd.notification_id
        JOIN users u ON u.id = n.user_id
        WHERE nd.channel = 'SMS'
+         AND u.mobile IS NOT NULL AND u.mobile <> ''
          AND nd.status IN ('PENDING','RETRYING')
          AND nd.next_retry_at <= NOW(3)
        LIMIT 50`

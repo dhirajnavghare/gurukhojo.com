@@ -3,6 +3,7 @@ import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
 import {
   apiError,
+  isAgencyScopedStaff,
   isDemoModeAllowed,
   maskEmail,
   maskMobile,
@@ -18,6 +19,14 @@ export async function GET(req: NextRequest) {
   if (!pool) {
     if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
     return NextResponse.json({ students: [] });
+  }
+
+  if (auth.user.role === "STAFF" && (await isAgencyScopedStaff(pool, auth.user.sub))) {
+    return apiError(
+      "FORBIDDEN",
+      "Platform-wide student directory is restricted to Main Admin and platform staff.",
+      403
+    );
   }
 
   const [rows] = await pool.query<RowDataPacket[]>(

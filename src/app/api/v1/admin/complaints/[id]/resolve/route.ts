@@ -11,6 +11,7 @@ import {
 } from "@/lib/server/auth";
 import { cacheInvalidatePrefix } from "@/lib/server/cache";
 import { getNumericSetting, notifyMainAdmins, notifyUserWithRetry } from "@/lib/server/governance";
+import { redactAadhaarDigits } from "@/lib/server/integrations";
 
 const OUTCOMES = new Set(["RESOLVED_NO_ACTION", "WARNING_ISSUED", "SUSPENDED", "CLOSED"]);
 
@@ -47,6 +48,10 @@ export async function POST(
   ) {
     return apiError("VALIDATION_ERROR", "resolution_note must be a string up to 1000 characters.", 400);
   }
+  const cleanNote =
+    typeof resolution_note === "string" && resolution_note.trim()
+      ? redactAadhaarDigits(resolution_note.trim()).slice(0, 1000)
+      : null;
 
   const pool = getMysqlPool();
   if (!pool) {
@@ -75,13 +80,13 @@ export async function POST(
       `UPDATE complaints
        SET status = ?, is_verified = ?, resolution_note = ?, reviewed_by = ?, reviewed_at = NOW(3)
        WHERE id = ?`,
-      [status, is_verified ? 1 : 0, resolution_note ?? null, auth.user.sub, id]
+      [status, is_verified ? 1 : 0, cleanNote, auth.user.sub, id]
     );
 
     if (status === "WARNING_ISSUED") {
       await conn.query(
         "INSERT INTO tutor_warnings (id, tutor_id, complaint_id, issued_by, note) VALUES (?, ?, ?, ?, ?)",
-        [uuidv7(), row.against_tutor_id, id, auth.user.sub, resolution_note ?? null]
+        [uuidv7(), row.against_tutor_id, id, auth.user.sub, cleanNote]
       );
     }
 
@@ -127,7 +132,7 @@ export async function POST(
         title: status === "WARNING_ISSUED" ? "Complaint Warning Issued" : "Account Suspended",
         body:
           status === "WARNING_ISSUED"
-            ? `A warning was logged on your tutor record${resolution_note ? `: ${resolution_note}` : ""}.`
+            ? `A warning was logged on your tutor record${cleanNote ? `: ${cleanNote}` : ""}.`
             : "Your account was suspended following verified complaints. Main Admin will review.",
       });
     }

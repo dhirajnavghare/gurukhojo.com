@@ -26,7 +26,7 @@ npm ci
 npm run dev
 ```
 
-Open `http://localhost:3000`. Without `MYSQL_*` configured, the app runs seamlessly on local preview data.
+Open `http://localhost:3000`. Without `MYSQL_*` configured, local preview data is opt-in via `NEXT_PUBLIC_USE_MOCK_FALLBACK=true` (keep `false` in production so unconfigured backends fail closed).
 
 ## Scripts
 
@@ -37,7 +37,7 @@ Open `http://localhost:3000`. Without `MYSQL_*` configured, the app runs seamles
 | `npm run start` | Start production server |
 | `npm run typecheck` / `npm run lint` | TypeScript strict validation |
 | `npm run test:unit` | Run unit & hygiene tests (`node:test`) |
-| `npm run test:smoke` | Run 19 live HTTP smoke & security-header checks |
+| `npm run test:smoke` | Run the live HTTP smoke, auth, RBAC, CSRF, and security-header suite |
 | `npm run db:migrate:dry` | Parse & validate SQL migrations without connecting |
 | `npm run db:migrate:status` | Check applied vs pending migrations |
 | `npm run db:migrate` | Apply pending schema migrations (**deploy-time only**) |
@@ -52,7 +52,6 @@ Open `http://localhost:3000`. Without `MYSQL_*` configured, the app runs seamles
 - [CHANGELOG.md](CHANGELOG.md) — release & change history
 
 ## Roadmap
-- Live MySQL integration tests in CI using a containerized MariaDB/MySQL service
 - Optional S3-compatible private document storage & OCR masking worker plugin
 - Internationalization (English / Hindi / Marathi)
 - Exportable tutor comparison cards and accessibility audits (Playwright + axe)

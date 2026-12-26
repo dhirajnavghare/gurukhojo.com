@@ -120,7 +120,7 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     await conn.rollback();
     console.error("[ADMIN:STAFF_CREATE_ERROR]", err instanceof Error ? err.message : err);
-    return apiError("CONFLICT", "Could not create staff account (mobile may already exist).", 409);
+    return apiError("CONFLICT", "Could not create staff account (email or mobile may already exist).", 409);
   } finally {
     conn.release();
   }

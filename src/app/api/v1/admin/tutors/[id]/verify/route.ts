@@ -47,7 +47,11 @@ export async function POST(
   try {
     await conn.beginTransaction();
     const [tp] = await conn.query<RowDataPacket[]>(
-      "SELECT tp.user_id, u.mobile, u.email FROM tutor_profiles tp JOIN users u ON u.id = tp.user_id WHERE tp.id = ? LIMIT 1",
+      `SELECT tp.user_id, u.mobile, u.email, u.account_status
+       FROM tutor_profiles tp
+       JOIN users u ON u.id = tp.user_id
+       WHERE tp.id = ? AND tp.deleted_at IS NULL AND u.deleted_at IS NULL
+       LIMIT 1`,
       [id]
     );
     if (tp.length === 0) {
@@ -75,6 +79,14 @@ export async function POST(
       await conn.query("UPDATE users SET account_status = 'SUSPENDED' WHERE id = ?", [userId]);
       await conn.query("UPDATE sessions SET revoked_at = NOW(3) WHERE user_id = ? AND revoked_at IS NULL", [userId]);
     } else if (decision === "REINSTATE") {
+      if (String(tp[0].account_status) !== "SUSPENDED") {
+        await conn.rollback();
+        return apiError(
+          "CONFLICT",
+          "Only SUSPENDED tutors can be reinstated. Use APPROVE for pending or rejected tutors.",
+          409
+        );
+      }
       await conn.query("UPDATE users SET account_status = 'ACTIVE' WHERE id = ?", [userId]);
     }
 

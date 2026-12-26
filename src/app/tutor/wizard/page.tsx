@@ -294,6 +294,9 @@ export default function TutorWizardPage() {
           },
           ...prev,
         ]);
+        if (typeof body?.profile_completeness === "number") {
+          setServerCompleteness(body.profile_completeness);
+        }
         showToast(`Uploaded ${file.name} (${body?.status || "staged"}).`);
       }
     } catch (err) {

@@ -28,14 +28,20 @@ export function getMysqlPool(): mysql.Pool | null {
     const allowPublicKeyRetrieval =
       process.env.MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL === "true";
 
+    const rawPort = Number(process.env.MYSQL_PORT || 3306);
+    const port = Number.isInteger(rawPort) && rawPort > 0 && rawPort <= 65535 ? rawPort : 3306;
+    const rawPoolLimit = Number(process.env.MYSQL_POOL_LIMIT || 5);
+    const connectionLimit =
+      Number.isInteger(rawPoolLimit) && rawPoolLimit > 0 && rawPoolLimit <= 50 ? rawPoolLimit : 5;
+
     const pool = mysql.createPool({
       host: process.env.MYSQL_HOST,
-      port: Number(process.env.MYSQL_PORT || 3306),
+      port,
       user: process.env.MYSQL_USER,
       password: process.env.MYSQL_PASSWORD || "",
       database: process.env.MYSQL_DATABASE,
       waitForConnections: true,
-      connectionLimit: Number(process.env.MYSQL_POOL_LIMIT || 5),
+      connectionLimit,
       queueLimit: 0,
       enableKeepAlive: true,
       keepAliveInitialDelay: 0,

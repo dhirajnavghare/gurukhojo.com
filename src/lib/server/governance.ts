@@ -1,6 +1,7 @@
 import type { Pool, PoolConnection, RowDataPacket } from "mysql2/promise";
 import { uuidv7 } from "@/lib/db";
 import { isSmtpConfigured, sendEmail, sendSms } from "./integrations";
+import { calculateCompletenessScore } from "./matching-utils";
 
 /** Fetch numeric value from platform_settings with safe fallback. */
 export async function getNumericSetting(
@@ -155,6 +156,73 @@ export async function notifyUserWithRetry(
         .catch(() => {});
     }
   }
+}
+
+/**
+ * Recalculate and persist tutor_profiles.profile_completeness per Blueprint §2.3.
+ * Includes MANUAL_REDACTION_REQUIRED ID documents so tutors awaiting staff redaction
+ * can finish onboarding submission (while verification approval stays gated on /staff).
+ */
+export async function recomputeTutorCompleteness(
+  conn: Pool | PoolConnection,
+  tutorId: string
+): Promise<number> {
+  const [[tp]] = await conn.query<RowDataPacket[]>(
+    "SELECT bio, years_experience, photo_s3_key, stream, teaching_mode, class_type FROM tutor_profiles WHERE id = ? LIMIT 1",
+    [tutorId]
+  );
+  if (!tp) return 0;
+  const [[sc]] = await conn.query<RowDataPacket[]>(
+    "SELECT COUNT(*) AS cnt FROM tutor_subjects WHERE tutor_id = ?",
+    [tutorId]
+  );
+  const [[ac]] = await conn.query<RowDataPacket[]>(
+    "SELECT COUNT(*) AS cnt FROM tutor_service_areas WHERE tutor_id = ?",
+    [tutorId]
+  );
+  const [docStats] = await conn.query<RowDataPacket[]>(
+    `SELECT doc_type, subject_id, COUNT(*) AS cnt FROM tutor_documents
+     WHERE tutor_id = ? AND status IN ('APPROVED','VIRUS_SCAN_OK','PENDING','MANUAL_REDACTION_REQUIRED')
+     GROUP BY doc_type, subject_id`,
+    [tutorId]
+  );
+  const byType = new Map<string, number>();
+  const mappedSubjects = new Set<string>();
+  let hasExplicitMapping = false;
+  for (const d of docStats) {
+    const dt = String(d.doc_type);
+    byType.set(dt, (byType.get(dt) ?? 0) + Number(d.cnt));
+    if (dt === "SUBJECT_QUALIFICATION" && d.subject_id) {
+      hasExplicitMapping = true;
+      mappedSubjects.add(String(d.subject_id));
+    }
+  }
+
+  const score = calculateCompletenessScore({
+    bio: tp.bio,
+    yearsExperience: tp.years_experience === null ? null : Number(tp.years_experience),
+    photoS3Key: tp.photo_s3_key,
+    stream: tp.stream,
+    subjectCount: Number(sc.cnt),
+    teachingMode: tp.teaching_mode,
+    classType: tp.class_type,
+    serviceAreaCount: Number(ac.cnt),
+    govIdCount:
+      (byType.get("AADHAAR") ?? 0) +
+      (byType.get("PASSPORT") ?? 0) +
+      (byType.get("VOTER_ID") ?? 0),
+    eduDocCount:
+      (byType.get("DEGREE_CERTIFICATE") ?? 0) + (byType.get("MARKSHEET") ?? 0),
+    subjectQualDocCount: byType.get("SUBJECT_QUALIFICATION") ?? 0,
+    mappedSubjectQualCount: mappedSubjects.size,
+    enforcePerSubjectDocs: hasExplicitMapping,
+  });
+
+  await conn.query("UPDATE tutor_profiles SET profile_completeness = ? WHERE id = ?", [
+    score,
+    tutorId,
+  ]);
+  return score;
 }
 
 /** Notify all active MAIN_ADMIN users via in-app alert. */

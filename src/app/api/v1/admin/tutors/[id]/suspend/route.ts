@@ -11,6 +11,7 @@ import {
 } from "@/lib/server/auth";
 import { cacheInvalidatePrefix } from "@/lib/server/cache";
 import { notifyUserWithRetry } from "@/lib/server/governance";
+import { redactAadhaarDigits } from "@/lib/server/integrations";
 
 /** POST /api/v1/admin/tutors/[id]/suspend — Suspend or reinstate a tutor (§18.5.3). */
 export async function POST(
@@ -39,6 +40,11 @@ export async function POST(
       400
     );
   }
+
+  const cleanReason =
+    typeof reason === "string" && reason.trim()
+      ? redactAadhaarDigits(reason.trim()).slice(0, 500)
+      : null;
 
   const pool = getMysqlPool();
   if (!pool) {
@@ -83,7 +89,7 @@ export async function POST(
         consecutive_ignores: Number(tp[0].consecutive_ignores ?? 0),
         response_penalty_active: Boolean(tp[0].response_penalty_active),
       },
-      newValue: { consecutive_ignores: 0, response_penalty_active: false, reason: reason ?? null },
+      newValue: { consecutive_ignores: 0, response_penalty_active: false, reason: cleanReason },
       ipAddress: getClientIp(req),
     });
     return NextResponse.json({
@@ -106,12 +112,19 @@ export async function POST(
       entityType: "tutor_profiles",
       entityId: id,
       oldValue: { availability_status: tp[0].availability_status },
-      newValue: { availability_status: nextAvail, reason: reason ?? null },
+      newValue: { availability_status: nextAvail, reason: cleanReason },
       ipAddress: getClientIp(req),
     });
     return NextResponse.json({ tutor_id: id, availability_status: nextAvail });
   }
 
+  if (action === "REINSTATE" && String(tp[0].account_status) !== "SUSPENDED") {
+    return apiError(
+      "CONFLICT",
+      "Only SUSPENDED tutors can be reinstated. Use the verification queue to approve pending or rejected tutors.",
+      409
+    );
+  }
   const nextStatus = action === "SUSPEND" ? "SUSPENDED" : "ACTIVE";
   await pool.query("UPDATE users SET account_status = ? WHERE id = ?", [nextStatus, tp[0].user_id]);
   if (action === "SUSPEND") {
@@ -125,7 +138,7 @@ export async function POST(
     entityType: "tutor_profiles",
     entityId: id,
     oldValue: { account_status: tp[0].account_status },
-    newValue: { account_status: nextStatus, reason: reason ?? null },
+    newValue: { account_status: nextStatus, reason: cleanReason },
     ipAddress: getClientIp(req),
   });
 
@@ -137,7 +150,7 @@ export async function POST(
     title: action === "SUSPEND" ? "Account Suspended" : "Account Reinstated",
     body:
       action === "SUSPEND"
-        ? `Your GuruKhojo account has been suspended${reason ? `: ${reason}` : ""}. Existing accepted leads stay visible.`
+        ? `Your GuruKhojo account has been suspended${cleanReason ? `: ${cleanReason}` : ""}. Existing accepted leads stay visible.`
         : "Your GuruKhojo tutor account has been reinstated and is active again.",
   });
 

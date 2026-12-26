@@ -14,6 +14,7 @@ import {
   validatePasswordPolicy,
   verifyPassword,
 } from "@/lib/server/password";
+import { checkRateLimit } from "@/lib/server/rate-limit";
 
 /**
  * POST /api/v1/auth/password/set
@@ -31,6 +32,15 @@ export async function POST(req: NextRequest) {
   }
   const auth = await requireAuth(req);
   if ("error" in auth) return auth.error;
+
+  const rl = checkRateLimit(`pwd_set:${auth.user.sub}`, 8, 15 * 60 * 1000);
+  if (!rl.allowed) {
+    return apiError(
+      "RATE_LIMIT_EXCEEDED",
+      `Too many password update attempts. Retry in ${rl.retryAfterSecs}s.`,
+      429
+    );
+  }
 
   const body = (await req.json().catch(() => ({}))) as {
     current_password?: string;

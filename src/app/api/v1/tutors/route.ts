@@ -65,6 +65,26 @@ export async function POST(req: NextRequest) {
       await conn.rollback();
       return apiError("CONFLICT", "An active account with this email or mobile already exists.", 409);
     }
+    if (city_id) {
+      const [cityRows] = await conn.query<RowDataPacket[]>(
+        "SELECT id FROM cities WHERE id = ? LIMIT 1",
+        [city_id]
+      );
+      if (cityRows.length === 0) {
+        await conn.rollback();
+        return apiError("VALIDATION_ERROR", "Selected city_id does not exist.", 400);
+      }
+    }
+    if (agency_id) {
+      const [agencyRows] = await conn.query<RowDataPacket[]>(
+        "SELECT id FROM agency_profiles WHERE id = ? AND deleted_at IS NULL LIMIT 1",
+        [agency_id]
+      );
+      if (agencyRows.length === 0) {
+        await conn.rollback();
+        return apiError("VALIDATION_ERROR", "Selected agency_id does not exist.", 400);
+      }
+    }
 
     const userId = uuidv7();
     const tutorId = uuidv7();

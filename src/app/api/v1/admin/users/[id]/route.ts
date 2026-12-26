@@ -161,6 +161,9 @@ export async function DELETE(
 
     const identifierHashPrefix = sha256Hex(String(u.mobile || u.email || u.id)).slice(0, 12);
     let deletedDocs = 0;
+    const keysToDelete: string[] = [];
+    let deletedTutorId: string | null = null;
+    let shouldInvalidateSearch = false;
     let reclassifiedTutors = 0;
     let escalatedLeads = 0;
 
@@ -179,7 +182,7 @@ export async function DELETE(
           [tutorId]
         );
         for (const doc of docs) {
-          await deletePrivateObject(String(doc.s3_key));
+          keysToDelete.push(String(doc.s3_key));
           deletedDocs += 1;
         }
         await conn.query(
@@ -189,12 +192,8 @@ export async function DELETE(
            WHERE id = ?`,
           [tutorId]
         );
-        cacheInvalidatePrefix("search:tutors:");
-        await notifyMainAdmins(
-          pool,
-          "Tutor Account Permanently Deleted",
-          `Tutor ${tutorId} was permanently deleted by Main Admin. Check any open assigned leads.`
-        );
+        shouldInvalidateSearch = true;
+        deletedTutorId = tutorId;
       }
     } else if (u.role === "STUDENT") {
       await conn.query(
@@ -237,6 +236,21 @@ export async function DELETE(
       [u.id]
     );
     await conn.commit();
+
+    // Perform irreversible storage deletions, cache invalidation, and notifications only after commit
+    for (const s3Key of keysToDelete) {
+      await deletePrivateObject(s3Key);
+    }
+    if (shouldInvalidateSearch) {
+      cacheInvalidatePrefix("search:tutors:");
+    }
+    if (deletedTutorId) {
+      await notifyMainAdmins(
+        pool,
+        "Tutor Account Permanently Deleted",
+        `Tutor ${deletedTutorId} was permanently deleted by Main Admin. Check any open assigned leads.`
+      );
+    }
 
     await writeAuditLog({
       actorId: auth.user.sub,

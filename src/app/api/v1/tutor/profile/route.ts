@@ -11,8 +11,7 @@ import {
 } from "@/lib/server/auth";
 import { cacheInvalidatePrefix } from "@/lib/server/cache";
 import { recordAbuseFlag } from "@/lib/server/fraud";
-import { isAreaAtDensityCap } from "@/lib/server/governance";
-import { calculateCompletenessScore } from "@/lib/server/matching-utils";
+import { isAreaAtDensityCap, recomputeTutorCompleteness } from "@/lib/server/governance";
 import { checkRateLimit } from "@/lib/server/rate-limit";
 
 export async function GET(req: NextRequest) {
@@ -164,13 +163,18 @@ export async function PUT(req: NextRequest) {
       );
     }
     if (Array.isArray(body.service_area_ids)) {
-      if (body.service_area_ids.length > 5) {
+      const uniqueAreaIds: string[] = Array.from(
+        new Set<string>(
+          body.service_area_ids.map((id: unknown) => String(id).trim()).filter(Boolean)
+        )
+      );
+      if (uniqueAreaIds.length > 5) {
         await conn.rollback();
         return apiError("SERVICE_AREA_LIMIT_REACHED", "Max 5 service areas allowed.", 422);
       }
       // Blueprint §13.4: Prevent bypassing density cap via service-area swap
-      for (const areaId of body.service_area_ids) {
-        const capCheck = await isAreaAtDensityCap(conn, tutorId, String(areaId));
+      for (const areaId of uniqueAreaIds) {
+        const capCheck = await isAreaAtDensityCap(conn, tutorId, areaId);
         if (capCheck.capped) {
           await conn.rollback();
           return apiError("SERVICE_AREA_CAP_REACHED", capCheck.detail || "Service area density cap reached.", 422);
@@ -178,18 +182,18 @@ export async function PUT(req: NextRequest) {
       }
       const resolvedAreas: Array<{ id: string; pincode: string; cityId: string }> = [];
       const distinctCities = new Set<string>();
-      for (const areaId of body.service_area_ids) {
+      for (const areaId of uniqueAreaIds) {
         const [areaRows] = await conn.query<RowDataPacket[]>(
           "SELECT city_id, pincode FROM areas WHERE id = ? AND is_active = 1 LIMIT 1",
-          [String(areaId)]
+          [areaId]
         );
         if (areaRows.length === 0) {
           await conn.rollback();
-          return apiError("VALIDATION_ERROR", `Invalid or inactive service area: ${String(areaId)}.`, 400);
+          return apiError("VALIDATION_ERROR", `Invalid or inactive service area: ${areaId}.`, 400);
         }
         const areaCityId = String(areaRows[0].city_id);
         distinctCities.add(areaCityId);
-        resolvedAreas.push({ id: String(areaId), pincode: String(areaRows[0].pincode), cityId: areaCityId });
+        resolvedAreas.push({ id: areaId, pincode: String(areaRows[0].pincode), cityId: areaCityId });
       }
       if (distinctCities.size > 1) {
         await conn.rollback();
@@ -226,12 +230,37 @@ export async function PUT(req: NextRequest) {
       await conn.query("UPDATE tutor_profiles SET stream = ? WHERE id = ?", [body.stream, tutorId]);
     }
     if (!isVerified && Array.isArray(body.subjects)) {
-      if (body.subjects.length > 20) {
+      const seenPairs = new Set<string>();
+      const validPairs: Array<{ subject_id: string; level_id: string }> = [];
+      for (const rawPair of body.subjects) {
+        const subjId = typeof rawPair?.subject_id === "string" ? rawPair.subject_id.trim() : "";
+        const lvlId = typeof rawPair?.level_id === "string" ? rawPair.level_id.trim() : "";
+        if (!subjId || !lvlId) {
+          await conn.rollback();
+          return apiError("VALIDATION_ERROR", "Each subject entry requires valid subject_id and level_id.", 400);
+        }
+        const key = `${subjId}|${lvlId}`;
+        if (!seenPairs.has(key)) {
+          seenPairs.add(key);
+          validPairs.push({ subject_id: subjId, level_id: lvlId });
+        }
+      }
+      if (validPairs.length > 20) {
         await conn.rollback();
         return apiError("SUBJECT_LIMIT_REACHED", "Max 20 subjects allowed.", 422);
       }
+      for (const pair of validPairs) {
+        const [okSubj] = await conn.query<RowDataPacket[]>(
+          "SELECT id FROM subjects WHERE id = ? AND level_id = ? AND deleted_at IS NULL LIMIT 1",
+          [pair.subject_id, pair.level_id]
+        );
+        if (okSubj.length === 0) {
+          await conn.rollback();
+          return apiError("VALIDATION_ERROR", `Invalid subject/level pair: ${pair.subject_id}.`, 400);
+        }
+      }
       await conn.query("DELETE FROM tutor_subjects WHERE tutor_id = ?", [tutorId]);
-      for (const pair of body.subjects) {
+      for (const pair of validPairs) {
         await conn.query(
           "INSERT INTO tutor_subjects (id, tutor_id, subject_id, level_id) VALUES (?, ?, ?, ?)",
           [uuidv7(), tutorId, pair.subject_id, pair.level_id]
@@ -239,45 +268,8 @@ export async function PUT(req: NextRequest) {
       }
     }
 
-    // Recalculate completeness per exact Blueprint §2.3 formula
-    const [[tp]] = await conn.query<RowDataPacket[]>("SELECT * FROM tutor_profiles WHERE id = ?", [tutorId]);
-    const [[sc]] = await conn.query<RowDataPacket[]>("SELECT COUNT(*) AS cnt FROM tutor_subjects WHERE tutor_id = ?", [tutorId]);
-    const [[ac]] = await conn.query<RowDataPacket[]>("SELECT COUNT(*) AS cnt FROM tutor_service_areas WHERE tutor_id = ?", [tutorId]);
-    const [docStats] = await conn.query<RowDataPacket[]>(
-      `SELECT doc_type, subject_id, COUNT(*) AS cnt FROM tutor_documents
-       WHERE tutor_id = ? AND status IN ('APPROVED','VIRUS_SCAN_OK','PENDING')
-       GROUP BY doc_type, subject_id`,
-      [tutorId]
-    );
-    const byType = new Map<string, number>();
-    const mappedSubjects = new Set<string>();
-    let hasExplicitMapping = false;
-    for (const d of docStats) {
-      const dt = String(d.doc_type);
-      byType.set(dt, (byType.get(dt) ?? 0) + Number(d.cnt));
-      if (dt === "SUBJECT_QUALIFICATION" && d.subject_id) {
-        hasExplicitMapping = true;
-        mappedSubjects.add(String(d.subject_id));
-      }
-    }
-
-    const score = calculateCompletenessScore({
-      bio: tp.bio,
-      yearsExperience: tp.years_experience === null ? null : Number(tp.years_experience),
-      photoS3Key: tp.photo_s3_key,
-      stream: tp.stream,
-      subjectCount: Number(sc.cnt),
-      teachingMode: tp.teaching_mode,
-      classType: tp.class_type,
-      serviceAreaCount: Number(ac.cnt),
-      govIdCount: (byType.get("AADHAAR") ?? 0) + (byType.get("PASSPORT") ?? 0) + (byType.get("VOTER_ID") ?? 0),
-      eduDocCount: (byType.get("DEGREE_CERTIFICATE") ?? 0) + (byType.get("MARKSHEET") ?? 0),
-      subjectQualDocCount: byType.get("SUBJECT_QUALIFICATION") ?? 0,
-      mappedSubjectQualCount: mappedSubjects.size,
-      enforcePerSubjectDocs: hasExplicitMapping,
-    });
-
-    await conn.query("UPDATE tutor_profiles SET profile_completeness = ? WHERE id = ?", [score, tutorId]);
+    // Recalculate completeness per exact Blueprint §2.3 formula (shared helper)
+    const score = await recomputeTutorCompleteness(conn, tutorId);
     await conn.commit();
     await writeAuditLog({
       actorId: auth.user.sub,

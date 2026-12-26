@@ -277,7 +277,10 @@ export default function StudentPortalPage() {
             const currentIdx = STAGES.indexOf(lead.status);
             const canComplain =
               Boolean(lead.accepted_tutor_id) &&
-              (lead.status === "ACCEPTED" || lead.status === "DEMO_SCHEDULED" || lead.status === "CLOSED");
+              (lead.status === "ACCEPTED" ||
+                lead.status === "DEMO_SCHEDULED" ||
+                lead.status === "CONVERTED" ||
+                lead.status === "CLOSED");
             return (
               <div key={lead.id} className="gk-card p-5 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">

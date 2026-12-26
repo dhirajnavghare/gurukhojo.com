@@ -10,7 +10,8 @@ import {
   writeAuditLog,
 } from "@/lib/server/auth";
 import { cacheInvalidatePrefix } from "@/lib/server/cache";
-import { notifyUserWithRetry } from "@/lib/server/governance";
+import { notifyUserWithRetry, recomputeTutorCompleteness } from "@/lib/server/governance";
+import { redactAadhaarDigits } from "@/lib/server/integrations";
 
 /**
  * POST /api/v1/admin/update-requests/[id]/approve — Approve/reject locked-field or subject-addition request (§8.4, §18.5.3).
@@ -34,6 +35,11 @@ export async function POST(
   if (decision !== "APPROVE" && decision !== "REJECT") {
     return apiError("VALIDATION_ERROR", "decision must be APPROVE or REJECT.", 400);
   }
+
+  const cleanReviewNote =
+    typeof review_note === "string" && review_note.trim()
+      ? redactAadhaarDigits(review_note.trim()).slice(0, 500)
+      : null;
 
   const pool = getMysqlPool();
   if (!pool) {
@@ -123,31 +129,61 @@ export async function POST(
         return apiError("VALIDATION_ERROR", "Stored update request value is not valid JSON.", 400);
       }
       if (reqRow.field_name === "stream" && typeof parsedVal === "string") {
+        const cleanStream = parsedVal.trim();
+        if (!cleanStream || cleanStream.length > 60) {
+          await conn.rollback();
+          return apiError("VALIDATION_ERROR", "Stream value must be 1–60 characters.", 400);
+        }
         await conn.query("UPDATE tutor_profiles SET stream = ? WHERE id = ?", [
-          parsedVal,
+          cleanStream,
           reqRow.tutor_id,
         ]);
+        await recomputeTutorCompleteness(conn, reqRow.tutor_id);
       } else if (reqRow.field_name === "subjects" && Array.isArray(parsedVal)) {
-        if (parsedVal.length > 20) {
+        const seen = new Set<string>();
+        const validPairs: Array<{ subject_id: string; level_id: string }> = [];
+        for (const pair of parsedVal) {
+          const subjectId = typeof pair?.subject_id === "string" ? pair.subject_id.trim() : "";
+          const levelId = typeof pair?.level_id === "string" ? pair.level_id.trim() : "";
+          if (!subjectId || !levelId) {
+            await conn.rollback();
+            return apiError("VALIDATION_ERROR", "Each subject entry requires valid subject_id and level_id.", 400);
+          }
+          const key = `${subjectId}|${levelId}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            validPairs.push({ subject_id: subjectId, level_id: levelId });
+          }
+        }
+        if (validPairs.length > 20) {
           await conn.rollback();
           return apiError("SUBJECT_LIMIT_REACHED", "Max 20 subjects allowed.", 422);
         }
-        await conn.query("DELETE FROM tutor_subjects WHERE tutor_id = ?", [reqRow.tutor_id]);
-        for (const pair of parsedVal) {
-          if (pair?.subject_id && pair?.level_id) {
-            await conn.query(
-              "INSERT INTO tutor_subjects (id, tutor_id, subject_id, level_id) VALUES (?, ?, ?, ?)",
-              [uuidv7(), reqRow.tutor_id, pair.subject_id, pair.level_id]
-            );
+        for (const pair of validPairs) {
+          const [exists] = await conn.query<RowDataPacket[]>(
+            "SELECT id FROM subjects WHERE id = ? AND level_id = ? AND deleted_at IS NULL LIMIT 1",
+            [pair.subject_id, pair.level_id]
+          );
+          if (exists.length === 0) {
+            await conn.rollback();
+            return apiError("VALIDATION_ERROR", `Invalid subject/level pair: ${pair.subject_id}.`, 400);
           }
         }
+        await conn.query("DELETE FROM tutor_subjects WHERE tutor_id = ?", [reqRow.tutor_id]);
+        for (const pair of validPairs) {
+          await conn.query(
+            "INSERT INTO tutor_subjects (id, tutor_id, subject_id, level_id) VALUES (?, ?, ?, ?)",
+            [uuidv7(), reqRow.tutor_id, pair.subject_id, pair.level_id]
+          );
+        }
+        await recomputeTutorCompleteness(conn, reqRow.tutor_id);
       }
       cacheInvalidatePrefix("search:tutors:");
     }
 
     await conn.query(
       "UPDATE profile_change_requests SET status = ?, reviewed_by = ?, reviewed_at = NOW(3), review_note = ? WHERE id = ?",
-      [nextStatus, auth.user.sub, review_note ?? null, id]
+      [nextStatus, auth.user.sub, cleanReviewNote, id]
     );
     await conn.commit();
 
@@ -156,7 +192,7 @@ export async function POST(
       action: `UPDATE_REQUEST_${nextStatus}`,
       entityType: "profile_change_requests",
       entityId: id,
-      newValue: { field_name: reqRow.field_name, review_note: review_note ?? null },
+      newValue: { field_name: reqRow.field_name, review_note: cleanReviewNote },
       ipAddress: getClientIp(req),
     });
 
@@ -168,8 +204,8 @@ export async function POST(
       title: `Update Request ${nextStatus}`,
       body:
         decision === "APPROVE" && reqRow.field_name === "educational_documents"
-          ? `Your educational documents update request was approved. Uploading updated documents is unlocked for 7 days.${review_note ? ` Note: ${review_note}` : ""}`
-          : `Your request to update ${reqRow.field_name} was ${nextStatus.toLowerCase()}${review_note ? `: ${review_note}` : ""}.`,
+          ? `Your educational documents update request was approved. Uploading updated documents is unlocked for 7 days.${cleanReviewNote ? ` Note: ${cleanReviewNote}` : ""}`
+          : `Your request to update ${reqRow.field_name} was ${nextStatus.toLowerCase()}${cleanReviewNote ? `: ${cleanReviewNote}` : ""}.`,
     });
 
     return NextResponse.json({ id, kind, status: nextStatus });

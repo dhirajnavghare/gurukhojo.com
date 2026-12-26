@@ -48,10 +48,17 @@ export async function PATCH(req: NextRequest) {
     if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
     return NextResponse.json({ id: id || uuidv7(), status });
   }
-  const [upd] = await pool.query<ResultSetHeader>(
-    "UPDATE feedback_items SET status = ?, admin_reply = ? WHERE id = ?",
-    [status, admin_reply ?? null, id]
-  );
+  const hasReply = admin_reply !== undefined;
+  const cleanReply = hasReply ? admin_reply.trim() || null : null;
+  const [upd] = hasReply
+    ? await pool.query<ResultSetHeader>(
+        "UPDATE feedback_items SET status = ?, admin_reply = ? WHERE id = ?",
+        [status, cleanReply, id]
+      )
+    : await pool.query<ResultSetHeader>(
+        "UPDATE feedback_items SET status = ? WHERE id = ?",
+        [status, id]
+      );
   if (upd.affectedRows === 0) {
     return apiError("NOT_FOUND", "Feedback item not found.", 404);
   }

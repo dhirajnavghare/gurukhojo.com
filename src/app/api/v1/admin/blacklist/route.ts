@@ -1,7 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
-import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth, writeAuditLog } from "@/lib/server/auth";
+import {
+  apiError,
+  getClientIp,
+  isDemoModeAllowed,
+  isSameOriginRequest,
+  requireAuth,
+  writeAuditLog,
+} from "@/lib/server/auth";
+import { redactAadhaarDigits } from "@/lib/server/integrations";
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req, ["MAIN_ADMIN"]);
@@ -27,7 +35,9 @@ export async function POST(req: NextRequest) {
     reason?: string;
   };
   const clean = (mobile || "").replace(/\D/g, "");
-  if (!/^[6-9]\d{9}$/.test(clean) || !reason || typeof reason !== "string" || reason.length > 500) {
+  const cleanReason =
+    typeof reason === "string" ? redactAadhaarDigits(reason.trim()).slice(0, 500) : "";
+  if (!/^[6-9]\d{9}$/.test(clean) || !cleanReason) {
     return apiError("VALIDATION_ERROR", "Valid 10-digit mobile and reason (max 500 chars) required.", 400);
   }
   const pool = getMysqlPool();
@@ -41,13 +51,14 @@ export async function POST(req: NextRequest) {
     `INSERT INTO student_blacklist (id, mobile, reason, created_by)
      VALUES (?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE reason = VALUES(reason)`,
-    [id, clean, reason, auth.user.sub]
+    [id, clean, cleanReason, auth.user.sub]
   );
   await writeAuditLog({
     actorId: auth.user.sub,
     action: "STUDENT_BLACKLISTED",
     entityType: "student_blacklist",
-    newValue: { mobile_last4: clean.slice(-4), reason },
+    newValue: { mobile_last4: clean.slice(-4), reason: cleanReason },
+    ipAddress: getClientIp(req),
   });
   return NextResponse.json({ id, mobile: clean }, { status: 201 });
 }
@@ -69,6 +80,7 @@ export async function DELETE(req: NextRequest) {
       action: "STUDENT_UNBLACKLISTED",
       entityType: "student_blacklist",
       newValue: { mobile_last4: mobile.slice(-4) },
+      ipAddress: getClientIp(req),
     });
   }
   return NextResponse.json({ removed: mobile });

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
-import { apiError, isDemoModeAllowed, requireAuth } from "@/lib/server/auth";
+import { apiError, isAgencyScopedStaff, isDemoModeAllowed, requireAuth } from "@/lib/server/auth";
 import { cacheStats } from "@/lib/server/cache";
 import { getNumericSetting } from "@/lib/server/governance";
 import { isSmtpConfigured } from "@/lib/server/integrations";
@@ -47,6 +47,14 @@ export async function GET(req: NextRequest) {
     });
   }
 
+  if (auth.user.role === "STAFF" && (await isAgencyScopedStaff(pool, auth.user.sub))) {
+    return apiError(
+      "FORBIDDEN",
+      "Platform-wide KPI metrics are restricted to Main Admin and platform staff.",
+      403
+    );
+  }
+
   const pingStart = performance.now();
   await pool.query("SELECT 1");
   const dbPingMs = Math.round((performance.now() - pingStart) * 10) / 10;
@@ -63,14 +71,16 @@ export async function GET(req: NextRequest) {
      JOIN users u ON u.id = tp.user_id
      WHERE tp.is_verified = 1 AND u.account_status = 'ACTIVE' AND tp.is_inactive = 0 AND tp.deleted_at IS NULL`
   );
+  const staleAcceptedHours = Math.max(1, await getNumericSetting(pool, "lead_stale_accepted_hours", 72));
   const [[pendingVer]] = await pool.query<RowDataPacket[]>(
-    "SELECT COUNT(*) AS cnt FROM users WHERE account_status IN ('PENDING','UNDER_REVIEW') AND role = 'TUTOR'"
+    "SELECT COUNT(*) AS cnt FROM users WHERE account_status IN ('PENDING','UNDER_REVIEW') AND role = 'TUTOR' AND deleted_at IS NULL"
   );
   const [[redaction]] = await pool.query<RowDataPacket[]>(
     "SELECT COUNT(*) AS cnt FROM tutor_documents WHERE status = 'MANUAL_REDACTION_REQUIRED'"
   );
   const [[stale]] = await pool.query<RowDataPacket[]>(
-    "SELECT COUNT(*) AS cnt FROM leads WHERE status = 'ACCEPTED' AND updated_at < DATE_SUB(NOW(3), INTERVAL 72 HOUR)"
+    "SELECT COUNT(*) AS cnt FROM leads WHERE status = 'ACCEPTED' AND updated_at < DATE_SUB(NOW(3), INTERVAL ? HOUR) AND deleted_at IS NULL",
+    [staleAcceptedHours]
   );
   const [[esc]] = await pool.query<RowDataPacket[]>(
     "SELECT COUNT(*) AS cnt FROM leads WHERE admin_notes LIKE '%[ESCALATED]%' AND status NOT IN ('CLOSED','CONVERTED')"

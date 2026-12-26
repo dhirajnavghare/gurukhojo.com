@@ -33,7 +33,8 @@ Next.js automatically listens on Hostinger's assigned `$PORT`.
 | Variable | Required | Example / Notes |
 |---|---|---|
 | `NODE_ENV` | Yes | `production` |
-| `NEXT_PUBLIC_SITE_URL` | Yes | `https://gurukhojo.com` |
+| `APP_ENV` / `NEXT_PUBLIC_APP_ENV` | Yes | `production` on `main`, `staging` on `qa` |
+| `NEXT_PUBLIC_SITE_URL` | Yes | `https://gurukhojo.com` (`https://qa.gurukhojo.com` on staging) |
 | `NEXT_PUBLIC_API_URL` | Yes | `/api/v1` |
 | `NEXT_PUBLIC_USE_MOCK_FALLBACK` | Yes | **`false`** in production (never show sample data to real users!) |
 | `MYSQL_HOST` | Yes | From hPanel → Databases → Management (usually `localhost` or hostinger remote host) |
@@ -41,10 +42,14 @@ Next.js automatically listens on Hostinger's assigned `$PORT`.
 | `MYSQL_USER` | Yes | Hostinger DB user |
 | `MYSQL_PASSWORD` | Yes | Strong generated password |
 | `MYSQL_DATABASE` | Yes | Hostinger DB name |
+| `MYSQL_SSL` | Optional | `true` / `false` if remote MySQL requires TLS |
 | `MYSQL_POOL_LIMIT` | Recommended | `5` (conservative for shared hosting limits) |
 | `JWT_SECRET` | Yes | Random 64-hex secret (`openssl rand -hex 32`) — app **throws** in prod if missing |
 | `CRON_SECRET` | Yes | Random 64-hex secret (`openssl rand -hex 32`) |
+| `DOC_ENCRYPTION_KEY` | Recommended | Random 64-hex key for AES-256-GCM at-rest encryption of private uploaded documents |
 | `NEXT_PUBLIC_CONTACT_EMAIL` | Yes | Monitored support/grievance email shown on `/contact` |
+| `NEXT_PUBLIC_CONTACT_PHONE` | Optional | Optional public phone shown in `/contact` and JSON-LD |
+| `NEXT_PUBLIC_SOCIAL_LINKS` | Optional | Comma-separated `https://` profile URLs emitted in JSON-LD `sameAs` |
 | `NEXT_PUBLIC_OPERATOR_NAME` | Yes | Real individual operator name shown on `/contact` |
 | `NEXT_PUBLIC_OPERATOR_CITY` | Yes | City/State shown on `/contact` (e.g. `Nagpur, Maharashtra, India`) |
 | `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_MOBILE` | Optional | Auto-creates/promotes your initial `MAIN_ADMIN` on deploy when none exists yet (permanent no-op afterward; zero manual SQL) |
@@ -121,5 +126,5 @@ BASE_URL=https://gurukhojo.com npm run test:smoke
 Also verify manually:
 - `GET /api/health` returns `{"status":"ok","backend":"mysql","db":"connected"}`.
 - Legal pages (`/privacy`, `/terms`, `/disclaimer`, `/contact`) contain real operator details (no `[OPERATOR_TO_FILL]` left).
-- HTTPS redirects properly and `/admin/kpi` returns `401` when unauthenticated.
-- Replace all placeholders in `src/app/contact/page.tsx` and confirm `NEXT_PUBLIC_USE_MOCK_FALLBACK=false`.
+- HTTPS redirects properly and `/api/v1/admin/kpi` returns `401` when unauthenticated.
+- Confirm `NEXT_PUBLIC_CONTACT_*` and `NEXT_PUBLIC_OPERATOR_*` env vars are set in hPanel (rendered dynamically on `/contact`) and `NEXT_PUBLIC_USE_MOCK_FALLBACK=false`.

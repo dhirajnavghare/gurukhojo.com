@@ -19,9 +19,13 @@ export async function GET(req: NextRequest) {
 
   const where = ["1=1"];
   const params: Array<string | number> = [];
+  const countWhere = ["1=1"];
+  const countParams: string[] = [];
   if (status) {
     where.push("status = ?");
     params.push(status);
+    countWhere.push("status = ?");
+    countParams.push(status);
   }
   if (cursor) {
     where.push("id < ?");
@@ -35,6 +39,9 @@ export async function GET(req: NextRequest) {
      ORDER BY id DESC LIMIT ?`,
     [...params, limit + 1]
   );
-  const [[cnt]] = await pool.query<RowDataPacket[]>("SELECT COUNT(*) AS cnt FROM privacy_requests");
+  const [[cnt]] = await pool.query<RowDataPacket[]>(
+    `SELECT COUNT(*) AS cnt FROM privacy_requests WHERE ${countWhere.join(" AND ")}`,
+    countParams
+  );
   return NextResponse.json(buildCursorEnvelope(rows, limit, Number(cnt?.cnt ?? 0)));
 }

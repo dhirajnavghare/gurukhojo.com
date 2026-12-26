@@ -242,10 +242,22 @@ export async function GET(req: NextRequest) {
       params.push(escaped, escaped, escaped, escaped, escaped);
     }
 
+    const penaltyExpr = "IF(tp.penalty_expires_at IS NOT NULL AND tp.penalty_expires_at > NOW(3), 0.5, 1.0)";
     const orderBy =
       refLat !== null && refLng !== null
-        ? "distance_km ASC, tp.response_rate DESC, tp.acceptance_rate DESC, tp.id ASC"
-        : "tp.response_rate DESC, tp.acceptance_rate DESC, tp.profile_completeness DESC, tp.id ASC";
+        ? `((0.4 * (tp.response_rate / 100.0) + 0.3 * (tp.acceptance_rate / 100.0) + 0.15 * (1.0 / (1.0 + distance_km)) + 0.15 * (tp.profile_completeness / 100.0)) * ${penaltyExpr}) DESC, distance_km ASC, tp.id ASC`
+        : `((0.4 * (tp.response_rate / 100.0) + 0.3 * (tp.acceptance_rate / 100.0) + 0.15 * 0.5 + 0.15 * (tp.profile_completeness / 100.0)) * ${penaltyExpr}) DESC, tp.response_rate DESC, tp.id ASC`;
+
+    const countWhere = [...where];
+    const countParams = refLat !== null && refLng !== null ? params.slice(3) : params;
+    const [[countRow]] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(DISTINCT tp.id) AS total_count
+       FROM tutor_profiles tp
+       JOIN users u ON u.id = tp.user_id
+       WHERE ${countWhere.join(" AND ")}`,
+      countParams
+    );
+    const totalCount = Number(countRow?.total_count ?? 0);
 
     const sql = `
       SELECT
@@ -341,7 +353,7 @@ export async function GET(req: NextRequest) {
     const payload = {
       tutors,
       next_cursor: hasMore ? String(offset + limit) : null,
-      total_count: tutors.length,
+      total_count: totalCount,
       source: "mysql",
     };
     cacheSet(cacheKey, payload, 60 * 1000);
