@@ -2,7 +2,12 @@
   "name": "gurukhojo-web",
   "version": "0.1.0",
   "private": true,
-  "license": "Unlicense",
+  "license": "AGPL-3.0-only",
+  "homepage": "https://gurukhojo.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dhirajnavghare/gurukhojo.com.git"
+  },
   "engines": {
     "node": ">=20.9.0"
   },

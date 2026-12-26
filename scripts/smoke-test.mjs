@@ -116,36 +116,68 @@ async function main() {
     assert.equal(json.backend, "mysql");
   });
 
-  await check("GET /api/v1/search/data omits latitude/longitude", async () => {
-    const res = await fetch(`${BASE}/api/v1/search/data`);
-    assert.equal(res.status, 200);
-    const text = await res.text();
-    assert.equal(text.includes('"latitude"'), false);
-    assert.equal(text.includes('"longitude"'), false);
-  });
+  const expectNoDb = process.env.EXPECT_NO_DB === "true";
 
-  await check("GET /api/v1/search/tutors returns descending composite_score", async () => {
-    const res = await fetch(`${BASE}/api/v1/search/tutors`);
-    assert.equal(res.status, 200);
-    const json = await res.json();
-    assert.ok(Array.isArray(json.tutors));
-    for (let i = 1; i < json.tutors.length; i++) {
-      assert.ok(json.tutors[i - 1].composite_score >= json.tutors[i].composite_score);
-    }
-  });
+  if (expectNoDb) {
+    await check("GET /api/v1/search/data fails closed without DB -> 503", async () => {
+      const res = await fetch(`${BASE}/api/v1/search/data`);
+      assert.equal(res.status, 503);
+      const json = await res.json();
+      assert.equal(json.error_code, "SERVICE_UNAVAILABLE");
+    });
 
-  await check("GET /api/v1/search/tutors/unknown-id -> 404", async () => {
-    const res = await fetch(`${BASE}/api/v1/search/tutors/nonexistent-tutor-xyz`);
-    assert.equal(res.status, 404);
-  });
+    await check("GET /api/v1/search/tutors fails closed without DB -> 503", async () => {
+      const res = await fetch(`${BASE}/api/v1/search/tutors`);
+      assert.equal(res.status, 503);
+      const json = await res.json();
+      assert.equal(json.error_code, "SERVICE_UNAVAILABLE");
+    });
 
-  // 5. XSS safety check on query params
-  await check("XSS probe on search query never reflects raw script tag", async () => {
-    const res = await fetch(`${BASE}/api/v1/search/tutors?subject_id=%3Cscript%3Ealert(1)%3C/script%3E`);
-    assert.equal(res.status, 200);
-    const body = await res.text();
-    assert.equal(body.includes("<script>"), false);
-  });
+    await check("GET /api/v1/search/tutors/unknown-id fails closed without DB -> 503", async () => {
+      const res = await fetch(`${BASE}/api/v1/search/tutors/nonexistent-tutor-xyz`);
+      assert.equal(res.status, 503);
+      const json = await res.json();
+      assert.equal(json.error_code, "SERVICE_UNAVAILABLE");
+    });
+
+    await check("XSS probe on search query fails closed and never reflects raw script tag", async () => {
+      const res = await fetch(`${BASE}/api/v1/search/tutors?subject_id=%3Cscript%3Ealert(1)%3C/script%3E`);
+      assert.equal(res.status, 503);
+      const body = await res.text();
+      assert.equal(body.includes("<script>"), false);
+    });
+  } else {
+    await check("GET /api/v1/search/data omits latitude/longitude", async () => {
+      const res = await fetch(`${BASE}/api/v1/search/data`);
+      assert.equal(res.status, 200);
+      const text = await res.text();
+      assert.equal(text.includes('"latitude"'), false);
+      assert.equal(text.includes('"longitude"'), false);
+    });
+
+    await check("GET /api/v1/search/tutors returns descending composite_score", async () => {
+      const res = await fetch(`${BASE}/api/v1/search/tutors`);
+      assert.equal(res.status, 200);
+      const json = await res.json();
+      assert.ok(Array.isArray(json.tutors));
+      for (let i = 1; i < json.tutors.length; i++) {
+        assert.ok(json.tutors[i - 1].composite_score >= json.tutors[i].composite_score);
+      }
+    });
+
+    await check("GET /api/v1/search/tutors/unknown-id -> 404", async () => {
+      const res = await fetch(`${BASE}/api/v1/search/tutors/nonexistent-tutor-xyz`);
+      assert.equal(res.status, 404);
+    });
+
+    // 5. XSS safety check on query params
+    await check("XSS probe on search query never reflects raw script tag", async () => {
+      const res = await fetch(`${BASE}/api/v1/search/tutors?subject_id=%3Cscript%3Ealert(1)%3C/script%3E`);
+      assert.equal(res.status, 200);
+      const body = await res.text();
+      assert.equal(body.includes("<script>"), false);
+    });
+  }
 
   // 6. Auth/RBAC enforcement (all protected endpoints MUST return 401)
   const protectedGets = [

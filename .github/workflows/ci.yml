@@ -47,14 +47,15 @@ jobs:
 
       - name: Build production bundle
         env:
-          NEXT_PUBLIC_USE_MOCK_FALLBACK: "true"
+          NEXT_PUBLIC_USE_MOCK_FALLBACK: "false"
         run: npm run build
 
       - name: Live smoke tests
         env:
           JWT_SECRET: ci-only-secret-at-least-32-characters-long
           SMOKE_JWT_SECRET: ci-only-secret-at-least-32-characters-long
-          NEXT_PUBLIC_USE_MOCK_FALLBACK: "true"
+          NEXT_PUBLIC_USE_MOCK_FALLBACK: "false"
+          EXPECT_NO_DB: "true"
           # CI-only dummy provider env so adaptive auth validates payloads at 400 (no send ever occurs)
           SMTP_HOST: smtp.ci.invalid
           SMTP_USER: ci@example.invalid

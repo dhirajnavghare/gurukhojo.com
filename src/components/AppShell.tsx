@@ -462,6 +462,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <li><Link href="/intellectual-property" className="hover:text-white transition-colors">IP &amp; Brand Notice</Link></li>
                   <li><Link href="/data-rights" className="hover:text-white transition-colors">Data Rights</Link></li>
                   <li><Link href="/contact" className="hover:text-white transition-colors">Contact &amp; Grievance</Link></li>
+                  <li>
+                    <a
+                      href="https://github.com/dhirajnavghare/gurukhojo.com"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="hover:text-white transition-colors"
+                    >
+                      Source Code (AGPL-3.0)
+                    </a>
+                  </li>
                 </ul>
               </div>
             </div>
@@ -733,6 +743,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Link href="/data-rights" className="hover:text-[var(--dark)] hover:underline">
               Data Rights
             </Link>
+            <a
+              href="https://github.com/dhirajnavghare/gurukhojo.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-[var(--dark)] hover:underline"
+            >
+              Source
+            </a>
           </div>
           <div className="text-[11px]">Maharashtra, India · No ad cookies</div>
         </div>
