@@ -24,7 +24,7 @@ flowchart LR
   Next --> RL["Bounded In-Memory Rate Limiter (5,000 keys)"]
   RL --> Cache["Bounded LRU TTL Cache-Aside (200 entries)"]
   Cache -->|"MISS + Invalidated on write"| Pool["mysql2 Pool (limit=5, UTC timezone: 'Z')"]
-  Pool --> DB["MySQL 8.0 / MariaDB (42 tables, 2 views, 8 triggers + composite indexes)"]
+  Pool --> DB["MySQL 8.0 / MariaDB (42 tables, 2 views, 9 triggers + composite indexes)"]
   Cron["Hostinger Cron Job"] -->|"POST /api/v1/cron/run (CRON_SECRET)"| Jobs["13 Idempotent Jobs"]
   Jobs --> Pool
   Next -->|"Optional (5s timeout)"| MSG["MSG91 SMS / Hostinger SMTP Email"]
@@ -52,7 +52,7 @@ Assume early city launch (**Nagpur + Amravati**):
 ---
 
 ## 4. Database Architecture & Indexing
-- **Relational schema:** Migrations `001` and `003`–`014` (`42` tables, `2` views, `8` triggers), InnoDB, `utf8mb4`, UTC connection pool (`timezone: "Z"`) with IST (`+05:30`) SQL offsets where calendar-day limits apply.
+- **Relational schema:** Migrations `001` and `003`–`015` (`42` tables, `2` views, `9` triggers), InnoDB, `utf8mb4`, UTC connection pool (`timezone: "Z"`) with IST (`+05:30`) SQL offsets where calendar-day limits apply.
 - **No sharding / NoSQL needed yet:** Single-node MySQL comfortably handles tens of millions of indexed rows at current read/write ratios.
 - **Migration 004 (`004_performance_indexes.sql`)** and subsequent migrations add targeted composite indexes covering duplicate-lead checks, busy-slot timing overlaps, cron scans (`expire_stale_leads`, `metric_recalculation`, `busy_expiry`, `inactivity_checker`), and hourly rate limits.
 

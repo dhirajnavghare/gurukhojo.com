@@ -123,7 +123,7 @@ test.describe("PUBLIC — Read-Only UI, Flows, Validation & Responsive Layouts",
       capsJson?.auth_mode === "DISABLED" || capsJson?.features?.lead_generation === false;
 
     await page.getByRole("button", { name: "Post Your Requirement" }).first().click();
-    const dialog = page.getByRole("dialog", { name: /Post Your Tuition Requirement/i });
+    const dialog = page.getByRole("dialog", { name: /Post Tuition Requirement/i });
     await expect(dialog).toBeVisible();
 
     let otpCalled = false;
@@ -189,8 +189,8 @@ test.describe("PUBLIC — Read-Only UI, Flows, Validation & Responsive Layouts",
         expect(rawJson).not.toContain('"mobile"');
 
         await page.goto(`/tutors/${id}`);
-        await expect(page.getByText(/Composite Score/i)).toBeVisible();
-        await expect(page.getByText(/phone number and email are intentionally hidden/i)).toBeVisible();
+        await expect(page.getByText(/Match Score/i)).toBeVisible();
+        await expect(page.getByText(/phone number and email are kept private until you send a tuition request/i)).toBeVisible();
         await assertNoHorizontalOverflow(page);
       }
     });

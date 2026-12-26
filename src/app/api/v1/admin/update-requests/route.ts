@@ -8,7 +8,11 @@ export async function GET(req: NextRequest) {
   const auth = await requireAuth(req, ["MAIN_ADMIN"]);
   if ("error" in auth) return auth.error;
 
-  const status = req.nextUrl.searchParams.get("status") || "PENDING";
+  const rawStatus = (req.nextUrl.searchParams.get("status") || "PENDING").toUpperCase();
+  if (rawStatus !== "PENDING" && rawStatus !== "APPROVED" && rawStatus !== "REJECTED") {
+    return apiError("VALIDATION_ERROR", "status must be PENDING, APPROVED, or REJECTED.", 400);
+  }
+  const status = rawStatus;
   const pool = getMysqlPool();
   if (!pool) {
     if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
@@ -21,7 +25,7 @@ export async function GET(req: NextRequest) {
      FROM profile_change_requests pcr
      JOIN tutor_profiles tp ON tp.id = pcr.tutor_id
      JOIN users u ON u.id = tp.user_id
-     WHERE pcr.status = ?
+     WHERE pcr.status = ? AND tp.deleted_at IS NULL AND u.deleted_at IS NULL
      ORDER BY pcr.created_at ASC LIMIT 100`,
     [status]
   );
@@ -33,7 +37,7 @@ export async function GET(req: NextRequest) {
      JOIN tutor_profiles tp ON tp.id = sar.tutor_id
      JOIN users u ON u.id = tp.user_id
      LEFT JOIN levels l ON l.id = sar.level_id
-     WHERE sar.status = ?
+     WHERE sar.status = ? AND tp.deleted_at IS NULL AND u.deleted_at IS NULL
      ORDER BY sar.created_at ASC LIMIT 100`,
     [status]
   );

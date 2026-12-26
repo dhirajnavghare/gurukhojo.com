@@ -33,7 +33,11 @@ export async function GET(req: NextRequest) {
       countParams.push(agencyId);
     }
   }
+  const VALID_STATUSES = new Set(["PENDING", "UNDER_REVIEW", "WAITLIST", "ACTIVE", "REJECTED", "SUSPENDED", "DELETED"]);
   if (status) {
+    if (!VALID_STATUSES.has(status)) {
+      return apiError("VALIDATION_ERROR", "Invalid account_status filter.", 400);
+    }
     where.push("u.account_status = ?");
     params.push(status);
     countWhere.push("u.account_status = ?");

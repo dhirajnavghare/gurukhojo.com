@@ -77,11 +77,15 @@ jobs:
 
       - name: Run read-only smoke & UI suite (staging)
         id: read_suite
+        env:
+          QA_REPORT_PREFIX: read-
         run: npx playwright test tests/e2e/rbac-and-api.spec.ts tests/e2e/public-read.spec.ts tests/e2e/portals-read.spec.ts
 
       - name: Run approved reversible write suite (staging only)
         id: write_suite
         if: ${{ success() && env.QA_ALLOW_STAGING_WRITES == 'true' }}
+        env:
+          QA_REPORT_PREFIX: write-
         run: npx playwright test tests/e2e/staging-writes.spec.ts --project=desktop
 
       - name: Always run cleanup & verify zero records left behind
@@ -92,10 +96,16 @@ jobs:
       - name: Publish QA summary report
         if: always()
         run: |
-          if [ -f qa-results/report.md ]; then
-            cat qa-results/report.md >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "## Staging QA failed before generating report.md" >> "$GITHUB_STEP_SUMMARY"
+          FOUND=0
+          for f in qa-results/read-report.md qa-results/write-report.md qa-results/report.md; do
+            if [ -f "$f" ]; then
+              cat "$f" >> "$GITHUB_STEP_SUMMARY"
+              printf "\n---\n\n" >> "$GITHUB_STEP_SUMMARY"
+              FOUND=1
+            fi
+          done
+          if [ "$FOUND" -eq 0 ]; then
+            echo "## Staging QA failed before generating reports" >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload masked Playwright report & traces
@@ -104,8 +114,8 @@ jobs:
         with:
           name: playwright-qa-staging-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            qa-results/report.md
-            qa-results/summary.json
+            qa-results/*report.md
+            qa-results/*summary.json
             qa-results/ledger.json
             qa-results/html-report/
             qa-results/screenshots/
@@ -121,10 +131,8 @@ jobs:
             echo "No QA_ALERT_WEBHOOK_URL configured — skipping webhook alert."
             exit 0
           fi
-          VERDICT="FAILED"
-          curl -fsS -X POST -H "Content-Type: application/json" \
-            -d "{\"text\":\"GuruKhojo Staging QA ${VERDICT} (run ${GITHUB_RUN_ID}). View report: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}\"}" \
-            "$WEBHOOK" || true
+          PAYLOAD=$(node -e 'console.log(JSON.stringify({ text: `GuruKhojo Staging QA FAILED (run ${process.env.GITHUB_RUN_ID}). View report: ${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}` }))')
+          curl -fsS -X POST -H "Content-Type: application/json" -d "$PAYLOAD" "$WEBHOOK" || true
 
   production-read-only-qa:
     name: Production Read-Only QA (https://gurukhojo.com — branch main)
@@ -213,6 +221,5 @@ jobs:
             echo "No QA_ALERT_WEBHOOK_URL configured — skipping webhook alert."
             exit 0
           fi
-          curl -fsS -X POST -H "Content-Type: application/json" \
-            -d "{\"text\":\"GuruKhojo Production READ-ONLY QA FAILED (run ${GITHUB_RUN_ID}). No automatic rollback performed. Report: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}\"}" \
-            "$WEBHOOK" || true
+          PAYLOAD=$(node -e 'console.log(JSON.stringify({ text: `GuruKhojo Production READ-ONLY QA FAILED (run ${process.env.GITHUB_RUN_ID}). No automatic rollback performed. Report: ${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}` }))')
+          curl -fsS -X POST -H "Content-Type: application/json" -d "$PAYLOAD" "$WEBHOOK" || true

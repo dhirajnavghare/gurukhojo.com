@@ -157,7 +157,7 @@ export default function AdminLeadsPage() {
       </div>
 
       {error && (
-        <div className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
+        <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
           {error}
         </div>
       )}
@@ -259,6 +259,7 @@ export default function AdminLeadsPage() {
                       ) : (
                         <div className="flex flex-wrap items-center gap-1.5 min-w-[190px]">
                           <select
+                            aria-label={`Select tutor to reassign lead ${l.id}`}
                             className="gk-input gk-input-sm w-32"
                             value={selectedTutor[l.id] || tutors[0]?.id || ""}
                             onChange={(e) =>

@@ -26,10 +26,11 @@ export async function POST(req: NextRequest) {
     agency_id?: string | null;
     direct_access?: boolean;
   };
-  const cleanMobile = (mobile || "").replace(/\D/g, "");
-  const cleanEmail = (email || "").trim().toLowerCase();
-  if (!full_name?.trim() || (!cleanMobile && !cleanEmail)) {
-    return apiError("VALIDATION_ERROR", "full_name and at least one of email or 10-digit mobile are required.", 400);
+  const cleanName = typeof full_name === "string" ? full_name.trim() : "";
+  const cleanMobile = typeof mobile === "string" ? mobile.replace(/\D/g, "") : "";
+  const cleanEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+  if (!cleanName || cleanName.length > 120 || (!cleanMobile && !cleanEmail)) {
+    return apiError("VALIDATION_ERROR", "full_name (1-120 chars) and at least one of email or 10-digit mobile are required.", 400);
   }
   if (cleanMobile && !/^[6-9]\d{9}$/.test(cleanMobile)) {
     return apiError("VALIDATION_ERROR", "mobile must be a valid 10-digit Indian number.", 400);
@@ -77,12 +78,20 @@ export async function POST(req: NextRequest) {
     }
     if (agency_id) {
       const [agencyRows] = await conn.query<RowDataPacket[]>(
-        "SELECT id FROM agency_profiles WHERE id = ? AND deleted_at IS NULL LIMIT 1",
+        "SELECT id, tutor_limit FROM agency_profiles WHERE id = ? AND deleted_at IS NULL LIMIT 1 FOR UPDATE",
         [agency_id]
       );
       if (agencyRows.length === 0) {
         await conn.rollback();
         return apiError("VALIDATION_ERROR", "Selected agency_id does not exist.", 400);
+      }
+      const [[agCnt]] = await conn.query<RowDataPacket[]>(
+        "SELECT COUNT(*) AS cnt FROM tutor_profiles WHERE agency_id = ? AND deleted_at IS NULL",
+        [agency_id]
+      );
+      if (Number(agCnt?.cnt ?? 0) >= Number(agencyRows[0].tutor_limit ?? 20)) {
+        await conn.rollback();
+        return apiError("AGENCY_TUTOR_LIMIT_REACHED", "Selected agency has reached its tutor limit.", 409);
       }
     }
 
@@ -91,7 +100,7 @@ export async function POST(req: NextRequest) {
     await conn.query(
       `INSERT INTO users (id, mobile, mobile_verified, email, email_verified, role, account_status, full_name)
        VALUES (?, ?, 0, ?, 0, 'TUTOR', 'PENDING', ?)`,
-      [userId, cleanMobile || null, cleanEmail || null, full_name.trim()]
+      [userId, cleanMobile || null, cleanEmail || null, cleanName]
     );
     await conn.query(
       `INSERT INTO tutor_profiles (id, user_id, city_id, agency_id, direct_access)
@@ -112,6 +121,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ user_id: userId, tutor_id: tutorId, account_status: "PENDING" }, { status: 201 });
   } catch (err) {
     await conn.rollback();
+    if ((err as { code?: string }).code === "ER_DUP_ENTRY") {
+      return apiError("CONFLICT", "An account with this email or mobile already exists.", 409);
+    }
     console.error("[ADMIN:CREATE_TUTOR_ERROR]", err instanceof Error ? err.message : err);
     return apiError("INTERNAL_ERROR", "Unable to create tutor account.", 500);
   } finally {

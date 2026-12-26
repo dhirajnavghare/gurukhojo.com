@@ -51,7 +51,13 @@ export default function ContactPage() {
                   {email}
                 </a>
               ) : (
-                "[OPERATOR_TO_FILL: NEXT_PUBLIC_CONTACT_EMAIL]"
+                <span className="font-sans text-[var(--mid)]">
+                  Support email not configured yet — please use the{" "}
+                  <Link href="/data-rights" className="text-[var(--brand)] underline font-semibold">
+                    Privacy &amp; Grievance form
+                  </Link>
+                  .
+                </span>
               )}
             </div>
           </div>
@@ -76,8 +82,8 @@ export default function ContactPage() {
           <div>
             <div className="font-bold text-[var(--dark)]">Operator Identity &amp; Location</div>
             <div className="mt-0.5">
-              {operatorName || "[OPERATOR_FULL_NAME]"} — Individual Operator (Unregistered Sole Proprietor)<br />
-              {city || "[CITY, MAHARASHTRA, INDIA]"}
+              {operatorName || "GuruKhojo Independent Operator"} — Individual Operator (Unregistered Sole Proprietor)<br />
+              {city || "Nagpur & Amravati, Maharashtra, India"}
             </div>
           </div>
         </div>

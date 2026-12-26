@@ -6,7 +6,7 @@ No VPS, Docker, root access, or systemd services required.
 ---
 
 ## 1. Required Node.js Version
-- **Recommended:** Node.js **22 LTS** (minimum `>=20.9.0`, declared in `package.json` `engines.node`).
+- **Recommended:** Node.js **22 LTS** (`>=22.18.0` required for `npm run test:unit` native TypeScript test execution; runtime floor `>=20.9.0` declared in `package.json` `engines.node`).
 - Hostinger supports Node.js 18/20/22/24 in hPanel; select **22** (or **20** if 22 is unavailable).
 
 ## 2. Repository & Branch Configuration
@@ -95,7 +95,7 @@ Next.js automatically listens on Hostinger's assigned `$PORT`.
 | Full DB + `.private-uploads/` | Daily full + docs, 30d archive | `bash /path/to/scripts/backup.sh daily` | 30 days |
 
 1. Enable Hostinger's automatic backups in hPanel.
-2. Set `BACKUP_DIR="$HOME/backups/gurukhojo"` (outside `public_html`) and a strong `BACKUP_PASSPHRASE` (enables AES-256-CBC PBKDF2 encryption).
+2. Set `BACKUP_DIR="$HOME/backups/gurukhojo"` (outside `public_html`), `PRIVATE_UPLOAD_DIR` matching your running app, optional `MYSQL_SSL=true`, and a strong `BACKUP_PASSPHRASE` (enables AES-256-CBC PBKDF2 encryption). Each dump writes atomically with a `.sha256` sidecar checksum and avoids exposing passwords via `MYSQL_PWD`.
 3. Source your `.env` in hPanel Cron Jobs:
    ```bash
    set -a && source ~/domains/gurukhojo.com/hbuilds/config/.env && set +a && bash ~/domains/gurukhojo.com/hbuilds/last-source/scripts/backup.sh daily
@@ -121,7 +121,7 @@ Next.js automatically listens on Hostinger's assigned `$PORT`.
 ## 10. Post-Deployment Verification
 Run the repeatable smoke test against production immediately after deploying:
 ```bash
-BASE_URL=https://gurukhojo.com npm run test:smoke
+BASE_URL=https://gurukhojo.com SMOKE_JWT_SECRET="<prod-jwt-secret>" npm run test:smoke
 ```
 Also verify manually:
 - `GET /api/health` returns `{"status":"ok","backend":"mysql","db":"connected"}`.

@@ -381,4 +381,14 @@ test("Deep-audit regressions: completeness, atomic state guards, post-commit del
     read("src/app/api/v1/admin/tutors/[id]/suspend/route.ts"),
     /!== "SUSPENDED"/
   );
+
+  // 12. Second independent audit regressions
+  assert.match(read("src/app/api/v1/tutor/complaints/route.ts"), /created_at AS issued_at/);
+  assert.match(read("src/app/api/v1/auth/otp/verify/route.ts"), /secondary_otp_code/);
+  assert.match(read("src/app/api/v1/tutor/documents/[id]/download/route.ts"), /session-jti:/);
+  assert.match(read("src/app/api/v1/admin/complaints/route.ts"), /filed_by.*null/);
+  assert.match(read("src/lib/server/integrations.ts"), /stream:\\s\*OK/);
+  assert.match(read("src/lib/server/config-service.ts"), /lastKnownGoodBundle/);
+  assert.match(read("src/components/RedactionCanvas.tsx"), /toBlob\(/);
+  assert.equal(read("scripts/backup.sh").includes("MYSQL_PWD="), false);
 });

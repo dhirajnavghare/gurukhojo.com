@@ -115,6 +115,7 @@ export default function AdminSettingsPage() {
   const [caps, setCaps] = useState<CapabilitiesPayload | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditEntry[]>([]);
   const [testResults, setTestResults] = useState<Record<string, { ok: boolean; detail: string }>>({});
+  const [numericDrafts, setNumericDrafts] = useState<Record<string, string>>({});
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -394,8 +395,10 @@ export default function AdminSettingsPage() {
               </div>
 
               {AUTH_NUMERIC_FIELDS.map((f) => {
-                const effectiveVal =
-                  raw[f.key] !== undefined ? Number(raw[f.key]) : Number(resolvedConfig?.auth?.[f.configField] ?? 0);
+                const baseVal =
+                  raw[f.key] !== undefined ? String(raw[f.key]) : String(resolvedConfig?.auth?.[f.configField] ?? "");
+                const draftVal = numericDrafts[f.key] ?? baseVal;
+                const parsedVal = Number(draftVal);
                 return (
                 <div key={f.key} className="p-4 flex flex-wrap items-center justify-between gap-4">
                   <div>
@@ -404,15 +407,16 @@ export default function AdminSettingsPage() {
                   </div>
                   <div className="flex items-center gap-2">
                     <input
+                      aria-label={f.label}
                       type="number"
                       className="gk-input w-24 text-center font-mono text-sm"
-                      value={effectiveVal}
-                      onChange={(e) => setRaw((p) => ({ ...p, [f.key]: Number(e.target.value) }))}
+                      value={draftVal}
+                      onChange={(e) => setNumericDrafts((p) => ({ ...p, [f.key]: e.target.value }))}
                     />
                     <button
                       type="button"
-                      disabled={savingKey === f.key}
-                      onClick={() => saveSetting(f.key, effectiveVal)}
+                      disabled={savingKey === f.key || draftVal.trim() === "" || !Number.isFinite(parsedVal)}
+                      onClick={() => saveSetting(f.key, parsedVal)}
                       className="gk-btn-primary text-xs py-2"
                     >
                       <Save className="w-3.5 h-3.5" /> Save
@@ -454,8 +458,10 @@ export default function AdminSettingsPage() {
           {tab === "RULES" && (
             <div className="gk-card divide-y divide-[var(--border)]">
               {BUSINESS_RULES.map((s) => {
-                const effectiveVal =
-                  raw[s.key] !== undefined ? Number(raw[s.key]) : Number(resolvedConfig?.business?.[s.key] ?? 0);
+                const baseVal =
+                  raw[s.key] !== undefined ? String(raw[s.key]) : String(resolvedConfig?.business?.[s.key] ?? "");
+                const draftVal = numericDrafts[s.key] ?? baseVal;
+                const parsedVal = Number(draftVal);
                 return (
                 <div key={s.key} className="p-4 flex flex-wrap items-center justify-between gap-4">
                   <div className="flex-1 min-w-[220px]">
@@ -465,15 +471,16 @@ export default function AdminSettingsPage() {
                   </div>
                   <div className="flex items-center gap-2">
                     <input
+                      aria-label={s.label}
                       type="number"
                       className="gk-input w-24 text-center font-mono text-sm"
-                      value={effectiveVal}
-                      onChange={(e) => setRaw((p) => ({ ...p, [s.key]: Number(e.target.value) }))}
+                      value={draftVal}
+                      onChange={(e) => setNumericDrafts((p) => ({ ...p, [s.key]: e.target.value }))}
                     />
                     <button
                       type="button"
-                      disabled={savingKey === s.key}
-                      onClick={() => saveSetting(s.key, effectiveVal)}
+                      disabled={savingKey === s.key || draftVal.trim() === "" || !Number.isFinite(parsedVal)}
+                      onClick={() => saveSetting(s.key, parsedVal)}
                       className="gk-btn-primary text-xs py-2"
                     >
                       <Save className="w-3.5 h-3.5" /> Save
@@ -549,7 +556,10 @@ export default function AdminSettingsPage() {
                         </td>
                         <td className="py-3 px-4">{log.actor_name || "Admin"}</td>
                         <td className="py-3 px-4">
-                          {log.action === "SETTING_UPDATED" && (
+                          {log.action === "SETTING_UPDATED" &&
+                            log.old_value !== null &&
+                            log.old_value !== undefined &&
+                            !(typeof log.old_value === "object" && (log.old_value as { value?: unknown }).value === null) && (
                             <button
                               type="button"
                               disabled={savingKey === log.id}

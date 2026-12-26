@@ -160,11 +160,19 @@ async function main() {
          SET role = 'MAIN_ADMIN',
              account_status = 'ACTIVE',
              email = COALESCE(email, ?),
-             email_verified = IF(? IS NOT NULL, 1, email_verified),
+             email_verified = IF(? IS NOT NULL AND (email IS NULL OR email = ?), 1, email_verified),
              mobile = COALESCE(mobile, ?),
-             mobile_verified = IF(? IS NOT NULL, 1, mobile_verified)
+             mobile_verified = IF(? IS NOT NULL AND (mobile IS NULL OR mobile = ?), 1, mobile_verified)
          WHERE id = ?`,
-        [rawEmail || null, rawEmail || null, rawMobile || null, rawMobile || null, adminId]
+        [
+          rawEmail || null,
+          rawEmail || null,
+          rawEmail || null,
+          rawMobile || null,
+          rawMobile || null,
+          rawMobile || null,
+          adminId,
+        ]
       );
     } else {
       adminId = uuidv7();

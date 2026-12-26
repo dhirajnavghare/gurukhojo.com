@@ -85,9 +85,10 @@ export async function POST(req: NextRequest) {
     tutor_id?: string;
     reason?: string;
   };
-  if (!lead_id || !tutor_id) {
+  if (!lead_id || typeof lead_id !== "string" || !tutor_id || typeof tutor_id !== "string") {
     return apiError("VALIDATION_ERROR", "lead_id and tutor_id required.", 400);
   }
+  const cleanReason = typeof reason === "string" && reason.trim() ? reason.trim().slice(0, 500) : null;
   const pool = getMysqlPool();
   if (!pool) {
     if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
@@ -98,31 +99,49 @@ export async function POST(req: NextRequest) {
   try {
     await conn.beginTransaction();
     const [leadRows] = await conn.query<RowDataPacket[]>(
-      "SELECT id FROM leads WHERE id = ? AND deleted_at IS NULL LIMIT 1 FOR UPDATE",
+      "SELECT id, status FROM leads WHERE id = ? AND deleted_at IS NULL LIMIT 1 FOR UPDATE",
       [lead_id]
     );
     if (leadRows.length === 0) {
       await conn.rollback();
       return apiError("LEAD_NOT_FOUND", "Lead not found.", 404);
     }
+    if (leadRows[0].status === "CLOSED" || leadRows[0].status === "CONVERTED" || leadRows[0].status === "EXPIRED_SLA") {
+      await conn.rollback();
+      return apiError("CONFLICT", `Cannot reassign a lead in ${leadRows[0].status} status. Reopen first.`, 409);
+    }
     const [tutorRows] = await conn.query<RowDataPacket[]>(
-      "SELECT tp.id, tp.user_id, u.mobile, u.email FROM tutor_profiles tp JOIN users u ON u.id = tp.user_id WHERE tp.id = ? AND tp.deleted_at IS NULL LIMIT 1",
+      `SELECT tp.id, tp.user_id, tp.agency_id, tp.direct_access, u.mobile, u.email
+       FROM tutor_profiles tp JOIN users u ON u.id = tp.user_id
+       WHERE tp.id = ? AND tp.deleted_at IS NULL AND u.deleted_at IS NULL
+         AND tp.is_verified = 1 AND u.account_status = 'ACTIVE'
+       LIMIT 1`,
       [tutor_id]
     );
     if (tutorRows.length === 0) {
       await conn.rollback();
-      return apiError("TUTOR_NOT_FOUND", "Target tutor not found.", 404);
+      return apiError("TUTOR_NOT_FOUND", "Target tutor must be ACTIVE and verified.", 404);
     }
+    const routeAgency = tutorRows[0].agency_id && !tutorRows[0].direct_access ? tutorRows[0].agency_id : null;
     await conn.query("UPDATE lead_assignments SET status = 'TIMEOUT' WHERE lead_id = ? AND status = 'ASSIGNED'", [lead_id]);
+    await conn.query("UPDATE lead_assignments SET status = 'REJECTED', rejection_reason = COALESCE(rejection_reason, '[ADMIN_REASSIGNED]') WHERE lead_id = ? AND status = 'ACCEPTED'", [lead_id]);
     const asgnId = uuidv7();
     await conn.query(
-      "INSERT INTO lead_assignments (id, lead_id, tutor_id, status) VALUES (?, ?, ?, 'ASSIGNED')",
+      "INSERT INTO lead_assignments (id, lead_id, tutor_id, status, assigned_at) VALUES (?, ?, ?, 'ASSIGNED', NOW(3))",
       [asgnId, lead_id, tutor_id]
     );
-    await conn.query("UPDATE leads SET status = 'ASSIGNED', processing_state = 'ASSIGNED' WHERE id = ?", [lead_id]);
+    await conn.query(
+      `UPDATE leads
+       SET status = 'ASSIGNED', processing_state = 'ASSIGNED', processing_lock = NULL,
+           accepted_by_tutor_id = NULL, assigned_to_agency_id = ?,
+           agency_routed_at = IF(? IS NOT NULL, NOW(3), NULL),
+           assigned_at = NOW(3), closed_at = NULL, close_reason = NULL
+       WHERE id = ?`,
+      [routeAgency, routeAgency, lead_id]
+    );
     await conn.query(
       "INSERT INTO lead_events (id, lead_id, event_type, actor_id, payload) VALUES (?, ?, 'REASSIGNED', ?, ?)",
-      [uuidv7(), lead_id, auth.user.sub, JSON.stringify({ tutor_id, reason: reason ?? null })]
+      [uuidv7(), lead_id, auth.user.sub, JSON.stringify({ tutor_id, reason: cleanReason })]
     );
     await conn.commit();
     await writeAuditLog({
@@ -130,7 +149,7 @@ export async function POST(req: NextRequest) {
       action: "LEAD_ADMIN_REASSIGN",
       entityType: "leads",
       entityId: lead_id,
-      newValue: { tutor_id, reason: reason ?? null },
+      newValue: { tutor_id, reason: cleanReason },
       ipAddress: getClientIp(req),
     });
     const runtime = await getRuntimeConfig();

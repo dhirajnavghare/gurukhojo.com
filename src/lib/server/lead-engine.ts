@@ -73,14 +73,28 @@ export async function matchLead(leadId: string): Promise<{
     await conn.beginTransaction();
 
     const [leadRows] = await conn.query<RowDataPacket[]>(
-      "SELECT id, requirement_id, expiry_at FROM leads WHERE id = ? AND processing_lock = ? FOR UPDATE",
+      `SELECT id, requirement_id, expiry_at,
+              IF(expiry_at IS NOT NULL AND expiry_at <= NOW(3), 1, 0) AS is_expired
+       FROM leads WHERE id = ? AND processing_lock = ? FOR UPDATE`,
       [leadId, lockId]
     );
     if (leadRows.length === 0) {
       await conn.rollback();
+      await conn.query(
+        "UPDATE leads SET processing_state = 'PENDING', processing_lock = NULL WHERE id = ? AND processing_lock = ?",
+        [leadId, lockId]
+      ).catch(() => {});
       return { assigned: false, reason: "LOCK_LOST" };
     }
     const lead = leadRows[0];
+    if (Number(lead.is_expired) === 1) {
+      await conn.query(
+        "UPDATE leads SET processing_state = 'PENDING', processing_lock = NULL WHERE id = ?",
+        [leadId]
+      );
+      await conn.commit();
+      return { assigned: false, reason: "LEAD_EXPIRED" };
+    }
 
     const [reqRows] = await conn.query<RequirementRow[]>(
       `SELECT sr.id, sr.subject_id, sr.level_id, sr.area_id, sr.preferred_mode, sr.preferred_timing,
@@ -92,7 +106,11 @@ export async function matchLead(leadId: string): Promise<{
       [lead.requirement_id]
     );
     if (reqRows.length === 0) {
-      await conn.rollback();
+      await conn.query(
+        "UPDATE leads SET processing_state = 'PENDING', processing_lock = NULL WHERE id = ?",
+        [leadId]
+      );
+      await conn.commit();
       return { assigned: false, reason: "REQUIREMENT_NOT_FOUND" };
     }
     const req = reqRows[0];
@@ -133,7 +151,7 @@ export async function matchLead(leadId: string): Promise<{
          mt.tutor_id, mt.user_id, u.mobile, u.email, mt.agency_id, mt.direct_access,
          mt.response_rate, mt.acceptance_rate, mt.profile_completeness,
          mt.response_penalty_active, mt.last_round_robin_at,
-         (6371 * ACOS(
+         MIN(6371 * ACOS(
            LEAST(1, GREATEST(-1,
              COS(RADIANS(?)) * COS(RADIANS(a.latitude)) *
              COS(RADIANS(a.longitude) - RADIANS(?)) +
@@ -162,6 +180,9 @@ export async function matchLead(leadId: string): Promise<{
            WHERE la.lead_id = ? AND la.tutor_id = mt.tutor_id
          )
          ${busySlotClause}
+       GROUP BY mt.tutor_id, mt.user_id, u.mobile, u.email, mt.agency_id, mt.direct_access,
+                mt.response_rate, mt.acceptance_rate, mt.profile_completeness,
+                mt.response_penalty_active, mt.last_round_robin_at
        HAVING distance_km <= ?
        ORDER BY distance_km ASC
        LIMIT 50`,
@@ -464,8 +485,9 @@ export async function rejectLeadAndRotate(
   try {
     await conn.beginTransaction();
     const [rows] = await conn.query<RowDataPacket[]>(
-      `SELECT la.id, la.lead_id, la.tutor_id, la.status, tp.user_id
+      `SELECT la.id, la.lead_id, la.tutor_id, la.status, l.status AS lead_status, tp.user_id
        FROM lead_assignments la
+       JOIN leads l ON l.id = la.lead_id
        JOIN tutor_profiles tp ON tp.id = la.tutor_id
        WHERE la.id = ? FOR UPDATE`,
       [assignmentId]
@@ -479,21 +501,25 @@ export async function rejectLeadAndRotate(
       await conn.rollback();
       return { ok: false, code: "FORBIDDEN" };
     }
-    if (row.status !== "ASSIGNED") {
+    if (row.status !== "ASSIGNED" || row.lead_status !== "ASSIGNED") {
       await conn.rollback();
       return { ok: false, code: "LEAD_ALREADY_CLOSED" };
     }
     leadId = row.lead_id;
 
+    const [leadReset] = await conn.query<ResultSetHeader>(
+      "UPDATE leads SET status = 'UNASSIGNED', processing_state = 'PENDING', processing_lock = NULL WHERE id = ? AND status = 'ASSIGNED'",
+      [leadId]
+    );
+    if (leadReset.affectedRows !== 1) {
+      await conn.rollback();
+      return { ok: false, code: "LEAD_ALREADY_CLOSED" };
+    }
     await conn.query(
       `UPDATE lead_assignments
        SET status = 'REJECTED', responded_at = NOW(3), rejection_reason = ?
-       WHERE id = ?`,
+       WHERE id = ? AND status = 'ASSIGNED'`,
       [reason ?? null, assignmentId]
-    );
-    await conn.query(
-      "UPDATE leads SET status = 'UNASSIGNED', processing_state = 'PENDING', processing_lock = NULL WHERE id = ?",
-      [leadId]
     );
     await conn.query(
       "INSERT INTO lead_events (id, lead_id, event_type, actor_id, payload) VALUES (?, ?, 'REJECTED', ?, ?)",

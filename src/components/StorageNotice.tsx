@@ -20,6 +20,17 @@ export function StorageNotice() {
     }
   }, []);
 
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.documentElement.style.setProperty(
+      "--gk-toast-bottom",
+      visible ? "6.25rem" : "1.25rem"
+    );
+    return () => {
+      document.documentElement.style.removeProperty("--gk-toast-bottom");
+    };
+  }, [visible]);
+
   if (!visible) return null;
 
   const dismiss = () => {

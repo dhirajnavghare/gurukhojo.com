@@ -9,7 +9,7 @@ export default function GlobalError({
   reset: () => void;
 }) {
   return (
-    <html lang="en">
+    <html lang="en-IN">
       <body style={{ fontFamily: "sans-serif", background: "#f5f0eb", color: "#1c1917", padding: "3rem" }}>
         <div style={{ maxWidth: 440, margin: "0 auto", background: "#fff", borderRadius: 12, padding: 32, textAlign: "center", border: "1px solid #e7e0d8" }}>
           <h1 style={{ fontSize: 22, marginBottom: 8 }}>Unexpected Application Error</h1>

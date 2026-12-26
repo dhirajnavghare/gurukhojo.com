@@ -117,6 +117,16 @@ export async function deletePrivateObject(key: string): Promise<boolean> {
   }
 }
 
+export async function existsPrivateObject(key: string): Promise<boolean> {
+  try {
+    const filePath = resolveContainedPath(key);
+    await fs.access(/* turbopackIgnore: true */ filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function buildPermanentDocKey(stagingKey: string): string {
   const permanentBucket = process.env.S3_BUCKET_PERMANENT || "gurukhojo-docs-permanent";
   const parts = stagingKey.split("/");

@@ -1,8 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
-import { apiError, isDemoModeAllowed, requireStaffPermission } from "@/lib/server/auth";
+import { apiError, getAgencyScopeId, isDemoModeAllowed, requireStaffPermission } from "@/lib/server/auth";
 import { buildCursorEnvelope, parsePagination } from "@/lib/server/pagination";
+
+const VALID_COMPLAINT_STATUSES = new Set([
+  "OPEN",
+  "UNDER_REVIEW",
+  "RESOLVED_NO_ACTION",
+  "WARNING_ISSUED",
+  "SUSPENDED",
+  "CLOSED",
+]);
 
 /** GET /api/v1/admin/complaints — Cursor-paginated complaint queue (§14, §18.5.3). */
 export async function GET(req: NextRequest) {
@@ -24,14 +33,12 @@ export async function GET(req: NextRequest) {
   const countWhere = ["c.deleted_at IS NULL"];
   const countParams: string[] = [];
 
-  // Enforce AGENCY:<id> tenant scoping so agency staff cannot view platform-wide complaints (§13.7)
+  // Enforce AGENCY:<id> tenant scoping so agency staff cannot view platform-wide complaints or complainant PII (§13.7)
+  let hideComplainantPii = false;
   if (auth.user.role === "STAFF") {
-    const [scopeRows] = await pool.query<RowDataPacket[]>(
-      "SELECT module_key FROM staff_permissions WHERE user_id = ? AND module_key LIKE 'AGENCY:%' LIMIT 1",
-      [auth.user.sub]
-    );
-    if (scopeRows.length > 0) {
-      const agencyId = String(scopeRows[0].module_key).slice("AGENCY:".length);
+    const agencyId = await getAgencyScopeId(pool, auth.user.sub);
+    if (agencyId) {
+      hideComplainantPii = true;
       where.push("tp.agency_id = ?");
       params.push(agencyId);
       countWhere.push("tp.agency_id = ?");
@@ -39,6 +46,9 @@ export async function GET(req: NextRequest) {
     }
   }
   if (status) {
+    if (!VALID_COMPLAINT_STATUSES.has(status)) {
+      return apiError("VALIDATION_ERROR", "Invalid complaint status filter.", 400);
+    }
     where.push("c.status = ?");
     params.push(status);
     countWhere.push("c.status = ?");
@@ -70,9 +80,13 @@ export async function GET(req: NextRequest) {
     [...params, limit + 1]
   );
 
+  const sanitized = hideComplainantPii
+    ? rows.map((r) => ({ ...r, filed_by: null, filed_by_name: null }))
+    : rows;
+
   const [[cnt]] = await pool.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS cnt FROM complaints c JOIN tutor_profiles tp ON tp.id = c.against_tutor_id WHERE ${countWhere.join(" AND ")}`,
     countParams
   );
-  return NextResponse.json(buildCursorEnvelope(rows, limit, Number(cnt?.cnt ?? 0)));
+  return NextResponse.json(buildCursorEnvelope(sanitized, limit, Number(cnt?.cnt ?? 0)));
 }

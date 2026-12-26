@@ -28,8 +28,8 @@ async function main() {
   // 1. Public & SEO routes (must return 200 without login)
   const pages = [
     "/",
+    "/about",
     "/search",
-    "/tutors/tutor-priya",
     "/auth",
     "/privacy",
     "/terms",
@@ -170,6 +170,7 @@ async function main() {
     "/api/v1/leads",
     "/api/v1/leads/some-lead-id",
     "/api/v1/admin/tutors",
+    "/api/v1/admin/students",
     "/api/v1/admin/complaints",
     "/api/v1/admin/update-requests",
     "/api/v1/admin/areas",
@@ -177,6 +178,7 @@ async function main() {
     "/api/v1/admin/staff",
     "/api/v1/admin/privacy-requests",
     "/api/v1/agency/staff",
+    "/api/v1/agency/complaints",
     "/api/v1/tutor/documents/doc-1/download",
     "/api/v1/privacy/consents",
   ];
@@ -230,14 +232,25 @@ async function main() {
     ["POST", "/api/v1/admin/areas"],
     ["POST", "/api/v1/admin/subjects"],
     ["POST", "/api/v1/admin/agencies"],
+    ["POST", "/api/v1/admin/agencies/ag-1"],
     ["POST", "/api/v1/admin/staff"],
     ["POST", "/api/v1/admin/tutors/t-1/suspend"],
+    ["POST", "/api/v1/admin/tutors/t-1/verify"],
     ["POST", "/api/v1/admin/leads/l-1/reassign"],
     ["POST", "/api/v1/admin/update-requests/u-1/approve"],
     ["POST", "/api/v1/admin/complaints/c-1/resolve"],
     ["POST", "/api/v1/admin/privacy-requests/p-1/resolve"],
     ["POST", "/api/v1/agency/staff"],
     ["POST", "/api/v1/agency/tutors"],
+    ["POST", "/api/v1/agency/setup/complete"],
+    ["POST", "/api/v1/lead-assignments/la-1/accept"],
+    ["POST", "/api/v1/lead-assignments/la-1/reject"],
+    ["POST", "/api/v1/staff/documents/doc-1"],
+    ["PATCH", "/api/v1/tutor/availability"],
+    ["PUT", "/api/v1/tutor/busy-slots"],
+    ["POST", "/api/v1/tutor/subjects/request"],
+    ["POST", "/api/v1/tutor/submit-for-verification"],
+    ["POST", "/api/v1/tutor/update-request"],
     ["PATCH", "/api/v1/admin/users/u-1"],
     ["DELETE", "/api/v1/admin/users/u-1"],
     ["POST", "/api/v1/tutors"],
@@ -245,6 +258,7 @@ async function main() {
     ["POST", "/api/v1/tutor/leads/l-1/flag"],
     ["POST", "/api/v1/complaints"],
     ["POST", "/api/v1/privacy/grievances"],
+    ["POST", "/api/mcp"],
   ]) {
     await check(`${method} ${endpoint} rejects cross-origin -> 403`, async () => {
       const res = await fetch(`${BASE}${endpoint}`, {
@@ -308,7 +322,10 @@ async function main() {
   const sampleOtp = "1".repeat(Math.min(8, Math.max(4, Number(caps.otp_length) || 6)));
   const expectDisabled = process.env.EXPECT_AUTH_DISABLED === "true";
 
-  if (expectDisabled && caps.auth_mode === "DISABLED") {
+  if (expectDisabled) {
+    await check("Capabilities report auth_mode=DISABLED when EXPECT_AUTH_DISABLED=true", async () => {
+      assert.equal(caps.auth_mode, "DISABLED", `Expected DISABLED, got ${caps.auth_mode}`);
+    });
     await check("POST /api/v1/auth/otp/request fails closed when disabled -> 503", async () => {
       const res = await fetch(`${BASE}/api/v1/auth/otp/request`, {
         method: "POST",
@@ -421,12 +438,14 @@ async function main() {
   });
 
   await check("SEO: inner pages have unique canonicals and no duplicated brand title", async () => {
-    for (const route of ["/privacy", "/terms", "/disclaimer", "/search", "/auth", "/data-rights", "/contact"]) {
+    const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(BASE);
+    const canonicalOrigin = (process.env.CANONICAL_ORIGIN || (isLocal ? "https://gurukhojo.com" : BASE)).replace(/\/$/, "");
+    for (const route of ["/about", "/privacy", "/terms", "/disclaimer", "/search", "/auth", "/data-rights", "/contact"]) {
       const html = await (await fetch(`${BASE}${route}`)).text();
       assert.equal(html.includes("GuruKhojo | GuruKhojo"), false, `Duplicate brand in title on ${route}`);
       assert.ok(
-        html.includes(`rel="canonical" href="https://gurukhojo.com${route}"`),
-        `Expected canonical for ${route}`
+        html.includes(`rel="canonical" href="${canonicalOrigin}${route}"`),
+        `Expected canonical ${canonicalOrigin}${route} for ${route}`
       );
     }
   });

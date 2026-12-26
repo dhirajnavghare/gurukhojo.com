@@ -25,9 +25,13 @@ export async function POST(req: NextRequest) {
     gst_number?: string;
     setup_token?: string;
   };
+  const cleanAgencyName = typeof agency_name === "string" ? agency_name.trim() : "";
+  const cleanContactPerson = typeof contact_person === "string" && contact_person.trim() ? contact_person.trim().slice(0, 120) : null;
+  const cleanCityId = typeof city_id === "string" && city_id.trim() ? city_id.trim() : null;
+  const cleanToken = typeof setup_token === "string" ? setup_token : "";
   const cleanGstin = typeof gst_number === "string" ? gst_number.trim().toUpperCase() : "";
-  if (!agency_name?.trim()) {
-    return apiError("VALIDATION_ERROR", "agency_name is required.", 400);
+  if (!cleanAgencyName || cleanAgencyName.length > 200) {
+    return apiError("VALIDATION_ERROR", "agency_name (1-200 chars) is required.", 400);
   }
   if (cleanGstin && !isValidGstin(cleanGstin)) {
     return apiError("VALIDATION_ERROR", "Invalid 15-character GSTIN format (§20.3).", 400);
@@ -48,13 +52,17 @@ export async function POST(req: NextRequest) {
     [auth.user.sub]
   );
   if (agRows.length === 0) return apiError("NOT_FOUND", "Agency profile not found.", 404);
-  if (agRows[0].account_status === "SUSPENDED" || agRows[0].account_status === "DELETED") {
-    return apiError("FORBIDDEN", "Suspended or deleted agency accounts cannot complete onboarding.", 403);
+  if (agRows[0].account_status !== "PENDING") {
+    return apiError(
+      "CONFLICT",
+      "Only PENDING agencies can complete initial onboarding.",
+      409
+    );
   }
-  if (city_id) {
+  if (cleanCityId) {
     const [cityRows] = await pool.query<RowDataPacket[]>(
       "SELECT id FROM cities WHERE id = ? AND is_active = 1 LIMIT 1",
-      [city_id]
+      [cleanCityId]
     );
     if (cityRows.length === 0) {
       return apiError("VALIDATION_ERROR", "Selected city does not exist or is inactive.", 400);
@@ -62,7 +70,7 @@ export async function POST(req: NextRequest) {
   }
   if (agRows[0].setup_token_hash) {
     const expired = Number(agRows[0].is_expired) === 1;
-    if (expired || !setup_token || !safeEqual(sha256Hex(setup_token), String(agRows[0].setup_token_hash))) {
+    if (expired || !cleanToken || !safeEqual(sha256Hex(cleanToken), String(agRows[0].setup_token_hash))) {
       return apiError(
         "AGENCY_SETUP_LINK_EXPIRED",
         "48-hour setup link is invalid or expired. Ask Main Admin to regenerate it.",
@@ -71,29 +79,37 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  await pool.query(
-    `UPDATE agency_profiles
-     SET agency_name = ?, contact_person = COALESCE(?, contact_person),
-         address = COALESCE(?, address),
-         city_id = COALESCE(?, city_id), gst_number = ?, last_active_at = NOW(3),
-         setup_token_hash = NULL, setup_expires_at = NULL
-     WHERE user_id = ? AND deleted_at IS NULL`,
-    [
-      agency_name.trim(),
-      contact_person ?? null,
-      typeof address === "string" && address.trim() ? address.trim().slice(0, 500) : null,
-      city_id ?? null,
-      cleanGstin || null,
-      auth.user.sub,
-    ]
-  );
+  try {
+    await pool.query(
+      `UPDATE agency_profiles
+       SET agency_name = ?, contact_person = COALESCE(?, contact_person),
+           address = COALESCE(?, address),
+           city_id = COALESCE(?, city_id), gst_number = ?, last_active_at = NOW(3),
+           setup_token_hash = NULL, setup_expires_at = NULL
+       WHERE user_id = ? AND deleted_at IS NULL`,
+      [
+        cleanAgencyName,
+        cleanContactPerson,
+        typeof address === "string" && address.trim() ? address.trim().slice(0, 500) : null,
+        cleanCityId,
+        cleanGstin || null,
+        auth.user.sub,
+      ]
+    );
+  } catch (err) {
+    if ((err as { code?: string }).code === "ER_DUP_ENTRY") {
+      return apiError("CONFLICT", "An agency with this name already exists.", 409);
+    }
+    console.error("[AGENCY:SETUP_ERROR]", err instanceof Error ? err.message : err);
+    return apiError("INTERNAL_ERROR", "Unable to complete agency setup.", 500);
+  }
   await pool.query("UPDATE users SET account_status = 'ACTIVE' WHERE id = ?", [auth.user.sub]);
   await writeAuditLog({
     actorId: auth.user.sub,
     action: "AGENCY_SETUP_COMPLETED",
     entityType: "agency_profiles",
     entityId: String(agRows[0].id),
-    newValue: { agency_name: agency_name.trim(), city_id: city_id ?? null, status: "ACTIVE" },
+    newValue: { agency_name: cleanAgencyName, city_id: cleanCityId, status: "ACTIVE" },
     ipAddress: getClientIp(req),
   });
   return NextResponse.json({ id: agRows[0].id, status: "ACTIVE", message: "Agency setup complete." });

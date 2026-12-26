@@ -22,7 +22,7 @@ export function detectEnvAvailability(): EnvAvailability {
     emailSmtp: isSmtpConfigured(),
     smsMsg91: Boolean(process.env.MSG91_AUTH_KEY),
     whatsapp: Boolean(process.env.WHATSAPP_API_TOKEN),
-    s3: Boolean(process.env.S3_BUCKET_STAGING && process.env.S3_BUCKET_PERMANENT),
+    s3: false, // S3 adapter is not yet implemented in storage.ts; keep local private storage active
     clamav: Boolean(process.env.CLAMAV_HOST),
     captcha: Boolean(process.env.CAPTCHA_SECRET_KEY && process.env.NEXT_PUBLIC_CAPTCHA_SITE_KEY),
     payments: Boolean(process.env.PAYMENT_GATEWAY_KEY_ID && process.env.PAYMENT_GATEWAY_KEY_SECRET),
@@ -44,9 +44,11 @@ function parseJsonValue(raw: unknown): unknown {
   }
 }
 
-export async function getRawSettingsMap(): Promise<Record<string, unknown>> {
+let lastKnownGoodBundle: RuntimeConfigBundle | null = null;
+
+export async function getRawSettingsMap(): Promise<{ map: Record<string, unknown>; dbOk: boolean }> {
   const pool = getMysqlPool();
-  if (!pool) return {};
+  if (!pool) return { map: {}, dbOk: true };
   try {
     const [rows] = await pool.query<RowDataPacket[]>(
       "SELECT setting_key, setting_value FROM platform_settings"
@@ -55,9 +57,10 @@ export async function getRawSettingsMap(): Promise<Record<string, unknown>> {
     for (const r of rows) {
       out[String(r.setting_key)] = parseJsonValue(r.setting_value);
     }
-    return out;
-  } catch {
-    return {};
+    return { map: out, dbOk: true };
+  } catch (err) {
+    console.error("[CONFIG:READ_ERROR]", err instanceof Error ? err.message : err);
+    return { map: {}, dbOk: false };
   }
 }
 
@@ -73,11 +76,19 @@ export async function getRuntimeConfig(bypassCache = false): Promise<RuntimeConf
     const cached = cacheGet<RuntimeConfigBundle>(CONFIG_CACHE_KEY);
     if (cached) return cached;
   }
-  const raw = await getRawSettingsMap();
+  const { map: raw, dbOk } = await getRawSettingsMap();
+  if (!dbOk) {
+    // Never cache empty defaults on transient DB error — return last-known-good bundle uncached.
+    if (lastKnownGoodBundle) return lastKnownGoodBundle;
+    const config = buildConfigFromSettings({});
+    const env = detectEnvAvailability();
+    return { raw: {}, config, env, capabilities: resolveCapabilities(config, env) };
+  }
   const config = buildConfigFromSettings(raw);
   const env = detectEnvAvailability();
   const capabilities = resolveCapabilities(config, env);
   const bundle: RuntimeConfigBundle = { raw, config, env, capabilities };
+  lastKnownGoodBundle = bundle;
   cacheSet(CONFIG_CACHE_KEY, bundle, CONFIG_TTL_MS);
   return bundle;
 }

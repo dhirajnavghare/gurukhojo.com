@@ -1,3 +1,4 @@
+import net from "node:net";
 import nodemailer from "nodemailer";
 import { sendEmail, sendSms, isSmtpConfigured } from "@/lib/server/integrations";
 import type { AuthChannel, ProviderKey } from "@/lib/config-schema";
@@ -33,7 +34,12 @@ export const msg91SmsProvider: NotificationProvider = {
     if (!process.env.MSG91_AUTH_KEY) {
       return { delivered: false, provider: "msg91", error: "MSG91 not configured" };
     }
-    const res = await sendSms({ mobile: to, message, otp });
+    const res = await sendSms({
+      mobile: to,
+      message,
+      otp,
+      templateId: process.env.MSG91_TEMPLATE_ID_OTP,
+    });
     return {
       delivered: res.delivered,
       provider: res.provider,
@@ -94,7 +100,8 @@ export async function testProviderHealth(key: ProviderKey): Promise<{
       return { ok: false, provider: key, detail: "SMTP_HOST / SMTP_USER / SMTP_PASSWORD not set." };
     }
     try {
-      const port = Number(process.env.SMTP_PORT || 465);
+      const rawPort = Number(process.env.SMTP_PORT || 465);
+      const port = Number.isInteger(rawPort) && rawPort > 0 && rawPort <= 65535 ? rawPort : 465;
       const transporter = nodemailer.createTransport({
         host: process.env.SMTP_HOST,
         port,
@@ -120,18 +127,31 @@ export async function testProviderHealth(key: ProviderKey): Promise<{
       : { ok: false, provider: key, detail: "MSG91_AUTH_KEY not configured." };
   }
   if (key === "clamav") {
-    return process.env.CLAMAV_HOST
-      ? { ok: true, provider: key, detail: "CLAMAV_HOST configured." }
-      : { ok: false, provider: key, detail: "CLAMAV_HOST not set (optional)." };
+    const host = process.env.CLAMAV_HOST;
+    if (!host) {
+      return { ok: false, provider: key, detail: "CLAMAV_HOST not set (optional)." };
+    }
+    const rawPort = Number(process.env.CLAMAV_PORT || 3310);
+    const port = Number.isInteger(rawPort) && rawPort > 0 && rawPort <= 65535 ? rawPort : 3310;
+    const pingOk = await new Promise<boolean>((resolve) => {
+      const sock = net.createConnection({ host, port });
+      let out = "";
+      sock.setTimeout(3000);
+      sock.on("connect", () => sock.write("zPING\0"));
+      sock.on("data", (d) => { out += d.toString("utf8"); });
+      sock.on("end", () => resolve(out.replace(/\0/g, "").trim() === "PONG"));
+      sock.on("timeout", () => { sock.destroy(); resolve(false); });
+      sock.on("error", () => resolve(false));
+    });
+    return pingOk
+      ? { ok: true, provider: key, detail: "ClamAV responded PONG." }
+      : { ok: false, provider: key, detail: "ClamAV configured but PING failed." };
   }
   if (key === "storage") {
     return {
       ok: true,
       provider: key,
-      detail:
-        process.env.S3_BUCKET_STAGING && process.env.S3_BUCKET_PERMANENT
-          ? "S3 bucket configuration present."
-          : "Local private storage directory active (outside public/).",
+      detail: "Local private storage directory active (outside public/). S3 adapter is not yet implemented.",
     };
   }
   return {

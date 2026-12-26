@@ -11,6 +11,7 @@ export default function DataRightsPage() {
   const { showToast } = useRole();
   const [grievanceText, setGrievanceText] = useState("");
   const [submitted, setSubmitted] = useState<string[]>([]);
+  const [busyType, setBusyType] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [consents, setConsents] = useState<ConsentRecord[] | null>(null);
   const [isSignedIn, setIsSignedIn] = useState(false);
@@ -29,10 +30,14 @@ export default function DataRightsPage() {
           const data = (await res.json()) as { consents?: ConsentRecord[] };
           setIsSignedIn(true);
           setConsents(data.consents ?? []);
+          return;
         }
+        setError("Could not verify your consent history right now. Please try again shortly.");
       })
       .catch(() => {
-        if (active) setIsSignedIn(false);
+        if (active) {
+          setError("Network error while checking your consent history.");
+        }
       });
     return () => {
       active = false;
@@ -41,6 +46,7 @@ export default function DataRightsPage() {
 
   const submitRequest = async (type: string, label: string, details?: string) => {
     setError(null);
+    setBusyType(type);
     try {
       const res = await fetch(`/api/v1/privacy/${type}`, {
         method: "POST",
@@ -59,6 +65,8 @@ export default function DataRightsPage() {
     } catch {
       setError("Network error while submitting your request. Please try again.");
       return false;
+    } finally {
+      setBusyType(null);
     }
   };
 
@@ -94,10 +102,11 @@ export default function DataRightsPage() {
           {isSignedIn ? (
             <button
               type="button"
+              disabled={busyType === "access-requests"}
               onClick={() => submitRequest("access-requests", "Access Request")}
               className="gk-btn-outline text-xs"
             >
-              Submit Access Request
+              {busyType === "access-requests" ? "Submitting…" : "Submit Access Request"}
             </button>
           ) : (
             <Link href="/auth?next=/data-rights" className="gk-btn-outline text-xs inline-flex items-center gap-1.5">
@@ -117,10 +126,19 @@ export default function DataRightsPage() {
           {isSignedIn ? (
             <button
               type="button"
-              onClick={() => submitRequest("erasure-requests", "Erasure Request")}
+              disabled={busyType === "erasure-requests"}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    "Submit an account erasure request? Personal details will be anonymised once reviewed."
+                  )
+                ) {
+                  void submitRequest("erasure-requests", "Erasure Request");
+                }
+              }}
               className="gk-btn-outline text-xs border-[var(--red)]/30 text-[var(--red)]"
             >
-              Submit Erasure Request
+              {busyType === "erasure-requests" ? "Submitting…" : "Submit Erasure Request"}
             </button>
           ) : (
             <Link href="/auth?next=/data-rights" className="gk-btn-outline text-xs inline-flex items-center gap-1.5">
@@ -131,11 +149,12 @@ export default function DataRightsPage() {
       </div>
 
       <div className="gk-card p-5 space-y-3">
-        <div className="flex items-center gap-2 font-bold text-sm text-[var(--dark)]">
+        <label htmlFor="privacy-grievance-text" className="flex items-center gap-2 font-bold text-sm text-[var(--dark)]">
           <MessageSquareWarning className="w-4 h-4 text-[var(--amber)]" />
           File a Privacy Grievance
-        </div>
+        </label>
         <textarea
+          id="privacy-grievance-text"
           className="gk-input min-h-[88px]"
           placeholder="Describe your privacy concern or data correction request..."
           value={grievanceText}
@@ -143,14 +162,14 @@ export default function DataRightsPage() {
         />
         <button
           type="button"
-          disabled={!grievanceText.trim()}
+          disabled={!grievanceText.trim() || busyType === "grievances"}
           onClick={async () => {
             const ok = await submitRequest("grievances", "Privacy Grievance", grievanceText.trim());
             if (ok) setGrievanceText("");
           }}
           className="gk-btn-primary text-xs"
         >
-          Submit Grievance
+          {busyType === "grievances" ? "Submitting…" : "Submit Grievance"}
         </button>
       </div>
 

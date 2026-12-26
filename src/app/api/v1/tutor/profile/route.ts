@@ -12,7 +12,9 @@ import {
 import { cacheInvalidatePrefix } from "@/lib/server/cache";
 import { recordAbuseFlag } from "@/lib/server/fraud";
 import { isAreaAtDensityCap, recomputeTutorCompleteness } from "@/lib/server/governance";
+import { redactAadhaarDigits } from "@/lib/server/integrations";
 import { checkRateLimit } from "@/lib/server/rate-limit";
+import { existsPrivateObject } from "@/lib/server/storage";
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req, ["TUTOR"]);
@@ -24,7 +26,11 @@ export async function GET(req: NextRequest) {
   }
 
   const [rows] = await pool.query<RowDataPacket[]>(
-    "SELECT * FROM tutor_profiles WHERE user_id = ? LIMIT 1",
+    `SELECT id, user_id, city_id, agency_id, bio, years_experience, photo_s3_key,
+            stream, teaching_mode, class_type, availability_status, direct_access,
+            profile_completeness, response_rate, acceptance_rate, is_verified,
+            lead_count_today, lead_count_window
+     FROM tutor_profiles WHERE user_id = ? AND deleted_at IS NULL LIMIT 1`,
     [auth.user.sub]
   );
   if (rows.length === 0) return apiError("TUTOR_NOT_FOUND", "Tutor profile not found.", 404);
@@ -104,12 +110,12 @@ export async function PUT(req: NextRequest) {
     if (
       body.years_experience !== undefined &&
       body.years_experience !== null &&
-      (!Number.isFinite(Number(body.years_experience)) ||
+      (!Number.isInteger(Number(body.years_experience)) ||
         Number(body.years_experience) < 0 ||
         Number(body.years_experience) > 70)
     ) {
       await conn.rollback();
-      return apiError("VALIDATION_ERROR", "years_experience must be between 0 and 70.", 400);
+      return apiError("VALIDATION_ERROR", "years_experience must be an integer between 0 and 70.", 400);
     }
     if (body.photo_s3_key !== undefined && body.photo_s3_key !== null) {
       const pk = String(body.photo_s3_key);
@@ -120,15 +126,16 @@ export async function PUT(req: NextRequest) {
         !pk.includes("\\") &&
         (pk.startsWith(`tutors/${tutorId}/`) ||
           new RegExp(`^[a-zA-Z0-9._-]+/tutors/${tutorId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/`).test(pk));
-      if (!validPhotoKey) {
+      if (!validPhotoKey || !(await existsPrivateObject(pk))) {
         await conn.rollback();
         return apiError(
           "VALIDATION_ERROR",
-          "photo_s3_key must reference a private object key owned by your tutor account (never a public URL).",
+          "photo_s3_key must reference an existing uploaded file owned by your tutor account.",
           400
         );
       }
     }
+    const cleanBio = body.bio !== undefined ? redactAadhaarDigits(String(body.bio)) : null;
     if (body.bio !== undefined || body.years_experience !== undefined || body.photo_s3_key !== undefined) {
       await conn.query(
         `UPDATE tutor_profiles
@@ -136,7 +143,7 @@ export async function PUT(req: NextRequest) {
              years_experience = COALESCE(?, years_experience),
              photo_s3_key = COALESCE(?, photo_s3_key)
          WHERE id = ?`,
-        [body.bio ?? null, body.years_experience ?? null, body.photo_s3_key ?? null, tutorId]
+        [cleanBio, body.years_experience ?? null, body.photo_s3_key ?? null, tutorId]
       );
     }
     if (
@@ -162,72 +169,15 @@ export async function PUT(req: NextRequest) {
         [body.teaching_mode ?? null, body.class_type ?? null, tutorId]
       );
     }
-    if (Array.isArray(body.service_area_ids)) {
-      const uniqueAreaIds: string[] = Array.from(
-        new Set<string>(
-          body.service_area_ids.map((id: unknown) => String(id).trim()).filter(Boolean)
-        )
-      );
-      if (uniqueAreaIds.length > 5) {
-        await conn.rollback();
-        return apiError("SERVICE_AREA_LIMIT_REACHED", "Max 5 service areas allowed.", 422);
-      }
-      // Blueprint §13.4: Prevent bypassing density cap via service-area swap
-      for (const areaId of uniqueAreaIds) {
-        const capCheck = await isAreaAtDensityCap(conn, tutorId, areaId);
-        if (capCheck.capped) {
-          await conn.rollback();
-          return apiError("SERVICE_AREA_CAP_REACHED", capCheck.detail || "Service area density cap reached.", 422);
-        }
-      }
-      const resolvedAreas: Array<{ id: string; pincode: string; cityId: string }> = [];
-      const distinctCities = new Set<string>();
-      for (const areaId of uniqueAreaIds) {
-        const [areaRows] = await conn.query<RowDataPacket[]>(
-          "SELECT city_id, pincode FROM areas WHERE id = ? AND is_active = 1 LIMIT 1",
-          [areaId]
-        );
-        if (areaRows.length === 0) {
-          await conn.rollback();
-          return apiError("VALIDATION_ERROR", `Invalid or inactive service area: ${areaId}.`, 400);
-        }
-        const areaCityId = String(areaRows[0].city_id);
-        distinctCities.add(areaCityId);
-        resolvedAreas.push({ id: areaId, pincode: String(areaRows[0].pincode), cityId: areaCityId });
-      }
-      if (distinctCities.size > 1) {
-        await conn.rollback();
-        return apiError(
-          "SINGLE_CITY_VIOLATION",
-          "All service areas must belong to the same city.",
-          422
-        );
-      }
-      if (agencyCityId && distinctCities.size === 1 && !distinctCities.has(agencyCityId)) {
-        await conn.rollback();
-        return apiError(
-          "SINGLE_CITY_VIOLATION",
-          "Affiliated tutor service areas must remain inside their agency's assigned city.",
-          422
-        );
-      }
-      await conn.query("DELETE FROM tutor_service_areas WHERE tutor_id = ?", [tutorId]);
-      for (const area of resolvedAreas) {
-        await conn.query(
-          "INSERT INTO tutor_service_areas (id, tutor_id, area_id, pincode) VALUES (?, ?, ?, ?)",
-          [uuidv7(), tutorId, area.id, area.pincode]
-        );
-      }
-      if (resolvedAreas.length > 0) {
-        await conn.query("UPDATE tutor_profiles SET city_id = ? WHERE id = ?", [
-          resolvedAreas[0].cityId,
-          tutorId,
-        ]);
-      }
-      cacheInvalidatePrefix("search:tutors:");
-    }
+    let invalidatedSearch = false;
+    // Apply/validate subjects FIRST so density-cap checks run against the NEW subject+area set (prevents bypass).
     if (!isVerified && body.stream !== undefined) {
-      await conn.query("UPDATE tutor_profiles SET stream = ? WHERE id = ?", [body.stream, tutorId]);
+      const cleanStream = typeof body.stream === "string" ? body.stream.trim() : "";
+      if (!cleanStream || cleanStream.length > 50) {
+        await conn.rollback();
+        return apiError("VALIDATION_ERROR", "stream must be 1–50 characters.", 400);
+      }
+      await conn.query("UPDATE tutor_profiles SET stream = ? WHERE id = ?", [cleanStream, tutorId]);
     }
     if (!isVerified && Array.isArray(body.subjects)) {
       const seenPairs = new Set<string>();
@@ -267,10 +217,81 @@ export async function PUT(req: NextRequest) {
         );
       }
     }
+    if (Array.isArray(body.service_area_ids)) {
+      const uniqueAreaIds: string[] = Array.from(
+        new Set<string>(
+          body.service_area_ids.map((id: unknown) => String(id).trim()).filter(Boolean)
+        )
+      );
+      if (uniqueAreaIds.length > 5) {
+        await conn.rollback();
+        return apiError("SERVICE_AREA_LIMIT_REACHED", "Max 5 service areas allowed.", 422);
+      }
+      const resolvedAreas: Array<{ id: string; pincode: string; cityId: string }> = [];
+      const distinctCities = new Set<string>();
+      for (const areaId of uniqueAreaIds) {
+        const [areaRows] = await conn.query<RowDataPacket[]>(
+          "SELECT city_id, pincode FROM areas WHERE id = ? AND is_active = 1 LIMIT 1",
+          [areaId]
+        );
+        if (areaRows.length === 0) {
+          await conn.rollback();
+          return apiError("VALIDATION_ERROR", `Invalid or inactive service area: ${areaId}.`, 400);
+        }
+        const areaCityId = String(areaRows[0].city_id);
+        distinctCities.add(areaCityId);
+        resolvedAreas.push({ id: areaId, pincode: String(areaRows[0].pincode), cityId: areaCityId });
+      }
+      if (distinctCities.size > 1) {
+        await conn.rollback();
+        return apiError(
+          "SINGLE_CITY_VIOLATION",
+          "All service areas must belong to the same city.",
+          422
+        );
+      }
+      if (agencyCityId && distinctCities.size === 1 && !distinctCities.has(agencyCityId)) {
+        await conn.rollback();
+        return apiError(
+          "SINGLE_CITY_VIOLATION",
+          "Affiliated tutor service areas must remain inside their agency's assigned city.",
+          422
+        );
+      }
+      await conn.query("DELETE FROM tutor_service_areas WHERE tutor_id = ?", [tutorId]);
+      for (const area of resolvedAreas) {
+        await conn.query(
+          "INSERT INTO tutor_service_areas (id, tutor_id, area_id, pincode) VALUES (?, ?, ?, ?)",
+          [uuidv7(), tutorId, area.id, area.pincode]
+        );
+      }
+      await conn.query("UPDATE tutor_profiles SET city_id = ? WHERE id = ?", [
+        resolvedAreas.length > 0 ? resolvedAreas[0].cityId : null,
+        tutorId,
+      ]);
+      invalidatedSearch = true;
+    }
+    // Check density caps against the final post-update (subjects × areas) state before commit.
+    if (Array.isArray(body.service_area_ids) || (!isVerified && Array.isArray(body.subjects))) {
+      const [finalAreas] = await conn.query<RowDataPacket[]>(
+        "SELECT area_id FROM tutor_service_areas WHERE tutor_id = ?",
+        [tutorId]
+      );
+      for (const a of finalAreas) {
+        const capCheck = await isAreaAtDensityCap(conn, tutorId, String(a.area_id));
+        if (capCheck.capped) {
+          await conn.rollback();
+          return apiError("SERVICE_AREA_CAP_REACHED", capCheck.detail || "Service area density cap reached.", 422);
+        }
+      }
+    }
 
     // Recalculate completeness per exact Blueprint §2.3 formula (shared helper)
     const score = await recomputeTutorCompleteness(conn, tutorId);
     await conn.commit();
+    if (invalidatedSearch) {
+      cacheInvalidatePrefix("search:tutors:");
+    }
     await writeAuditLog({
       actorId: auth.user.sub,
       action: "TUTOR_PROFILE_UPDATED",

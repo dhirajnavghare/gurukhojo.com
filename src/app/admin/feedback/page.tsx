@@ -115,7 +115,7 @@ export default function AdminFeedbackPage() {
       </div>
 
       {error && (
-        <div className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
+        <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
           {error}
         </div>
       )}
@@ -161,6 +161,7 @@ export default function AdminFeedbackPage() {
               {item.status !== "RESOLVED" && (
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <input
+                    aria-label={`Admin reply for feedback ${item.id}`}
                     className="gk-input gk-input-sm flex-1 min-w-[200px]"
                     placeholder="Optional admin reply…"
                     maxLength={1000}

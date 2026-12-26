@@ -100,11 +100,18 @@ export async function POST(req: NextRequest) {
   }
 
   const areaId = uuidv7();
-  await pool.query(
-    `INSERT INTO areas (id, city_id, name, pincode, latitude, longitude, is_active, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [areaId, city_id, name.trim(), String(pincode), latitude, longitude, is_active ? 1 : 0, auth.user.sub]
-  );
+  try {
+    await pool.query(
+      `INSERT INTO areas (id, city_id, name, pincode, latitude, longitude, is_active, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [areaId, city_id, name.trim(), String(pincode), latitude, longitude, Boolean(is_active) ? 1 : 0, auth.user.sub]
+    );
+  } catch (err) {
+    if ((err as { code?: string }).code === "ER_DUP_ENTRY") {
+      return apiError("CONFLICT", `Area "${name.trim()}" already exists in this city.`, 409);
+    }
+    throw err;
+  }
   cacheInvalidatePrefix("search:");
   await writeAuditLog({
     actorId: auth.user.sub,

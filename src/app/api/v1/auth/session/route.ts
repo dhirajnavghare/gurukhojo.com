@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error_code: "NOT_FOUND", message: "User not found" }, { status: 404 });
   }
   const [tp] = await pool.query<RowDataPacket[]>(
-    "SELECT id, profile_completeness, is_verified, availability_status FROM tutor_profiles WHERE user_id = ? LIMIT 1",
+    "SELECT id, profile_completeness, is_verified, availability_status FROM tutor_profiles WHERE user_id = ? AND deleted_at IS NULL LIMIT 1",
     [auth.user.sub]
   );
   const [sp] = await pool.query<RowDataPacket[]>(
@@ -34,7 +34,7 @@ export async function GET(req: NextRequest) {
     [auth.user.sub]
   );
   const [ap] = await pool.query<RowDataPacket[]>(
-    "SELECT id FROM agency_profiles WHERE user_id = ? LIMIT 1",
+    "SELECT id FROM agency_profiles WHERE user_id = ? AND deleted_at IS NULL LIMIT 1",
     [auth.user.sub]
   );
   const [perms] = await pool.query<RowDataPacket[]>(

@@ -31,20 +31,30 @@ export async function PUT(req: NextRequest) {
     return apiError("VALIDATION_ERROR", "slots must be an array of up to 50 items.", 400);
   }
   const timeRe = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
+  const normalizeHhMmSs = (t: string) => (t.length === 5 ? `${t}:00` : t);
   const slots: Array<{ day_of_week: number | null; slot_start: string; slot_end: string }> = [];
   for (const raw of body.slots) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return apiError("VALIDATION_ERROR", "Each slot must be an object.", 400);
+    }
     const item = raw as { day_of_week?: unknown; slot_start?: unknown; slot_end?: unknown };
-    const dow =
-      item.day_of_week === null || item.day_of_week === undefined
-        ? null
-        : Number(item.day_of_week);
-    if (dow !== null && (!Number.isInteger(dow) || dow < 0 || dow > 6)) {
+    let dow: number | null;
+    if (item.day_of_week === null || item.day_of_week === undefined) {
+      dow = null;
+    } else if (typeof item.day_of_week === "number" && Number.isInteger(item.day_of_week) && item.day_of_week >= 0 && item.day_of_week <= 6) {
+      dow = item.day_of_week;
+    } else {
       return apiError("VALIDATION_ERROR", "day_of_week must be null or integer 0-6.", 400);
     }
-    const start = String(item.slot_start || "");
-    const end = String(item.slot_end || "");
-    if (!timeRe.test(start) || !timeRe.test(end) || start >= end) {
-      return apiError("VALIDATION_ERROR", "slot_start and slot_end must be valid HH:MM with start < end.", 400);
+    const rawStart = typeof item.slot_start === "string" ? item.slot_start.trim() : "";
+    const rawEnd = typeof item.slot_end === "string" ? item.slot_end.trim() : "";
+    if (!timeRe.test(rawStart) || !timeRe.test(rawEnd)) {
+      return apiError("VALIDATION_ERROR", "slot_start and slot_end must be valid HH:MM times.", 400);
+    }
+    const start = normalizeHhMmSs(rawStart);
+    const end = normalizeHhMmSs(rawEnd);
+    if (start >= end) {
+      return apiError("VALIDATION_ERROR", "slot_start must be earlier than slot_end.", 400);
     }
     slots.push({ day_of_week: dow, slot_start: start, slot_end: end });
   }

@@ -10,23 +10,19 @@ Thank you for helping improve **GuruKhojo** — an open-source, privacy-first lo
 
 ## Local Development Setup
 ```bash
-git clone https://github.com/your-org/gurukhojo.com.git
+git clone https://github.com/dhirajnavghare/gurukhojo.com.git
 cd gurukhojo.com
 cp .env.example .env.local
 npm ci
 npm run dev
 ```
 
-Without MySQL environment variables configured, the app runs smoothly using local preview data so frontend contributors can start immediately.
+Without MySQL environment variables configured, set `NEXT_PUBLIC_USE_MOCK_FALLBACK=true` in `.env.local` for local UI previews (keep `false` in staging & production so unconfigured backends fail closed with `503`).
 
 ## Before Opening a Pull Request
-Run all checks locally:
+Requires Node.js `>=22.18` for native `.mts` unit tests. Run the full quality gate locally:
 ```bash
-npm run typecheck
-npm run lint
-npm run test:unit
-npm run db:migrate:dry
-npm run build
+npm run quality-gate
 ```
 
 For API/page changes, also run the smoke test against a running server:
@@ -36,7 +32,7 @@ BASE_URL=http://localhost:3000 npm run test:smoke
 
 ## Database Migrations
 - Never edit an already-applied migration file (checksum drift protection in `scripts/migrate.mjs` will block deployment).
-- Always create a new sequential file, e.g. `database/mysql/migrations/004_your_change.sql`.
+- Always create a new sequential file, e.g. `database/mysql/migrations/016_your_change.sql`.
 - Test statement parsing with `npm run db:migrate:dry`.
 
 ## Commit & PR Guidelines

@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowRight,
   Atom,
@@ -127,6 +127,8 @@ export function HomeClient() {
   const [categories, setCategories] = useState<SubjectHierarchyFull[]>([]);
   const [tutors, setTutors] = useState<TutorCard[]>([]);
   const [tutorsLoaded, setTutorsLoaded] = useState(false);
+  const [tutorsError, setTutorsError] = useState<string | null>(null);
+  const [forbiddenDismissed, setForbiddenDismissed] = useState(false);
 
   // Hero inline search state
   const [subjectQuery, setSubjectQuery] = useState("");
@@ -139,6 +141,23 @@ export function HomeClient() {
   const [journeyTab, setJourneyTab] = useState<"STUDENT" | "TUTOR">("STUDENT");
   const [openFaq, setOpenFaq] = useState<number>(0);
 
+  const loadFeaturedTutors = useCallback(() => {
+    setTutorsLoaded(false);
+    setTutorsError(null);
+    searchTutors({})
+      .then(({ data }) => {
+        // Never fabricate tutor listings on homepage — display only real returned records
+        setTutors(data.tutors.slice(0, 3));
+      })
+      .catch(() => {
+        setTutors([]);
+        setTutorsError("Could not load approved tutors right now. Please try again shortly.");
+      })
+      .finally(() => {
+        setTutorsLoaded(true);
+      });
+  }, []);
+
   useEffect(() => {
     let active = true;
     fetchSearchData()
@@ -149,23 +168,12 @@ export function HomeClient() {
       })
       .catch(() => {});
 
-    searchTutors({})
-      .then(({ data }) => {
-        if (!active) return;
-        // Never fabricate tutor listings on homepage — display only real returned records
-        setTutors(data.tutors.slice(0, 3));
-      })
-      .catch(() => {
-        if (active) setTutors([]);
-      })
-      .finally(() => {
-        if (active) setTutorsLoaded(true);
-      });
+    loadFeaturedTutors();
 
     return () => {
       active = false;
     };
-  }, []);
+  }, [loadFeaturedTutors]);
 
   const levelOptions = useMemo<AutocompleteOption[]>(() => {
     const out: AutocompleteOption[] = [];
@@ -254,6 +262,12 @@ export function HomeClient() {
 
   return (
     <div className="space-y-16 sm:space-y-20">
+      <Suspense fallback={null}>
+        <ForbiddenBanner
+          dismissed={forbiddenDismissed}
+          onDismiss={() => setForbiddenDismissed(true)}
+        />
+      </Suspense>
       {/* 1. Dual-Purpose Hero */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 sm:pt-14">
         <div className="max-w-3xl space-y-4">
@@ -267,7 +281,7 @@ export function HomeClient() {
             Or Become One.
           </h1>
           <p className="text-base text-[var(--mid)] max-w-2xl leading-relaxed">
-            Browse platform-reviewed local tutors by subject, class, and locality with no login required. Your mobile number stays hidden until a tutor accepts your requirement.
+            Browse platform-reviewed local tutors by subject, class, and locality with no login required. Your contact details stay hidden until a tutor accepts your requirement.
           </p>
         </div>
 
@@ -284,7 +298,7 @@ export function HomeClient() {
                   For Students &amp; Parents
                 </span>
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--green-light)] text-[var(--green)]">
-                  <Lock className="w-3 h-3" /> Number Hidden Until Accept
+                  <Lock className="w-3 h-3" /> Contact Hidden Until Accept
                 </span>
               </div>
               <h2 className="text-2xl font-bold text-[var(--dark)]">
@@ -486,6 +500,18 @@ export function HomeClient() {
               <div key={i} className="gk-card p-5 h-44 animate-pulse bg-[var(--surface2)]" />
             ))}
           </div>
+        ) : tutorsError ? (
+          <div role="alert" className="gk-card p-8 text-center space-y-3 bg-[var(--white)]">
+            <h3 className="text-base font-bold text-[var(--dark)]">
+              Unable to load tutor listings
+            </h3>
+            <p className="text-sm text-[var(--mid)] max-w-md mx-auto">
+              {tutorsError}
+            </p>
+            <button type="button" onClick={loadFeaturedTutors} className="gk-btn-outline">
+              Retry
+            </button>
+          </div>
         ) : tutors.length === 0 ? (
           <div className="gk-card p-8 text-center space-y-3 bg-[var(--white)]">
             <div className="w-11 h-11 mx-auto rounded-full bg-[var(--brand-light)] text-[var(--brand)] flex items-center justify-center">
@@ -514,11 +540,12 @@ export function HomeClient() {
                   <div className="flex items-start gap-3">
                     <div className="w-12 h-12 rounded-full bg-[var(--brand-light)] text-[var(--brand)] font-bold text-sm flex items-center justify-center shrink-0">
                       {t.full_name
-                        .split(" ")
+                        .split(/\s+/)
+                        .filter(Boolean)
                         .map((w) => w[0])
                         .slice(0, 2)
                         .join("")
-                        .toUpperCase()}
+                        .toUpperCase() || "T"}
                     </div>
                     <div className="min-w-0">
                       <h3 className="text-base font-bold text-[var(--dark)] truncate">
@@ -729,6 +756,36 @@ export function HomeClient() {
           </div>
         </div>
       </section>
+    </div>
+  );
+}
+
+function ForbiddenBanner({
+  dismissed,
+  onDismiss,
+}: {
+  dismissed: boolean;
+  onDismiss: () => void;
+}) {
+  const searchParams = useSearchParams();
+  if (dismissed || searchParams.get("error") !== "forbidden") return null;
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
+      <div
+        role="alert"
+        className="rounded-xl bg-[var(--amber-light)] border border-[var(--amber)]/30 px-4 py-3 text-xs text-[var(--dark3)] flex items-center justify-between gap-3"
+      >
+        <span>
+          <strong>Access restricted:</strong> Your current account does not have permission to open that workspace page.
+        </span>
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="font-semibold text-[var(--brand)] hover:underline shrink-0 cursor-pointer"
+        >
+          Dismiss
+        </button>
+      </div>
     </div>
   );
 }

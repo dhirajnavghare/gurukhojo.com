@@ -69,7 +69,7 @@ export async function GET(req: NextRequest) {
   const [[activeTutors]] = await pool.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS cnt FROM tutor_profiles tp
      JOIN users u ON u.id = tp.user_id
-     WHERE tp.is_verified = 1 AND u.account_status = 'ACTIVE' AND tp.is_inactive = 0 AND tp.deleted_at IS NULL`
+     WHERE tp.is_verified = 1 AND u.account_status = 'ACTIVE' AND tp.is_inactive = 0 AND tp.deleted_at IS NULL AND u.deleted_at IS NULL`
   );
   const staleAcceptedHours = Math.max(1, await getNumericSetting(pool, "lead_stale_accepted_hours", 72));
   const [[pendingVer]] = await pool.query<RowDataPacket[]>(
@@ -83,7 +83,7 @@ export async function GET(req: NextRequest) {
     [staleAcceptedHours]
   );
   const [[esc]] = await pool.query<RowDataPacket[]>(
-    "SELECT COUNT(*) AS cnt FROM leads WHERE admin_notes LIKE '%[ESCALATED]%' AND status NOT IN ('CLOSED','CONVERTED')"
+    "SELECT COUNT(*) AS cnt FROM leads WHERE admin_notes LIKE '%[ESCALATED]%' AND status NOT IN ('CLOSED','CONVERTED') AND deleted_at IS NULL"
   );
   const [[tutorPerf]] = await pool.query<RowDataPacket[]>(
     `SELECT COALESCE(AVG(tp.response_rate), 0) AS avg_response_rate,
@@ -100,8 +100,9 @@ export async function GET(req: NextRequest) {
   );
   const [[complaints]] = await pool.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS total,
-            SUM(CASE WHEN status IN ('WARNING_ISSUED','RESOLVED_NO_ACTION','SUSPENDED') THEN 1 ELSE 0 END) AS resolved
-     FROM complaints`
+            SUM(CASE WHEN status IN ('WARNING_ISSUED','RESOLVED_NO_ACTION','SUSPENDED','CLOSED') THEN 1 ELSE 0 END) AS resolved
+     FROM complaints
+     WHERE deleted_at IS NULL`
   );
   const [fairnessRows] = await pool.query<RowDataPacket[]>(
     `SELECT la.tutor_id, u.full_name AS tutor_name,
@@ -158,7 +159,7 @@ export async function GET(req: NextRequest) {
   const [cityMetrics] = await pool.query<RowDataPacket[]>(
     `SELECT c.id, c.name AS city_name, c.is_active,
             (SELECT COUNT(*) FROM tutor_profiles tp JOIN users u ON u.id = tp.user_id
-             WHERE tp.city_id = c.id AND tp.is_verified = 1 AND u.account_status = 'ACTIVE' AND tp.deleted_at IS NULL) AS active_tutors,
+             WHERE tp.city_id = c.id AND tp.is_verified = 1 AND u.account_status = 'ACTIVE' AND tp.deleted_at IS NULL AND u.deleted_at IS NULL) AS active_tutors,
             (SELECT COUNT(*) FROM leads l JOIN student_requirements sr ON sr.id = l.requirement_id JOIN areas a ON a.id = sr.area_id
              WHERE a.city_id = c.id AND l.deleted_at IS NULL) AS total_leads,
             (SELECT COUNT(*) FROM leads l JOIN student_requirements sr ON sr.id = l.requirement_id JOIN areas a ON a.id = sr.area_id
@@ -190,6 +191,7 @@ export async function GET(req: NextRequest) {
      JOIN (
        SELECT lead_id, MIN(assigned_at) AS first_assigned_at
        FROM lead_assignments
+       WHERE assigned_at >= DATE_SUB(NOW(3), INTERVAL 30 DAY)
        GROUP BY lead_id
      ) first_la ON first_la.lead_id = l.id
      WHERE l.deleted_at IS NULL

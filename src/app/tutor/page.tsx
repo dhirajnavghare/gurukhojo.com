@@ -66,7 +66,7 @@ export default function TutorDashboardPage() {
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [acceptedContact, setAcceptedContact] = useState<Record<string, { name: string; mobile: string; email?: string | null }>>({});
   const [responseWindowMinutes, setResponseWindowMinutes] = useState(30);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState(0);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -111,6 +111,7 @@ export default function TutorDashboardPage() {
 
   useEffect(() => {
     void loadData();
+    setNowMs(Date.now());
     const timer = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [loadData]);
@@ -118,7 +119,11 @@ export default function TutorDashboardPage() {
   useEffect(() => {
     if (!flagLeadId) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setFlagLeadId(null);
+      if (e.key === "Escape") {
+        setFlagLeadId(null);
+        setFlagNote("");
+        setFlagCategory("FAKE_CONTACT");
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -288,15 +293,16 @@ export default function TutorDashboardPage() {
 
   const activeOffer =
     assignments.find((a) => a.status === "ASSIGNED" && a.lead_status === "ASSIGNED") ?? null;
-  const remainingSec = activeOffer
-    ? Math.max(
-        0,
-        Math.floor(
-          (new Date(activeOffer.assigned_at).getTime() + responseWindowMinutes * 60_000 - nowMs) /
-            1000
+  const remainingSec =
+    activeOffer && nowMs > 0
+      ? Math.max(
+          0,
+          Math.floor(
+            (new Date(activeOffer.assigned_at).getTime() + responseWindowMinutes * 60_000 - nowMs) /
+              1000
+          )
         )
-      )
-    : 0;
+      : 0;
   const mm = String(Math.floor(remainingSec / 60)).padStart(2, "0");
   const ss = String(remainingSec % 60).padStart(2, "0");
 
@@ -437,6 +443,8 @@ export default function TutorDashboardPage() {
                   const contactLabel =
                     revealMobile || revealEmail
                       ? `${revealName}${revealName ? " · " : ""}${revealMobile || revealEmail}`
+                      : item.status === "ACCEPTED"
+                      ? "Contact hidden by policy"
                       : "Hidden until accepted";
                   const canDemo = item.status === "ACCEPTED" && item.lead_status === "ACCEPTED";
                   const canConvert = item.status === "ACCEPTED" && (item.lead_status === "ACCEPTED" || item.lead_status === "DEMO_SCHEDULED");
@@ -551,7 +559,11 @@ export default function TutorDashboardPage() {
                 </div>
               ) : (
                 <div className="flex gap-2">
+                  <label htmlFor={`comp-resp-${c.id}`} className="sr-only">
+                    Response to complaint
+                  </label>
                   <input
+                    id={`comp-resp-${c.id}`}
                     className="gk-input text-xs flex-1"
                     placeholder="Write your response for Admin review…"
                     value={complaintDrafts[c.id] || ""}
@@ -579,29 +591,63 @@ export default function TutorDashboardPage() {
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
         >
           <div className="gk-card w-full max-w-md p-5 space-y-3">
-            <h2 id="flag-lead-title" className="text-base font-bold text-[var(--dark)]">
-              Flag Fraudulent or Abusive Lead
-            </h2>
+            <div className="flex items-start justify-between gap-2">
+              <h2 id="flag-lead-title" className="text-base font-bold text-[var(--dark)]">
+                Flag Fraudulent or Abusive Lead
+              </h2>
+              <button
+                type="button"
+                aria-label="Close flag modal"
+                onClick={() => {
+                  setFlagLeadId(null);
+                  setFlagNote("");
+                  setFlagCategory("FAKE_CONTACT");
+                }}
+                className="p-1.5 rounded-lg hover:bg-[var(--surface2)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
             <p className="text-xs text-[var(--mid)]">
               This pauses the lead and sends it immediately to Main Admin review.
             </p>
-            <select
-              className="gk-input text-xs"
-              value={flagCategory}
-              onChange={(e) => setFlagCategory(e.target.value as "FAKE_CONTACT" | "SPAM_PRANK" | "ABUSIVE_COMMUNICATION")}
-            >
-              <option value="FAKE_CONTACT">Fake or unreachable contact info</option>
-              <option value="SPAM_PRANK">Spam or prank submission</option>
-              <option value="ABUSIVE_COMMUNICATION">Abusive or threatening communication</option>
-            </select>
-            <textarea
-              className="gk-input min-h-[80px] text-xs"
-              placeholder="Brief details for Main Admin (optional)"
-              value={flagNote}
-              onChange={(e) => setFlagNote(e.target.value)}
-            />
+            <div>
+              <label htmlFor="flag-category" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                Category
+              </label>
+              <select
+                id="flag-category"
+                className="gk-input text-xs"
+                value={flagCategory}
+                onChange={(e) => setFlagCategory(e.target.value as "FAKE_CONTACT" | "SPAM_PRANK" | "ABUSIVE_COMMUNICATION")}
+              >
+                <option value="FAKE_CONTACT">Fake or unreachable contact info</option>
+                <option value="SPAM_PRANK">Spam or prank submission</option>
+                <option value="ABUSIVE_COMMUNICATION">Abusive or threatening communication</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="flag-note" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                Details (optional)
+              </label>
+              <textarea
+                id="flag-note"
+                className="gk-input min-h-[80px] text-xs"
+                placeholder="Brief details for Main Admin (optional)"
+                value={flagNote}
+                onChange={(e) => setFlagNote(e.target.value)}
+              />
+            </div>
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setFlagLeadId(null)} className="gk-btn-outline text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setFlagLeadId(null);
+                  setFlagNote("");
+                  setFlagCategory("FAKE_CONTACT");
+                }}
+                className="gk-btn-outline text-xs"
+              >
                 Cancel
               </button>
               <button

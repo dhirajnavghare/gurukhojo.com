@@ -116,6 +116,17 @@ export async function DELETE(
     await conn.query("UPDATE agency_profiles SET deleted_at = NOW(3) WHERE id = ?", [id]);
     await conn.query("UPDATE users SET account_status = 'DELETED', deleted_at = NOW(3) WHERE id = ?", [userId]);
     await conn.query("UPDATE sessions SET revoked_at = NOW(3) WHERE user_id = ? AND revoked_at IS NULL", [userId]);
+    // Also revoke & suspend agency-scoped STAFF accounts so deleted agencies leave zero active operators.
+    const [agencyStaff] = await conn.query<RowDataPacket[]>(
+      "SELECT DISTINCT user_id FROM staff_permissions WHERE module_key = ?",
+      [`AGENCY:${id}`]
+    );
+    if (agencyStaff.length > 0) {
+      const staffIds = agencyStaff.map((s) => String(s.user_id));
+      await conn.query("UPDATE users SET account_status = 'SUSPENDED' WHERE id IN (?) AND role = 'STAFF' AND deleted_at IS NULL", [staffIds]);
+      await conn.query("UPDATE sessions SET revoked_at = NOW(3) WHERE user_id IN (?) AND revoked_at IS NULL", [staffIds]);
+      await conn.query("DELETE FROM staff_permissions WHERE module_key = ?", [`AGENCY:${id}`]);
+    }
     await conn.commit();
     cacheInvalidatePrefix("search:tutors:");
 

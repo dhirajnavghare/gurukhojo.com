@@ -11,6 +11,7 @@ import {
 } from "@/lib/server/auth";
 import { redactAadhaarDigits } from "@/lib/server/integrations";
 import { notifyMainAdmins, notifyUserWithRetry } from "@/lib/server/governance";
+import { checkRateLimit } from "@/lib/server/rate-limit";
 
 const VALID_CATEGORIES = new Set([
   "NO_RESPONSE",
@@ -27,16 +28,26 @@ export async function POST(req: NextRequest) {
   }
   const auth = await requireAuth(req, ["STUDENT", "TUTOR"]);
   if ("error" in auth) return auth.error;
+  const rl = checkRateLimit(`complaint:${auth.user.sub}`, 5, 60 * 60 * 1000);
+  if (!rl.allowed) {
+    return apiError("RATE_LIMIT_EXCEEDED", `Too many complaints submitted. Retry in ${rl.retryAfterSecs}s.`, 429);
+  }
   const { against_tutor_id, lead_id, category = "OTHER", description } = (await req.json().catch(() => ({}))) as {
     against_tutor_id?: string;
     lead_id?: string;
     category?: string;
     description?: string;
   };
-  if (!against_tutor_id || !description || !description.trim() || description.length > 2000) {
-    return apiError("VALIDATION_ERROR", "against_tutor_id and description (max 2000 chars) are required.", 400);
+  const cleanTutorId = typeof against_tutor_id === "string" ? against_tutor_id.trim() : "";
+  const cleanLeadId = typeof lead_id === "string" && lead_id.trim() ? lead_id.trim() : null;
+  const cleanDesc = typeof description === "string" ? description.trim() : "";
+  if (!cleanTutorId || !cleanDesc || cleanDesc.length > 2000) {
+    return apiError("VALIDATION_ERROR", "against_tutor_id and description (1-2000 chars) are required.", 400);
   }
-  const cleanCategory = VALID_CATEGORIES.has(category) ? category : "OTHER";
+  if (auth.user.role === "STUDENT" && !cleanLeadId) {
+    return apiError("VALIDATION_ERROR", "lead_id is required to file a student complaint.", 400);
+  }
+  const cleanCategory = typeof category === "string" && VALID_CATEGORIES.has(category) ? category : "OTHER";
   const pool = getMysqlPool();
   if (!pool) {
     if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
@@ -47,8 +58,8 @@ export async function POST(req: NextRequest) {
   const [tutor] = await pool.query<RowDataPacket[]>(
     `SELECT tp.user_id, u.mobile, u.email
      FROM tutor_profiles tp JOIN users u ON u.id = tp.user_id
-     WHERE tp.id = ? LIMIT 1`,
-    [against_tutor_id]
+     WHERE tp.id = ? AND tp.deleted_at IS NULL LIMIT 1`,
+    [cleanTutorId]
   );
   if (tutor.length === 0) {
     return apiError("TUTOR_NOT_FOUND", "Target tutor not found.", 404);
@@ -57,14 +68,14 @@ export async function POST(req: NextRequest) {
     return apiError("VALIDATION_ERROR", "Cannot file a complaint against yourself.", 400);
   }
 
-  // §14.1: Students can only complain about a lead after it is Accepted or Closed
-  if (lead_id && auth.user.role === "STUDENT") {
+  // §14.1: Verify lead ownership AND relationship to the target tutor
+  if (cleanLeadId && auth.user.role === "STUDENT") {
     const [leadRows] = await pool.query<RowDataPacket[]>(
-      `SELECT l.status, sr.user_id
+      `SELECT l.status, l.accepted_by_tutor_id, sr.user_id
        FROM leads l
        JOIN student_requirements sr ON sr.id = l.requirement_id
        WHERE l.id = ? AND l.deleted_at IS NULL LIMIT 1`,
-      [lead_id]
+      [cleanLeadId]
     );
     if (leadRows.length === 0 || leadRows[0].user_id !== auth.user.sub) {
       return apiError("FORBIDDEN", "Lead not found for your student account.", 403);
@@ -77,26 +88,40 @@ export async function POST(req: NextRequest) {
         400
       );
     }
+    if (String(leadRows[0].accepted_by_tutor_id || "") !== cleanTutorId) {
+      return apiError("VALIDATION_ERROR", "against_tutor_id does not match the tutor assigned to this lead.", 400);
+    }
+  } else if (cleanLeadId && auth.user.role === "TUTOR") {
+    const [asgnRows] = await pool.query<RowDataPacket[]>(
+      `SELECT l.id FROM leads l
+       JOIN lead_assignments la ON la.lead_id = l.id
+       JOIN tutor_profiles tp ON tp.id = la.tutor_id
+       WHERE l.id = ? AND tp.user_id = ? AND l.deleted_at IS NULL LIMIT 1`,
+      [cleanLeadId, auth.user.sub]
+    );
+    if (asgnRows.length === 0) {
+      return apiError("FORBIDDEN", "Referenced lead was not assigned to your account.", 403);
+    }
   }
 
   const id = uuidv7();
   await pool.query(
     `INSERT INTO complaints (id, against_tutor_id, filed_by, lead_id, category, description, status)
      VALUES (?, ?, ?, ?, ?, ?, 'OPEN')`,
-    [id, against_tutor_id, auth.user.sub, lead_id ?? null, cleanCategory, redactAadhaarDigits(description.trim())]
+    [id, cleanTutorId, auth.user.sub, cleanLeadId, cleanCategory, redactAadhaarDigits(cleanDesc)]
   );
   await writeAuditLog({
     actorId: auth.user.sub,
     action: "COMPLAINT_FILED",
     entityType: "complaints",
     entityId: id,
-    newValue: { against_tutor_id, lead_id: lead_id ?? null, category: cleanCategory },
+    newValue: { against_tutor_id: cleanTutorId, lead_id: cleanLeadId, category: cleanCategory },
     ipAddress: getClientIp(req),
   });
   await notifyMainAdmins(
     pool,
     "New Complaint Filed",
-    `Category: ${cleanCategory} against tutor ${against_tutor_id}.`,
+    `Category: ${cleanCategory} against tutor ${cleanTutorId}.`,
     { complaint_id: id }
   );
   // §15.3: Notify tutor without exposing complainant PII so they can submit a response

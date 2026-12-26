@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
-import { apiError, isDemoModeAllowed, resolveAgencyScope } from "@/lib/server/auth";
+import { apiError, hasStaffModulePermission, isDemoModeAllowed, resolveAgencyScope } from "@/lib/server/auth";
 
 /**
  * GET /api/v1/agency/complaints — Blueprint §5 Row 11:
- * Agency Admin (and AGENCY:<id> scoped Staff) view complaints about affiliated tutors only.
+ * Agency Admin (and AGENCY:<id> scoped Staff with COMPLAINT_MGMT) view complaints about affiliated tutors only.
  * Never returns complainant PII.
  */
 export async function GET(req: NextRequest) {
@@ -16,6 +16,9 @@ export async function GET(req: NextRequest) {
   if (!pool) {
     if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
     return NextResponse.json({ complaints: [] });
+  }
+  if (!scope.isAgencyAdmin && !(await hasStaffModulePermission(pool, scope.user.sub, "COMPLAINT_MGMT"))) {
+    return apiError("FORBIDDEN", "Missing required module permission: COMPLAINT_MGMT.", 403);
   }
 
   const [rows] = await pool.query<RowDataPacket[]>(

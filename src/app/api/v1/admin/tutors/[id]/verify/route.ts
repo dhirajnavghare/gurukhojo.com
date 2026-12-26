@@ -47,7 +47,7 @@ export async function POST(
   try {
     await conn.beginTransaction();
     const [tp] = await conn.query<RowDataPacket[]>(
-      `SELECT tp.user_id, u.mobile, u.email, u.account_status
+      `SELECT tp.user_id, tp.profile_completeness, tp.is_verified, u.mobile, u.email, u.account_status
        FROM tutor_profiles tp
        JOIN users u ON u.id = tp.user_id
        WHERE tp.id = ? AND tp.deleted_at IS NULL AND u.deleted_at IS NULL
@@ -59,9 +59,30 @@ export async function POST(
       return apiError("TUTOR_NOT_FOUND", "Tutor not found.", 404);
     }
     const userId = tp[0].user_id;
+    const currentStatus = String(tp[0].account_status);
     let finalDecision = decision;
 
     if (decision === "APPROVE") {
+      if (!["PENDING", "UNDER_REVIEW", "WAITLIST", "REJECTED"].includes(currentStatus)) {
+        await conn.rollback();
+        return apiError("CONFLICT", `Cannot approve tutor in ${currentStatus} status.`, 409);
+      }
+      if (Number(tp[0].profile_completeness) < 100) {
+        await conn.rollback();
+        return apiError("PROFILE_INCOMPLETE", "Tutor profile must reach 100% completeness before approval.", 422);
+      }
+      const [[unredacted]] = await conn.query<RowDataPacket[]>(
+        "SELECT COUNT(*) AS cnt FROM tutor_documents WHERE tutor_id = ? AND status = 'MANUAL_REDACTION_REQUIRED'",
+        [id]
+      );
+      if (Number(unredacted?.cnt ?? 0) > 0) {
+        await conn.rollback();
+        return apiError(
+          "CONFLICT",
+          "Complete manual ID redaction in /staff before approving this tutor.",
+          409
+        );
+      }
       const capped = await isTutorAtDensityCap(conn, id);
       if (capped) {
         await conn.query("UPDATE users SET account_status = 'WAITLIST' WHERE id = ?", [userId]);
@@ -79,7 +100,7 @@ export async function POST(
       await conn.query("UPDATE users SET account_status = 'SUSPENDED' WHERE id = ?", [userId]);
       await conn.query("UPDATE sessions SET revoked_at = NOW(3) WHERE user_id = ? AND revoked_at IS NULL", [userId]);
     } else if (decision === "REINSTATE") {
-      if (String(tp[0].account_status) !== "SUSPENDED") {
+      if (currentStatus !== "SUSPENDED") {
         await conn.rollback();
         return apiError(
           "CONFLICT",
@@ -87,7 +108,19 @@ export async function POST(
           409
         );
       }
-      await conn.query("UPDATE users SET account_status = 'ACTIVE' WHERE id = ?", [userId]);
+      if (Boolean(tp[0].is_verified)) {
+        const capped = await isTutorAtDensityCap(conn, id);
+        if (capped) {
+          await conn.query("UPDATE users SET account_status = 'WAITLIST' WHERE id = ?", [userId]);
+          finalDecision = "WAITLIST";
+        } else {
+          await conn.query("UPDATE users SET account_status = 'ACTIVE' WHERE id = ?", [userId]);
+        }
+      } else {
+        const restored = Number(tp[0].profile_completeness) >= 100 ? "UNDER_REVIEW" : "PENDING";
+        await conn.query("UPDATE users SET account_status = ? WHERE id = ?", [restored, userId]);
+        finalDecision = restored;
+      }
     }
 
     await conn.commit();

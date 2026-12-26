@@ -275,24 +275,21 @@ export function buildConfigFromSettings(rows: Record<string, unknown>): Adaptive
       paymentsEnabled: asBool(rows.provider_payments_enabled, d.providers.paymentsEnabled),
     },
     business: {
-      lead_response_window_minutes: asNum(rows.lead_response_window_minutes, d.business.lead_response_window_minutes),
-      lead_escalation_hours: asNum(rows.lead_escalation_hours, d.business.lead_escalation_hours),
-      lead_stale_accepted_hours: asNum(rows.lead_stale_accepted_hours, d.business.lead_stale_accepted_hours),
-      lead_expiry_hours: asNum(rows.lead_expiry_hours, d.business.lead_expiry_hours),
-      match_radius_km: asNum(rows.match_radius_km, d.business.match_radius_km),
-      tutor_cooldown_hourly_max: asNum(rows.tutor_cooldown_hourly_max, d.business.tutor_cooldown_hourly_max),
-      tutor_cooldown_daily_max: asNum(rows.tutor_cooldown_daily_max, d.business.tutor_cooldown_daily_max),
-      tutor_inactivity_days: asNum(rows.tutor_inactivity_days, d.business.tutor_inactivity_days),
-      tutor_busy_max_hours: asNum(rows.tutor_busy_max_hours, d.business.tutor_busy_max_hours),
-      complaint_suspension_threshold: asNum(
-        rows.complaint_suspension_threshold,
-        d.business.complaint_suspension_threshold
-      ),
-      ocr_min_confidence: asNum(rows.ocr_min_confidence, d.business.ocr_min_confidence),
-      otp_hourly_limit: asNum(rows.otp_hourly_limit, d.business.otp_hourly_limit),
-      lead_submit_hourly_limit: asNum(rows.lead_submit_hourly_limit, d.business.lead_submit_hourly_limit),
-      student_pii_retention_months: asNum(rows.student_pii_retention_months, d.business.student_pii_retention_months),
-      audit_log_retention_months: asNum(rows.audit_log_retention_months, d.business.audit_log_retention_months),
+      lead_response_window_minutes: Math.min(240, Math.max(5, Math.round(asNum(rows.lead_response_window_minutes, d.business.lead_response_window_minutes)))),
+      lead_escalation_hours: Math.min(72, Math.max(1, Math.round(asNum(rows.lead_escalation_hours, d.business.lead_escalation_hours)))),
+      lead_stale_accepted_hours: Math.min(336, Math.max(6, Math.round(asNum(rows.lead_stale_accepted_hours, d.business.lead_stale_accepted_hours)))),
+      lead_expiry_hours: Math.min(168, Math.max(1, Math.round(asNum(rows.lead_expiry_hours, d.business.lead_expiry_hours)))),
+      match_radius_km: Math.min(50, Math.max(1, Math.round(asNum(rows.match_radius_km, d.business.match_radius_km)))),
+      tutor_cooldown_hourly_max: Math.min(30, Math.max(1, Math.round(asNum(rows.tutor_cooldown_hourly_max, d.business.tutor_cooldown_hourly_max)))),
+      tutor_cooldown_daily_max: Math.min(100, Math.max(1, Math.round(asNum(rows.tutor_cooldown_daily_max, d.business.tutor_cooldown_daily_max)))),
+      tutor_inactivity_days: Math.min(365, Math.max(7, Math.round(asNum(rows.tutor_inactivity_days, d.business.tutor_inactivity_days)))),
+      tutor_busy_max_hours: Math.min(168, Math.max(1, Math.round(asNum(rows.tutor_busy_max_hours, d.business.tutor_busy_max_hours)))),
+      complaint_suspension_threshold: Math.min(20, Math.max(1, Math.round(asNum(rows.complaint_suspension_threshold, d.business.complaint_suspension_threshold)))),
+      ocr_min_confidence: Math.min(99, Math.max(50, Math.round(asNum(rows.ocr_min_confidence, d.business.ocr_min_confidence)))),
+      otp_hourly_limit: Math.min(30, Math.max(1, Math.round(asNum(rows.otp_hourly_limit, d.business.otp_hourly_limit)))),
+      lead_submit_hourly_limit: Math.min(20, Math.max(1, Math.round(asNum(rows.lead_submit_hourly_limit, d.business.lead_submit_hourly_limit)))),
+      student_pii_retention_months: Math.min(120, Math.max(1, Math.round(asNum(rows.student_pii_retention_months, d.business.student_pii_retention_months)))),
+      audit_log_retention_months: Math.min(120, Math.max(6, Math.round(asNum(rows.audit_log_retention_months, d.business.audit_log_retention_months)))),
     },
     regional: {
       timezone: asStr(rows.regional_timezone, d.regional.timezone),
@@ -625,7 +622,28 @@ export function validateSettingChange(
     if (!Number.isFinite(num) || num < min || num > max) {
       return { ok: false, error: `${key} must be a number between ${min} and ${max}.`, affectedFeatures };
     }
-    return { ok: true, normalized: Math.round(num), affectedFeatures };
+    const normalized = Math.round(num);
+    if (key === "lead_response_window_minutes") {
+      const expiryHours = Math.round(asNum(currentSettings.lead_expiry_hours, DEFAULT_ADAPTIVE_CONFIG.business.lead_expiry_hours));
+      if (normalized > expiryHours * 60) {
+        return {
+          ok: false,
+          error: `lead_response_window_minutes (${normalized}) cannot exceed lead_expiry_hours (${expiryHours}h = ${expiryHours * 60}m).`,
+          affectedFeatures,
+        };
+      }
+    }
+    if (key === "lead_expiry_hours") {
+      const respMins = Math.round(asNum(currentSettings.lead_response_window_minutes, DEFAULT_ADAPTIVE_CONFIG.business.lead_response_window_minutes));
+      if (normalized * 60 < respMins) {
+        return {
+          ok: false,
+          error: `lead_expiry_hours (${normalized}h) cannot be shorter than lead_response_window_minutes (${respMins}m).`,
+          affectedFeatures,
+        };
+      }
+    }
+    return { ok: true, normalized, affectedFeatures };
   }
 
   if (key in ENUM_ALLOWED) {
@@ -668,7 +686,7 @@ export function validateSettingChange(
     if (key === "provider_storage_mode" && upper === "S3" && !env.s3) {
       return {
         ok: false,
-        error: "Cannot select S3 storage mode without S3_BUCKET_STAGING / S3_BUCKET_PERMANENT env vars.",
+        error: "S3 storage adapter is not yet implemented in this build; keep LOCAL_PRIVATE.",
         affectedFeatures,
       };
     }
@@ -698,7 +716,17 @@ export function validateSettingChange(
     if (typeof value !== "string" || !value.trim() || value.length > 40) {
       return { ok: false, error: `${key} must be a non-empty string up to 40 characters.`, affectedFeatures };
     }
-    return { ok: true, normalized: value.trim(), affectedFeatures };
+    const clean = value.trim();
+    if (key === "regional_currency" && !/^[A-Z]{3}$/.test(clean)) {
+      return { ok: false, error: "regional_currency must be a 3-letter ISO 4217 uppercase code (e.g. INR).", affectedFeatures };
+    }
+    if (key === "regional_default_locale" && !/^[a-z]{2}(-[A-Z]{2})?$/.test(clean)) {
+      return { ok: false, error: "regional_default_locale must be a valid BCP-47 locale (e.g. en-IN).", affectedFeatures };
+    }
+    if (key === "regional_timezone" && !/^[A-Za-z_]+\/[A-Za-z0-9_+-]+(\/[A-Za-z0-9_+-]+)?$/.test(clean)) {
+      return { ok: false, error: "regional_timezone must be a valid IANA timezone (e.g. Asia/Kolkata).", affectedFeatures };
+    }
+    return { ok: true, normalized: clean, affectedFeatures };
   }
 
   return { ok: false, error: `Unknown setting key: ${key}.`, affectedFeatures };

@@ -43,7 +43,9 @@ export async function GET(
 
   let actorId: string;
   let actorRole: string;
-  if (signedUid || signedExp || signedSig) {
+  let sessionJti: string | null = null;
+  const signedJti = sp.get("jti");
+  if (signedUid || signedExp || signedSig || signedJti) {
     if (!signedUid || !signedExp || !signedSig) {
       return apiError("FORBIDDEN", "Invalid signed document URL.", 403);
     }
@@ -51,9 +53,22 @@ export async function GET(
     if (!Number.isFinite(expMs) || expMs <= Date.now() || expMs > Date.now() + 10 * 60_000) {
       return apiError("FORBIDDEN", "Signed document URL has expired.", 403);
     }
-    const expectedSig = hmacKeyedHash(`doc-dl:${id}:${signedUid}:${signedExp}`);
+    const expectedSig = signedJti
+      ? hmacKeyedHash(`doc-dl:${id}:${signedUid}:${signedExp}:${signedJti}`)
+      : hmacKeyedHash(`doc-dl:${id}:${signedUid}:${signedExp}`);
     if (!safeEqual(signedSig, expectedSig)) {
       return apiError("FORBIDDEN", "Invalid signed document URL signature.", 403);
+    }
+    if (signedJti) {
+      const [sRows] = await pool.query<RowDataPacket[]>(
+        `SELECT id FROM sessions
+         WHERE token_hash = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > NOW(3)
+         LIMIT 1`,
+        [hmacKeyedHash(`session-jti:${signedJti}`), signedUid]
+      );
+      if (sRows.length === 0) {
+        return apiError("FORBIDDEN", "Session expired or revoked.", 403);
+      }
     }
     const [uRows] = await pool.query<RowDataPacket[]>(
       "SELECT id, role, account_status, deleted_at FROM users WHERE id = ? LIMIT 1",
@@ -74,10 +89,11 @@ export async function GET(
     if ("error" in auth) return auth.error;
     actorId = auth.user.sub;
     actorRole = auth.user.role;
+    sessionJti = auth.user.jti || null;
   }
 
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT td.id, td.doc_type, td.s3_key, td.original_name, td.mime_type, tp.user_id
+    `SELECT td.id, td.doc_type, td.s3_key, td.original_name, td.mime_type, tp.user_id, tp.deleted_at AS tutor_deleted_at
      FROM tutor_documents td
      JOIN tutor_profiles tp ON tp.id = td.tutor_id
      WHERE td.id = ? LIMIT 1`,
@@ -86,8 +102,8 @@ export async function GET(
   if (rows.length === 0) return apiError("NOT_FOUND", "Document not found.", 404);
   const doc = rows[0];
 
-  if (actorRole === "TUTOR" && doc.user_id !== actorId) {
-    return apiError("FORBIDDEN", "You can only access your own documents.", 403);
+  if (actorRole === "TUTOR" && (doc.user_id !== actorId || doc.tutor_deleted_at !== null)) {
+    return apiError("FORBIDDEN", "You can only access your own active documents.", 403);
   }
   if (actorRole === "STAFF") {
     if (await isAgencyScopedStaff(pool, actorId)) {
@@ -108,9 +124,13 @@ export async function GET(
 
   if (sp.get("mode") === "url") {
     const exp = Date.now() + SIGNED_URL_TTL_SECONDS * 1000;
-    const sig = hmacKeyedHash(`doc-dl:${id}:${actorId}:${exp}`);
+    const jtiPart = sessionJti || "";
+    const sig = jtiPart
+      ? hmacKeyedHash(`doc-dl:${id}:${actorId}:${exp}:${jtiPart}`)
+      : hmacKeyedHash(`doc-dl:${id}:${actorId}:${exp}`);
+    const jtiQs = jtiPart ? `&jti=${encodeURIComponent(jtiPart)}` : "";
     return NextResponse.json({
-      url: `/api/v1/tutor/documents/${encodeURIComponent(id)}/download?uid=${encodeURIComponent(actorId)}&exp=${exp}&sig=${sig}`,
+      url: `/api/v1/tutor/documents/${encodeURIComponent(id)}/download?uid=${encodeURIComponent(actorId)}&exp=${exp}${jtiQs}&sig=${sig}`,
       expires_at: new Date(exp).toISOString(),
       expires_in_seconds: SIGNED_URL_TTL_SECONDS,
     });

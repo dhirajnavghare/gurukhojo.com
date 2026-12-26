@@ -33,6 +33,11 @@ yarn-error.log*
 # local env files
 .env*.local
 .env
+.env.production
+.env.staging
+
+# deploy / verification JSON reports
+*-report.json
 
 # vercel
 .vercel

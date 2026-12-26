@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import net from "node:net";
 import nodemailer from "nodemailer";
 import { GSTIN_REGEX } from "@/lib/types";
@@ -26,7 +27,13 @@ export async function sendSms(params: {
   }
 
   try {
-    const templateId = params.templateId || process.env.MSG91_TEMPLATE_ID_OTP;
+    const templateId = params.templateId;
+    if (!templateId) {
+      console.info(
+        `[SMS:SKIPPED] Missing DLT template ID for +91${params.mobile.slice(0, 2)}****${params.mobile.slice(-4)}`
+      );
+      return { delivered: false, provider: "log" };
+    }
     const res = await fetch("https://control.msg91.com/api/v5/flow/", {
       method: "POST",
       signal: AbortSignal.timeout(5000), // Fail fast in 5s to protect shared Node worker slots
@@ -72,6 +79,12 @@ export async function scanBufferWithClamAV(
   return new Promise((resolve) => {
     const socket = net.createConnection({ host, port });
     let response = "";
+    let settled = false;
+    const done = (res: { clean: boolean; scanner: "clamav"; detail: string }) => {
+      if (settled) return;
+      settled = true;
+      resolve(res);
+    };
     socket.setTimeout(15000);
 
     socket.on("connect", () => {
@@ -90,26 +103,33 @@ export async function scanBufferWithClamAV(
     });
 
     socket.on("end", () => {
-      const clean = !response.includes("FOUND");
-      resolve({ clean, scanner: "clamav", detail: response.trim() || "OK" });
+      const trimmed = response.replace(/\0/g, "").trim();
+      const clean = /^stream:\s*OK$/i.test(trimmed);
+      done({ clean, scanner: "clamav", detail: trimmed || "Empty ClamAV response" });
+    });
+
+    socket.on("close", () => {
+      const trimmed = response.replace(/\0/g, "").trim();
+      const clean = /^stream:\s*OK$/i.test(trimmed);
+      done({ clean, scanner: "clamav", detail: trimmed || "ClamAV connection closed without OK" });
     });
 
     socket.on("timeout", () => {
       socket.destroy();
-      resolve({ clean: false, scanner: "clamav", detail: "ClamAV scan timeout" });
+      done({ clean: false, scanner: "clamav", detail: "ClamAV scan timeout" });
     });
 
     socket.on("error", (err) => {
-      resolve({ clean: false, scanner: "clamav", detail: err.message });
+      done({ clean: false, scanner: "clamav", detail: err.message });
     });
   });
 }
 
 /** Generate a private staging object key — never store raw public S3 URLs. */
 export function buildPrivateDocKey(tutorId: string, originalName: string): string {
-  const safe = originalName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80);
+  const safe = originalName.replace(/[^a-zA-Z0-9._-]/g, "_").replace(/\.{2,}/g, ".").slice(0, 80) || "file";
   const bucket = process.env.S3_BUCKET_STAGING || "gurukhojo-docs-staging";
-  return `${bucket}/tutors/${tutorId}/${Date.now()}_${safe}`;
+  return `${bucket}/tutors/${tutorId}/${Date.now()}_${crypto.randomBytes(4).toString("hex")}_${safe}`;
 }
 
 /** Redact any accidental 12-digit Aadhaar patterns before storing/logging. */
@@ -144,7 +164,8 @@ export async function sendEmail(params: {
   }
 
   try {
-    const port = Number(process.env.SMTP_PORT || 465);
+    const rawPort = Number(process.env.SMTP_PORT || 465);
+    const port = Number.isInteger(rawPort) && rawPort > 0 && rawPort <= 65535 ? rawPort : 465;
     const transporter = nodemailer.createTransport({
       host: process.env.SMTP_HOST,
       port,

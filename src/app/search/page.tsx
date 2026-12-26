@@ -47,12 +47,13 @@ export default function SearchPage() {
   const [results, setResults] = useState<TutorCard[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [source, setSource] = useState<"api" | "demo">("demo");
+  const [source, setSource] = useState<"api" | "demo">("api");
   const [searchError, setSearchError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [reqModalOpen, setReqModalOpen] = useState(false);
   const [reqTutorName, setReqTutorName] = useState<string | undefined>(undefined);
   const [shortlist, setShortlist] = useState<string[]>([]);
+  const [shortlistSnapshots, setShortlistSnapshots] = useState<Record<string, TutorCard>>({});
   const [compareOpen, setCompareOpen] = useState(false);
   const [locating, setLocating] = useState(false);
 
@@ -135,10 +136,24 @@ export default function SearchPage() {
         setAreas(data.areas);
         setSource(src);
       })
-      .catch(() => {});
+      .catch(() => {
+        setSearchError("Could not load subject and area filters. Please refresh and try again.");
+      });
     try {
       const raw = localStorage.getItem(SHORTLIST_KEY);
-      if (raw) setShortlist(JSON.parse(raw));
+      if (raw) {
+        const parsed: unknown = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setShortlist(parsed.filter((x): x is string => typeof x === "string").slice(0, 3));
+        }
+      }
+      const snapRaw = localStorage.getItem(`${SHORTLIST_KEY}_cards`);
+      if (snapRaw) {
+        const parsedSnaps: unknown = JSON.parse(snapRaw);
+        if (parsedSnaps && typeof parsedSnaps === "object" && !Array.isArray(parsedSnaps)) {
+          setShortlistSnapshots(parsedSnaps as Record<string, TutorCard>);
+        }
+      }
     } catch {
       // ignore
     }
@@ -153,7 +168,7 @@ export default function SearchPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [compareOpen]);
 
-  const toggleShortlist = (id: string) => {
+  const toggleShortlist = (id: string, tutor?: TutorCard) => {
     setShortlist((prev) => {
       const next = prev.includes(id)
         ? prev.filter((x) => x !== id)
@@ -165,6 +180,19 @@ export default function SearchPage() {
       } catch {
         // ignore
       }
+      setShortlistSnapshots((snaps) => {
+        const updated: Record<string, TutorCard> = {};
+        for (const keepId of next) {
+          if (keepId === id && tutor) updated[keepId] = tutor;
+          else if (snaps[keepId]) updated[keepId] = snaps[keepId];
+        }
+        try {
+          localStorage.setItem(`${SHORTLIST_KEY}_cards`, JSON.stringify(updated));
+        } catch {
+          // ignore
+        }
+        return updated;
+      });
       return next;
     });
   };
@@ -363,6 +391,8 @@ export default function SearchPage() {
       area_id: areaId || undefined,
       mode,
       q: debouncedKeyword.trim() || undefined,
+      sort: sortBy === "SCORE" ? "BEST" : sortBy,
+      available_only: availableOnly || undefined,
     })
       .then(({ data, source: src }) => {
         setResults(data.tutors);
@@ -375,7 +405,7 @@ export default function SearchPage() {
         setSearchError("Unable to load tutors right now. Please try again in a moment.");
       })
       .finally(() => setLoading(false));
-  }, [hydrated, catId, boardId, subjectId, levelId, cityId, areaId, mode, debouncedKeyword]);
+  }, [hydrated, catId, boardId, subjectId, levelId, cityId, areaId, mode, debouncedKeyword, sortBy, availableOnly]);
 
   const handleLoadMore = async () => {
     if (!nextCursor || loadingMore) return;
@@ -390,6 +420,8 @@ export default function SearchPage() {
         area_id: areaId || undefined,
         mode,
         q: debouncedKeyword.trim() || undefined,
+        sort: sortBy === "SCORE" ? "BEST" : sortBy,
+        available_only: availableOnly || undefined,
         cursor: nextCursor,
       });
       setResults((prev) => {
@@ -440,10 +472,13 @@ export default function SearchPage() {
       });
   }, [results, keyword, sortBy, availableOnly]);
 
-  const shortlistedTutors = useMemo(
-    () => results.filter((t) => shortlist.includes(t.id)),
-    [results, shortlist]
-  );
+  const shortlistedTutors = useMemo(() => {
+    const byId = new Map<string, TutorCard>();
+    for (const t of results) byId.set(t.id, t);
+    return shortlist
+      .map((id) => byId.get(id) ?? shortlistSnapshots[id])
+      .filter((t): t is TutorCard => Boolean(t));
+  }, [results, shortlist, shortlistSnapshots]);
 
   const resetFilters = () => {
     setCatId("");
@@ -760,7 +795,7 @@ export default function SearchPage() {
                     <div className="flex items-start gap-2 shrink-0">
                       <button
                         type="button"
-                        onClick={() => toggleShortlist(t.id)}
+                        onClick={() => toggleShortlist(t.id, t)}
                         aria-label={saved ? `Remove ${t.full_name} from compare` : `Shortlist ${t.full_name} to compare`}
                         title={saved ? "Shortlisted (click to remove)" : "Add to compare (max 3)"}
                         className={`p-2 rounded-lg border transition-colors cursor-pointer ${

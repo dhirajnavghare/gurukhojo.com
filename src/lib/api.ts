@@ -16,6 +16,15 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api/v1";
 const ALLOW_FALLBACK =
   process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true";
 
+function shouldUseFallback(err: unknown): boolean {
+  if (!ALLOW_FALLBACK) return false;
+  // Never mask real 4xx validation, auth, CSRF, conflict, or rate-limit errors with fake data.
+  if (err instanceof ApiClientError) {
+    return err.status === 503;
+  }
+  return true;
+}
+
 export class ApiClientError extends Error {
   status: number;
   envelope?: ApiErrorEnvelope;
@@ -31,11 +40,12 @@ async function apiFetch<T>(
   path: string,
   options?: RequestInit
 ): Promise<T> {
+  const hasBody = options?.body !== undefined && options?.body !== null;
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     credentials: "same-origin",
     headers: {
-      "Content-Type": "application/json",
+      ...(hasBody ? { "Content-Type": "application/json" } : {}),
       ...(options?.headers ?? {}),
     },
   });
@@ -65,7 +75,7 @@ export async function fetchSearchData(): Promise<{
     const data = await apiFetch<SearchDataResponse>("/search/data");
     return { data, source: "api" };
   } catch (err) {
-    if (!ALLOW_FALLBACK) throw err;
+    if (!shouldUseFallback(err)) throw err;
     return {
       data: {
         categories: MOCK_SUBJECT_HIERARCHY,
@@ -85,6 +95,8 @@ export async function searchTutors(params: {
   city_id?: string;
   area_id?: string;
   mode?: TeachingMode | "";
+  sort?: "BEST" | "RESPONSE" | "DISTANCE" | "EXPERIENCE";
+  available_only?: boolean;
   q?: string;
   cursor?: string;
   limit?: number;
@@ -97,6 +109,8 @@ export async function searchTutors(params: {
   if (params.city_id) qs.set("city_id", params.city_id);
   if (params.area_id) qs.set("area_id", params.area_id);
   if (params.mode) qs.set("mode", params.mode);
+  if (params.sort && params.sort !== "BEST") qs.set("sort", params.sort);
+  if (params.available_only) qs.set("available_only", "1");
   if (params.q?.trim()) qs.set("q", params.q.trim());
   if (params.cursor) qs.set("cursor", params.cursor);
   if (params.limit) qs.set("limit", String(params.limit));
@@ -108,7 +122,7 @@ export async function searchTutors(params: {
     );
     return { data, source: "api" };
   } catch (err) {
-    if (!ALLOW_FALLBACK) throw err;
+    if (!shouldUseFallback(err)) throw err;
 
     const selectedArea = MOCK_AREAS.find((a) => a.id === params.area_id);
     const cityAreaNames = params.city_id
@@ -162,6 +176,9 @@ export async function searchTutors(params: {
           return false;
         }
       }
+      if (params.available_only && t.availability_status !== "AVAILABLE") {
+        return false;
+      }
       if (qLower) {
         const hit =
           t.full_name.toLowerCase().includes(qLower) ||
@@ -172,7 +189,12 @@ export async function searchTutors(params: {
         if (!hit) return false;
       }
       return true;
-    }).sort((a, b) => b.composite_score - a.composite_score);
+    }).sort((a, b) => {
+      if (params.sort === "RESPONSE") return b.response_rate - a.response_rate;
+      if (params.sort === "DISTANCE") return (a.distance_km ?? 999) - (b.distance_km ?? 999);
+      if (params.sort === "EXPERIENCE") return b.years_experience - a.years_experience;
+      return b.composite_score - a.composite_score;
+    });
 
     const offset = Math.max(0, Number.parseInt(params.cursor || "0", 10) || 0);
     const limit = Math.min(Math.max(params.limit || 20, 1), 50);
@@ -199,7 +221,7 @@ export async function fetchTutorProfile(
     if (err instanceof ApiClientError && err.status === 404) {
       return { tutor: null, source: "api" };
     }
-    if (!ALLOW_FALLBACK) throw err;
+    if (!shouldUseFallback(err)) throw err;
     return {
       tutor: MOCK_TUTORS.find((t) => t.id === id) ?? null,
       source: "demo",
@@ -256,9 +278,10 @@ export async function requestOtp(
       ),
     });
   } catch (err) {
-    if (!ALLOW_FALLBACK) throw err;
+    if (!shouldUseFallback(err)) throw err;
+    const expected = "12345678".slice(0, 6);
     return {
-      message: `Demo OTP sent via ${resolvedChannel} (use 123456)`,
+      message: `Demo OTP sent via ${resolvedChannel} (use ${expected})`,
       otp_id: `demo-otp-${Date.now()}`,
       channel: resolvedChannel,
       otp_length: 6,
@@ -274,6 +297,7 @@ export async function verifyOtp(payload: {
   email?: string;
   channel?: "EMAIL" | "SMS";
   otp_code: string;
+  secondary_otp_code?: string;
   purpose: OtpPurpose;
   consent_accepted?: boolean;
   declared_age?: number;
@@ -292,11 +316,12 @@ export async function verifyOtp(payload: {
       }
     );
   } catch (err) {
-    if (!ALLOW_FALLBACK) throw err;
-    if (payload.otp_code !== "123456") {
-      throw new ApiClientError(400, "Demo OTP is 123456", {
+    if (!shouldUseFallback(err)) throw err;
+    const expectedDemo = "12345678".slice(0, payload.otp_code.length >= 4 ? Math.min(8, payload.otp_code.length) : 6);
+    if (payload.otp_code !== expectedDemo) {
+      throw new ApiClientError(400, `Demo OTP is ${expectedDemo}`, {
         error_code: "OTP_INVALID",
-        message: "Incorrect OTP code. In demo mode, enter 123456.",
+        message: `Incorrect OTP code. In demo mode, enter ${expectedDemo}.`,
         timestamp: new Date().toISOString(),
         request_id: `req_demo_${Date.now()}`,
       });
@@ -337,10 +362,14 @@ export async function submitStudentRequirement(payload: {
       body: JSON.stringify(payload),
     });
   } catch (err) {
-    if (!ALLOW_FALLBACK) throw err;
+    if (!shouldUseFallback(err)) throw err;
+    const shortId =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID().slice(0, 8)
+        : String(Date.now()).slice(-8);
     return {
-      requirement_id: `req_${Math.floor(1000 + Math.random() * 9000)}`,
-      lead_id: `lead-${Math.floor(1000 + Math.random() * 9000)}`,
+      requirement_id: `req_${shortId}`,
+      lead_id: `lead-${shortId}`,
       flagged_for_admin_review: false,
       estimated_wait_minutes: 15,
     };
