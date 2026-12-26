@@ -164,7 +164,7 @@ export async function POST(req: NextRequest) {
         return apiError("PROVIDER_UNAVAILABLE", "Guardian SMS verification is not enabled.", 503);
       }
     }
-    if (!validGDest || !otpRe.test(gOtp) || gDest === destination) {
+    if (!validGDest || !otpRe.test(gOtp) || gDest === destination || (bothRequired && gDest === secondDest)) {
       return apiError(
         "PARENTAL_CONSENT_REQUIRED",
         `Minor student requires a separate parent/guardian ${gChannel === "EMAIL" ? "email" : "mobile"} and ${caps.otpLength}-digit PARENTAL_CONSENT OTP.`,
@@ -202,6 +202,12 @@ export async function POST(req: NextRequest) {
 
   if (await isMobileAbuseBlocked(destination)) {
     return apiError("OTP_RATE_LIMIT_EXCEEDED", "Verification temporarily blocked due to repeated failed attempts.", 429);
+  }
+  if (bothRequired && (await isMobileAbuseBlocked(secondDest))) {
+    return apiError("OTP_RATE_LIMIT_EXCEEDED", "Secondary verification temporarily blocked due to repeated failed attempts.", 429);
+  }
+  if (isMinor && purpose === "LEAD_SUBMIT" && (await isMobileAbuseBlocked(gDest))) {
+    return apiError("OTP_RATE_LIMIT_EXCEEDED", "Guardian verification temporarily blocked due to repeated failed attempts.", 429);
   }
 
   const conn = await pool.getConnection();
@@ -270,14 +276,28 @@ export async function POST(req: NextRequest) {
       }
       if (!safeEqual(hashOtpKeyed(secondOtp, sRec.salt), sRec.otp_hash)) {
         const nextS = Number(sRec.attempt_count) + 1;
+        const sExhausted = nextS >= caps.otpMaxAttempts;
         await conn.query(
           "UPDATE otp_verifications SET attempt_count = ?, expires_at = IF(? = 1, NOW(3), expires_at) WHERE id = ?",
-          [nextS, nextS >= caps.otpMaxAttempts ? 1 : 0, sRec.id]
+          [nextS, sExhausted ? 1 : 0, sRec.id]
         );
         await conn.commit();
+        if (sExhausted) {
+          await checkOtpFailureStreak(secondDest);
+          return apiError(
+            "OTP_MAX_ATTEMPTS_REACHED",
+            `Maximum attempts reached on ${secondChannel} code. Please request a new code.`,
+            400
+          );
+        }
         return apiError("OTP_INVALID", `Secondary ${secondChannel} verification code is incorrect.`, 400);
       }
-      await conn.query("DELETE FROM otp_verifications WHERE id = ?", [sRec.id]);
+      await conn.query(
+        `DELETE FROM otp_verifications
+         WHERE channel = ? AND (destination = ? OR (destination IS NULL AND mobile = ?))
+           AND purpose = ? AND verified = 0 AND (id = ? OR attempt_count < ?)`,
+        [secondChannel, secondDest, secondDest, purpose, sRec.id, caps.otpMaxAttempts]
+      );
     }
 
     let parentalConsent = false;
@@ -323,23 +343,33 @@ export async function POST(req: NextRequest) {
         }
         return apiError("OTP_INVALID", "Guardian verification code is incorrect.", 400);
       }
-      await conn.query("DELETE FROM otp_verifications WHERE id = ?", [gRec.id]);
+      await conn.query(
+        `DELETE FROM otp_verifications
+         WHERE channel = ? AND (destination = ? OR (destination IS NULL AND mobile = ?))
+           AND purpose = 'PARENTAL_CONSENT' AND verified = 0 AND (id = ? OR attempt_count < ?)`,
+        [gChannel, gDest, gDest, gRec.id, caps.otpMaxAttempts]
+      );
       parentalConsent = true;
       parentalMobileHash = hmacKeyedHash(gDest);
     }
 
-    // Hard-delete used OTP
-    await conn.query("DELETE FROM otp_verifications WHERE id = ?", [rec.id]);
+    // Hard-delete used & any stale unverified OTPs for this (channel, destination, purpose)
+    await conn.query(
+      `DELETE FROM otp_verifications
+       WHERE channel = ? AND (destination = ? OR (destination IS NULL AND mobile = ?))
+         AND purpose = ? AND verified = 0 AND (id = ? OR attempt_count < ?)`,
+      [channel, destination, destination, purpose, rec.id, caps.otpMaxAttempts]
+    );
 
     // Find or create user by verified channel identifier
     const [users] =
       channel === "EMAIL"
         ? await conn.query<RowDataPacket[]>(
-            "SELECT id, role, account_status FROM users WHERE email = ? AND deleted_at IS NULL LIMIT 1",
+            "SELECT id, role, account_status, mobile, email FROM users WHERE email = ? AND deleted_at IS NULL LIMIT 1",
             [destination]
           )
         : await conn.query<RowDataPacket[]>(
-            "SELECT id, role, account_status FROM users WHERE mobile = ? AND deleted_at IS NULL LIMIT 1",
+            "SELECT id, role, account_status, mobile, email FROM users WHERE mobile = ? AND deleted_at IS NULL LIMIT 1",
             [destination]
           );
 
@@ -364,10 +394,22 @@ export async function POST(req: NextRequest) {
         await conn.query("UPDATE users SET last_login_at = NOW(3), mobile_verified = 1 WHERE id = ?", [userId]);
       }
       if (bothRequired) {
+        const storedSecond =
+          secondChannel === "EMAIL"
+            ? users[0].email ? String(users[0].email).trim().toLowerCase() : null
+            : users[0].mobile ? String(users[0].mobile).trim() : null;
+        if (storedSecond && storedSecond !== secondDest) {
+          await conn.rollback();
+          return apiError(
+            "IDENTITY_MISMATCH",
+            `The supplied ${secondChannel === "EMAIL" ? "email address" : "mobile number"} does not match this account.`,
+            403
+          );
+        }
         if (secondChannel === "EMAIL") {
-          await conn.query("UPDATE users SET email = COALESCE(email, ?), email_verified = IF(email IS NULL OR email = ?, 1, email_verified) WHERE id = ?", [cleanEmail, cleanEmail, userId]);
+          await conn.query("UPDATE users SET email = COALESCE(email, ?), email_verified = 1 WHERE id = ?", [cleanEmail, userId]);
         } else {
-          await conn.query("UPDATE users SET mobile = COALESCE(mobile, ?), mobile_verified = IF(mobile IS NULL OR mobile = ?, 1, mobile_verified) WHERE id = ?", [cleanMobile, cleanMobile, userId]);
+          await conn.query("UPDATE users SET mobile = COALESCE(mobile, ?), mobile_verified = 1 WHERE id = ?", [cleanMobile, userId]);
         }
       }
       if (role === "TUTOR") {
@@ -452,6 +494,9 @@ export async function POST(req: NextRequest) {
     return res;
   } catch (err) {
     await conn.rollback();
+    if ((err as { code?: string }).code === "ER_DUP_ENTRY") {
+      return apiError("CONFLICT", "That email or mobile number is already linked to another account.", 409);
+    }
     console.error("[AUTH:OTP_VERIFY_ERROR]", err instanceof Error ? err.message : err);
     return apiError("INTERNAL_ERROR", "Verification failed. Please try again.", 500);
   } finally {

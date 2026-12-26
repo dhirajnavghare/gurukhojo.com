@@ -51,7 +51,7 @@ export async function POST(
        FROM tutor_profiles tp
        JOIN users u ON u.id = tp.user_id
        WHERE tp.id = ? AND tp.deleted_at IS NULL AND u.deleted_at IS NULL
-       LIMIT 1`,
+       LIMIT 1 FOR UPDATE`,
       [id]
     );
     if (tp.length === 0) {
@@ -92,8 +92,18 @@ export async function POST(
         await conn.query("UPDATE users SET account_status = 'ACTIVE' WHERE id = ?", [userId]);
       }
     } else if (decision === "WAITLIST") {
+      if (currentStatus === "SUSPENDED") {
+        await conn.rollback();
+        return apiError("CONFLICT", "Cannot move a SUSPENDED tutor directly to WAITLIST. Reinstate first.", 409);
+      }
+      await conn.query("UPDATE tutor_profiles SET is_verified = 0 WHERE id = ?", [id]);
       await conn.query("UPDATE users SET account_status = 'WAITLIST' WHERE id = ?", [userId]);
+      await conn.query("UPDATE sessions SET revoked_at = NOW(3) WHERE user_id = ? AND revoked_at IS NULL", [userId]);
     } else if (decision === "REJECT") {
+      if (currentStatus === "SUSPENDED") {
+        await conn.rollback();
+        return apiError("CONFLICT", "Cannot reject a SUSPENDED tutor. Manage suspension or delete instead.", 409);
+      }
       await conn.query("UPDATE tutor_profiles SET is_verified = 0 WHERE id = ?", [id]);
       await conn.query("UPDATE users SET account_status = 'REJECTED' WHERE id = ?", [userId]);
     } else if (decision === "SUSPEND") {

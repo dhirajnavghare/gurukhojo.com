@@ -14,6 +14,7 @@ import {
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api/v1";
 const ALLOW_FALLBACK =
+  process.env.NODE_ENV !== "production" &&
   process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true";
 
 function shouldUseFallback(err: unknown): boolean {
@@ -357,6 +358,7 @@ export async function submitStudentRequirement(payload: {
       lead_id: string;
       flagged_for_admin_review: boolean;
       estimated_wait_minutes: number;
+      is_duplicate?: boolean;
     }>("/leads", {
       method: "POST",
       body: JSON.stringify(payload),

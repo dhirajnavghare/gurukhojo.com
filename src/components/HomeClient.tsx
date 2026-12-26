@@ -463,15 +463,22 @@ export function HomeClient() {
               <Link
                 key={subj.name}
                 href={`/search?q=${encodeURIComponent(subj.name)}`}
-                className="gk-card p-5 hover:border-[var(--brand)] transition-colors group"
+                className="gk-card gk-card-interactive p-5 group flex flex-col justify-between gap-3"
               >
-                <div className="flex items-start justify-between gap-3">
-                  <h3 className="text-base font-bold text-[var(--dark)] group-hover:text-[var(--brand)] transition-colors">
-                    {subj.name}
-                  </h3>
-                  <Icon className="w-5 h-5 text-[var(--brand)] shrink-0" />
+                <div>
+                  <div className="flex items-start justify-between gap-3">
+                    <h3 className="text-base font-bold text-[var(--dark)] group-hover:text-[var(--brand)] transition-colors">
+                      {subj.name}
+                    </h3>
+                    <span className="w-9 h-9 rounded-xl bg-[var(--brand-pale)] text-[var(--brand)] flex items-center justify-center shrink-0">
+                      <Icon className="w-4.5 h-4.5" />
+                    </span>
+                  </div>
+                  <p className="text-sm text-[var(--mid)] mt-2 leading-relaxed">{subj.desc}</p>
                 </div>
-                <p className="text-xs text-[var(--mid)] mt-2 leading-relaxed">{subj.desc}</p>
+                <span className="text-xs font-semibold text-[var(--brand)] inline-flex items-center gap-1 group-hover:gap-1.5 transition-all">
+                  Find tutors <ArrowRight className="w-3.5 h-3.5" />
+                </span>
               </Link>
             );
           })}
@@ -533,9 +540,9 @@ export function HomeClient() {
             </div>
           </div>
         ) : (
-          <div className="grid md:grid-cols-3 gap-4">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {tutors.map((t) => (
-              <div key={t.id} className="gk-card p-5 flex flex-col justify-between gap-4 bg-[var(--white)]">
+              <div key={t.id} className="gk-card gk-card-interactive p-5 flex flex-col justify-between gap-4 bg-[var(--white)]">
                 <div className="space-y-3">
                   <div className="flex items-start gap-3">
                     <div className="w-12 h-12 rounded-full bg-[var(--brand-light)] text-[var(--brand)] font-bold text-sm flex items-center justify-center shrink-0">
@@ -561,14 +568,16 @@ export function HomeClient() {
                   </div>
 
                   <div className="flex flex-wrap gap-1.5">
-                    {t.subjects.slice(0, 3).map((s) => (
-                      <span
-                        key={`${s.subject_id}-${s.level_id}`}
-                        className="px-2 py-0.5 rounded-md bg-[var(--surface2)] text-[var(--dark3)] text-[11px] font-medium"
-                      >
-                        {s.subject_name}
-                      </span>
-                    ))}
+                    {Array.from(new Set(t.subjects.map((s) => s.subject_name)))
+                      .slice(0, 3)
+                      .map((subjName) => (
+                        <span
+                          key={subjName}
+                          className="px-2 py-0.5 rounded-md bg-[var(--surface2)] text-[var(--dark3)] text-[11px] font-medium"
+                        >
+                          {subjName}
+                        </span>
+                      ))}
                   </div>
 
                   <p className="text-xs text-[var(--mid)] flex items-center gap-1">
@@ -679,7 +688,7 @@ export function HomeClient() {
               onClick={() => setJourneyTab("STUDENT")}
               className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                 journeyTab === "STUDENT"
-                  ? "bg-[var(--brand)] text-white"
+                  ? "bg-[var(--brand-solid)] text-white"
                   : "text-[var(--dark3)] hover:text-[var(--brand)]"
               }`}
             >
@@ -690,7 +699,7 @@ export function HomeClient() {
               onClick={() => setJourneyTab("TUTOR")}
               className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                 journeyTab === "TUTOR"
-                  ? "bg-[var(--brand)] text-white"
+                  ? "bg-[var(--brand-solid)] text-white"
                   : "text-[var(--dark3)] hover:text-[var(--brand)]"
               }`}
             >
@@ -700,15 +709,20 @@ export function HomeClient() {
         </div>
 
         <div className="grid md:grid-cols-3 gap-4">
-          {activeSteps.map((s) => {
+          {activeSteps.map((s, idx) => {
             const Icon = s.icon;
             return (
               <div key={s.step} className="gk-card p-6 space-y-3 bg-[var(--white)]">
-                <div className="w-10 h-10 rounded-xl bg-[var(--brand-pale)] text-[var(--brand)] flex items-center justify-center">
-                  <Icon className="w-5 h-5" />
+                <div className="flex items-center justify-between">
+                  <div className="w-11 h-11 rounded-xl bg-[var(--brand-pale)] text-[var(--brand)] flex items-center justify-center">
+                    <Icon className="w-5 h-5" />
+                  </div>
+                  <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-[var(--surface)] border border-[var(--border)] text-[var(--mid)] tabular-nums">
+                    Step {idx + 1} of 3
+                  </span>
                 </div>
                 <h3 className="text-base font-bold text-[var(--dark)]">{s.step}</h3>
-                <p className="text-xs sm:text-sm text-[var(--mid)] leading-relaxed">{s.body}</p>
+                <p className="text-sm text-[var(--mid)] leading-relaxed">{s.body}</p>
               </div>
             );
           })}
@@ -746,7 +760,7 @@ export function HomeClient() {
                     />
                   </button>
                   {isOpen && (
-                    <div className="px-5 pb-4 text-xs sm:text-sm text-[var(--dark3)] leading-relaxed border-t border-[var(--border)] pt-3">
+                    <div className="px-5 pb-4 text-sm text-[var(--dark3)] leading-relaxed border-t border-[var(--border)] pt-3">
                       {item.a}
                     </div>
                   )}

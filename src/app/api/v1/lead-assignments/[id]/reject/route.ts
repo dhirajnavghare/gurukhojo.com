@@ -10,9 +10,11 @@ export async function POST(
   const auth = await requireAuth(req, ["TUTOR"]);
   if ("error" in auth) return auth.error;
   const { id } = await context.params;
-  const { reason } = (await req.json().catch(() => ({}))) as { reason?: string };
+  const { reason } = (await req.json().catch(() => ({}))) as { reason?: unknown };
+  const cleanReason =
+    typeof reason === "string" && reason.trim() ? reason.trim().slice(0, 500) : undefined;
 
-  const result = await rejectLeadAndRotate(id, auth.user.sub, reason);
+  const result = await rejectLeadAndRotate(id, auth.user.sub, cleanReason);
   if (!result.ok) {
     const status =
       result.code === "MYSQL_NOT_CONFIGURED" ? 503 :

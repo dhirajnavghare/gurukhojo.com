@@ -37,6 +37,8 @@ export async function isAreaAtDensityCap(
   tutorId: string,
   areaId: string
 ): Promise<{ capped: boolean; detail?: string }> {
+  // Lock matching density cap rows when inside a transaction to serialize concurrent area/subject updates.
+  const isTxConn = "commit" in pool;
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT dc.subject_id, dc.level_id, dc.pincode, dc.max_tutors,
             (
@@ -59,7 +61,7 @@ export async function isAreaAtDensityCap(
        ON dc.subject_id = ts.subject_id
       AND dc.level_id = ts.level_id
       AND dc.pincode = a.pincode
-     WHERE ts.tutor_id = ?`,
+     WHERE ts.tutor_id = ?${isTxConn ? " FOR UPDATE" : ""}`,
     [tutorId, areaId, tutorId]
   );
 

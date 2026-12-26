@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { ShieldCheck, FileDown, Trash2, MessageSquareWarning, LogIn } from "lucide-react";
 import { useRole } from "@/lib/role-context";
+import { PageHeader } from "@/components/PageHeader";
 import { StatusBadge } from "@/components/StatusBadge";
 import type { ConsentRecord } from "@/lib/types";
 
@@ -72,14 +73,11 @@ export default function DataRightsPage() {
 
   return (
     <div className="max-w-4xl space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-[var(--dark)]">
-          Data &amp; Privacy Rights
-        </h1>
-        <p className="text-sm text-[var(--mid)]">
-          Request a copy of your account data, request account deletion, or file a privacy grievance.
-        </p>
-      </div>
+      <PageHeader
+        title="Data & Privacy Rights"
+        description="Request a copy of your account data, request account deletion, or file a privacy grievance."
+        breadcrumbs={[{ label: "Home", href: "/" }, { label: "Data & Privacy Rights" }]}
+      />
 
       {error && (
         <div
@@ -92,11 +90,13 @@ export default function DataRightsPage() {
 
       <div className="grid sm:grid-cols-2 gap-4">
         <div className="gk-card p-5 space-y-3">
-          <div className="flex items-center gap-2 font-bold text-sm text-[var(--dark)]">
-            <FileDown className="w-4 h-4 text-[var(--blue)]" />
+          <div className="flex items-center gap-2.5 font-bold text-base text-[var(--dark)]">
+            <span className="w-9 h-9 rounded-xl bg-[var(--blue-light)] text-[var(--blue)] flex items-center justify-center shrink-0">
+              <FileDown className="w-4 h-4" />
+            </span>
             Request Personal Data Copy
           </div>
-          <p className="text-xs text-[var(--mid)]">
+          <p className="text-sm text-[var(--mid)] leading-relaxed">
             Request a summary of your profile details, submitted requirements, and recorded consent history. Requires a verified sign-in.
           </p>
           {isSignedIn ? (
@@ -104,23 +104,25 @@ export default function DataRightsPage() {
               type="button"
               disabled={busyType === "access-requests"}
               onClick={() => submitRequest("access-requests", "Access Request")}
-              className="gk-btn-outline text-xs"
+              className="gk-btn-outline"
             >
               {busyType === "access-requests" ? "Submitting…" : "Submit Access Request"}
             </button>
           ) : (
-            <Link href="/auth?next=/data-rights" className="gk-btn-outline text-xs inline-flex items-center gap-1.5">
-              <LogIn className="w-3.5 h-3.5" /> Sign In to Request Copy
+            <Link href="/auth?next=/data-rights" className="gk-btn-outline inline-flex items-center gap-1.5">
+              <LogIn className="w-4 h-4" /> Sign In to Request Copy
             </Link>
           )}
         </div>
 
         <div className="gk-card p-5 space-y-3">
-          <div className="flex items-center gap-2 font-bold text-sm text-[var(--dark)]">
-            <Trash2 className="w-4 h-4 text-[var(--red)]" />
+          <div className="flex items-center gap-2.5 font-bold text-base text-[var(--dark)]">
+            <span className="w-9 h-9 rounded-xl bg-[var(--red-light)] text-[var(--red)] flex items-center justify-center shrink-0">
+              <Trash2 className="w-4 h-4" />
+            </span>
             Request Account Erasure
           </div>
-          <p className="text-xs text-[var(--mid)]">
+          <p className="text-sm text-[var(--mid)] leading-relaxed">
             Request deletion and anonymisation of your personal details. Certain minimal records are retained strictly where required by law or to prevent abuse.
           </p>
           {isSignedIn ? (
@@ -136,13 +138,13 @@ export default function DataRightsPage() {
                   void submitRequest("erasure-requests", "Erasure Request");
                 }
               }}
-              className="gk-btn-outline text-xs border-[var(--red)]/30 text-[var(--red)]"
+              className="gk-btn-outline border-[var(--red)]/30 text-[var(--red)]"
             >
               {busyType === "erasure-requests" ? "Submitting…" : "Submit Erasure Request"}
             </button>
           ) : (
-            <Link href="/auth?next=/data-rights" className="gk-btn-outline text-xs inline-flex items-center gap-1.5">
-              <LogIn className="w-3.5 h-3.5" /> Sign In to Request Deletion
+            <Link href="/auth?next=/data-rights" className="gk-btn-outline inline-flex items-center gap-1.5">
+              <LogIn className="w-4 h-4" /> Sign In to Request Deletion
             </Link>
           )}
         </div>

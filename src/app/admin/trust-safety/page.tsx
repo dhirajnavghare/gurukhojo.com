@@ -2,7 +2,8 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { Plus, ShieldAlert } from "lucide-react";
-import { accountStatusVariant, StatusBadge } from "@/components/StatusBadge";
+import { accountStatusVariant, humanizeStatus, StatusBadge } from "@/components/StatusBadge";
+import { PageHeader } from "@/components/PageHeader";
 import { useRole } from "@/lib/role-context";
 import type { AccountStatus } from "@/lib/types";
 
@@ -218,7 +219,11 @@ export default function AdminTrustSafetyPage() {
   ) => {
     setError(null);
     setBusyId(id);
-    const verified = Boolean(complaintVerified[id]);
+    const existing = complaints.find((x) => x.id === id);
+    const verified =
+      complaintVerified[id] !== undefined
+        ? complaintVerified[id]
+        : Boolean(existing?.is_verified);
     const note = (complaintNotes[id] || "").trim();
     try {
       const res = await fetch(`/api/v1/admin/complaints/${encodeURIComponent(id)}/resolve`, {
@@ -581,22 +586,22 @@ export default function AdminTrustSafetyPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-[var(--dark)]">
-          Trust, Safety, Agencies &amp; Audit Log
-        </h1>
-        <p className="text-sm text-[var(--mid)]">
-          Complaints workflow, student abuse blacklist, agency oversight, platform staff, and immutable audit trail.
-        </p>
-      </div>
+      <PageHeader
+        title="Trust, Safety, Agencies & Audit Log"
+        description="Manage complaints, student abuse blacklist, agencies, platform staff, accounts, and the immutable audit trail."
+        breadcrumbs={[
+          { label: "Admin Dashboard", href: "/admin" },
+          { label: "Trust & Safety" },
+        ]}
+      />
 
       {error && (
-        <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
+        <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-sm text-[var(--red)] font-medium">
           {error}
         </div>
       )}
 
-      <div className="flex flex-wrap gap-2">
+      <div className="gk-tab-bar">
         {(
           [
             ["COMPLAINTS", `Complaints (${complaints.length})`],
@@ -612,11 +617,7 @@ export default function AdminTrustSafetyPage() {
             key={key}
             type="button"
             onClick={() => setTab(key)}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold border cursor-pointer ${
-              tab === key
-                ? "bg-[var(--brand)] text-white border-[var(--brand)]"
-                : "bg-[var(--white)] text-[var(--dark3)] border-[var(--border)]"
-            }`}
+            className={`gk-tab ${tab === key ? "gk-tab-active" : ""}`}
           >
             {label}
           </button>
@@ -653,7 +654,7 @@ export default function AdminTrustSafetyPage() {
                               : "amber"
                           }
                         >
-                          {c.status.replace(/_/g, " ")}
+                          {humanizeStatus(c.status)}
                         </StatusBadge>
                       </div>
                       <span className="text-xs text-[var(--mid)]">
@@ -678,6 +679,7 @@ export default function AdminTrustSafetyPage() {
                         Verified (counts toward auto-suspension threshold)
                       </label>
                       <input
+                        aria-label={`Resolution note for complaint ${c.id}`}
                         className="gk-input gk-input-sm flex-1 min-w-[180px]"
                         placeholder="Resolution note / warning text (optional)"
                         value={complaintNotes[c.id] ?? ""}
@@ -689,7 +691,7 @@ export default function AdminTrustSafetyPage() {
                     <div className="flex flex-wrap gap-2 pt-1">
                       <button
                         type="button"
-                        disabled={busyId === c.id}
+                        disabled={busyId === c.id || (c.status !== "OPEN" && c.status !== "UNDER_REVIEW")}
                         onClick={() => resolveComplaint(c.id, "WARNING_ISSUED")}
                         className="gk-btn-primary gk-btn-sm"
                       >
@@ -697,7 +699,7 @@ export default function AdminTrustSafetyPage() {
                       </button>
                       <button
                         type="button"
-                        disabled={busyId === c.id}
+                        disabled={busyId === c.id || (c.status !== "OPEN" && c.status !== "UNDER_REVIEW")}
                         onClick={() => resolveComplaint(c.id, "SUSPENDED")}
                         className="gk-btn-outline gk-btn-sm border-[var(--red)]/30 text-[var(--red)]"
                       >
@@ -705,7 +707,7 @@ export default function AdminTrustSafetyPage() {
                       </button>
                       <button
                         type="button"
-                        disabled={busyId === c.id}
+                        disabled={busyId === c.id || (c.status !== "OPEN" && c.status !== "UNDER_REVIEW")}
                         onClick={() => resolveComplaint(c.id, "RESOLVED_NO_ACTION")}
                         className="gk-btn-outline gk-btn-sm"
                       >

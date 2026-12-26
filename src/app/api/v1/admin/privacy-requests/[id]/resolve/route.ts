@@ -69,10 +69,15 @@ export async function POST(
       );
       if (uRows.length > 0) {
         const u = uRows[0];
+        if (u.role === "MAIN_ADMIN") {
+          await conn.rollback();
+          return apiError("FORBIDDEN", "Main Admin accounts cannot be erased through privacy requests.", 403);
+        }
         const mobileHash = sha256Hex(String(u.mobile || u.email || u.id));
 
-        // Revoke all sessions immediately
+        // Revoke all sessions and password reset tokens immediately
         await conn.query("UPDATE sessions SET revoked_at = NOW(3) WHERE user_id = ? AND revoked_at IS NULL", [u.id]);
+        await conn.query("DELETE FROM password_reset_tokens WHERE user_id = ?", [u.id]);
 
         if (u.role === "TUTOR") {
           const [tpRows] = await conn.query<RowDataPacket[]>(
@@ -108,7 +113,11 @@ export async function POST(
             `UPDATE student_requirements
              SET contact_name = 'REDACTED',
                  contact_mobile = IF(contact_mobile IS NULL, NULL, 'REDACTED'),
-                 contact_email = IF(contact_email IS NULL, NULL, 'REDACTED')
+                 contact_email = IF(contact_email IS NULL, NULL, 'REDACTED'),
+                 latitude = NULL,
+                 longitude = NULL,
+                 pincode = NULL,
+                 preferred_timing = NULL
              WHERE user_id = ?`,
             [u.id]
           );
@@ -127,7 +136,7 @@ export async function POST(
             );
             await conn.query(
               `UPDATE agency_profiles
-               SET agency_name = CONCAT('DELETED_', LEFT(id, 8)),
+               SET agency_name = CONCAT('DELETED_', id),
                    contact_person = 'REDACTED', address = NULL, gst_number = NULL,
                    setup_token_hash = NULL, setup_expires_at = NULL, deleted_at = NOW(3)
                WHERE id = ?`,
@@ -148,6 +157,13 @@ export async function POST(
           await conn.query("DELETE FROM staff_permissions WHERE user_id = ?", [u.id]);
         }
 
+        const delIds = [u.mobile, u.email].filter((v): v is string => Boolean(v));
+        if (delIds.length > 0) {
+          await conn.query(
+            "DELETE FROM otp_verifications WHERE destination IN (?) OR mobile IN (?)",
+            [delIds, delIds]
+          );
+        }
         await conn.query("DELETE FROM notifications WHERE user_id = ?", [u.id]);
         await conn.query(
           `UPDATE users
@@ -169,8 +185,13 @@ export async function POST(
     await conn.commit();
 
     // Perform irreversible storage deletions, cache invalidation, audit log, and notifications strictly after commit
+    let failedDocDeletions = 0;
     for (const s3Key of keysToDelete) {
-      await deletePrivateObject(s3Key);
+      const ok = await deletePrivateObject(s3Key);
+      if (!ok) failedDocDeletions += 1;
+    }
+    if (failedDocDeletions > 0) {
+      console.error(`[PRIVACY:ERASURE_ORPHAN_DOCS] ${failedDocDeletions} document object(s) failed to delete for request ${id}.`);
     }
     if (shouldInvalidateSearch) {
       cacheInvalidatePrefix("search:tutors:");

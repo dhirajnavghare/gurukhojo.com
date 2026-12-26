@@ -4,7 +4,8 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Activity, AlertTriangle, ArrowRight, CheckCircle2, Clock } from "lucide-react";
 import { KpiCard } from "@/components/KpiCard";
-import { leadStatusVariant, StatusBadge } from "@/components/StatusBadge";
+import { humanizeStatus, leadStatusVariant, StatusBadge } from "@/components/StatusBadge";
+import { PageHeader } from "@/components/PageHeader";
 import type { LeadStatus } from "@/lib/types";
 
 interface AdminLeadAlert {
@@ -233,29 +234,26 @@ export default function AdminDashboardPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold text-[var(--dark)]">
-              Admin KPI Dashboard
-            </h1>
-            <StatusBadge variant={source === "mysql" ? "green" : "amber"}>
-              {source === "mysql" ? "Live MySQL" : source === "loading" ? "Loading…" : "Unavailable"}
-            </StatusBadge>
-          </div>
-          <p className="text-sm text-[var(--mid)]">
-            Real-time operational governance · Timezone: Asia/Kolkata (IST)
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link href="/admin/verification" className="gk-btn-outline text-xs">
-            Verification Queue ({pendingVer})
-          </Link>
-          <Link href="/admin/leads" className="gk-btn-primary text-xs">
-            Lead Pipeline <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
-        </div>
-      </div>
+      <PageHeader
+        title="Admin KPI Dashboard"
+        description="Real-time operational governance across tutors, enquiries, verification, and platform health (IST)."
+        breadcrumbs={[{ label: "Home", href: "/" }, { label: "Admin Dashboard" }]}
+        badge={
+          <StatusBadge variant={source === "mysql" ? "green" : "amber"}>
+            {source === "mysql" ? "Live MySQL" : source === "loading" ? "Loading…" : "Unavailable"}
+          </StatusBadge>
+        }
+        actions={
+          <>
+            <Link href="/admin/verification" className="gk-btn-outline text-xs">
+              Verification Queue ({pendingVer})
+            </Link>
+            <Link href="/admin/leads" className="gk-btn-primary text-xs">
+              Lead Pipeline <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </>
+        }
+      />
 
       {error && (
         <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
@@ -307,7 +305,7 @@ export default function AdminDashboardPage() {
                   </div>
                   <div className="text-[var(--mid)]">{l.area_name} · Waiting over 4 hours · Needs attention</div>
                 </div>
-                <StatusBadge variant="red">{l.status}</StatusBadge>
+                <StatusBadge variant="red">{humanizeStatus(l.status)}</StatusBadge>
               </div>
             ))
           )}
@@ -334,7 +332,7 @@ export default function AdminDashboardPage() {
                   </div>
                   <div className="text-[var(--mid)]">{l.area_name}</div>
                 </div>
-                <StatusBadge variant={leadStatusVariant(l.status)}>{l.status}</StatusBadge>
+                <StatusBadge variant={leadStatusVariant(l.status)}>{humanizeStatus(l.status)}</StatusBadge>
               </div>
             ))
           )}

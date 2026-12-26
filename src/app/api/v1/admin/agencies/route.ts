@@ -180,12 +180,15 @@ export async function POST(req: NextRequest) {
       body: `Your agency "${cleanName}" is created. Sign in and use your 48-hour onboarding link sent by the platform administrator.`,
     });
     if (cleanEmail) {
+      const { detectEnvAvailability } = await import("@/lib/server/config-service");
       const { sendEmail } = await import("@/lib/server/integrations");
-      await sendEmail({
-        to: cleanEmail,
-        subject: "Complete Your GuruKhojo Agency Setup (48h Link)",
-        text: `Your agency "${cleanName}" has been created on GuruKhojo. Complete onboarding within 48 hours:\n${setupUrl}`,
-      });
+      if (detectEnvAvailability().emailSmtp) {
+        await sendEmail({
+          to: cleanEmail,
+          subject: "Complete Your GuruKhojo Agency Setup (48h Link)",
+          text: `Your agency "${cleanName}" has been created on GuruKhojo. Complete onboarding within 48 hours:\n${setupUrl}`,
+        });
+      }
     }
 
     await writeAuditLog({
@@ -221,7 +224,9 @@ export async function PUT(req: NextRequest) {
     staff_limit?: number;
     tutor_limit?: number;
   };
-  if (!agency_id) return apiError("VALIDATION_ERROR", "agency_id is required.", 400);
+  if (typeof agency_id !== "string" || !agency_id.trim()) {
+    return apiError("VALIDATION_ERROR", "agency_id is required.", 400);
+  }
   const sLim = staff_limit === undefined ? null : Math.round(Number(staff_limit));
   const tLim = tutor_limit === undefined ? null : Math.round(Number(tutor_limit));
   if ((sLim !== null && (!Number.isInteger(sLim) || sLim < 1 || sLim > 500)) || (tLim !== null && (!Number.isInteger(tLim) || tLim < 1 || tLim > 2000))) {

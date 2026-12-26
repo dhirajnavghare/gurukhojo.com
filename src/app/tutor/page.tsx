@@ -4,7 +4,9 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, CalendarClock, Check, Clock, UserCog, X } from "lucide-react";
 import { KpiCard } from "@/components/KpiCard";
-import { leadStatusVariant, StatusBadge } from "@/components/StatusBadge";
+import { humanizeStatus, leadStatusVariant, StatusBadge } from "@/components/StatusBadge";
+import { PageHeader } from "@/components/PageHeader";
+import { EmptyState } from "@/components/EmptyState";
 import { useRole } from "@/lib/role-context";
 
 interface TutorAssignmentRow {
@@ -308,36 +310,54 @@ export default function TutorDashboardPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-[var(--dark)]">Tutor Dashboard</h1>
-          <p className="text-sm text-[var(--mid)]">
+      <PageHeader
+        title="Tutor Dashboard"
+        description={
+          <>
             {profile?.stream ? `${profile.stream} · ` : ""}
-            Direct Access: {profile?.direct_access ? "Enabled" : "Standard Queue"}
-          </p>
-        </div>
+            Lead routing: {profile?.direct_access ? "Direct to you" : "Standard local queue"}
+          </>
+        }
+        breadcrumbs={[{ label: "Home", href: "/" }, { label: "Tutor Dashboard" }]}
+        actions={
+          <>
+            <button
+              type="button"
+              disabled={busySaving}
+              onClick={() => void toggleAvail()}
+              className={`min-h-[2.375rem] px-3.5 py-1.5 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
+                availability === "AVAILABLE"
+                  ? "bg-[var(--green-light)] text-[var(--green)] border-[var(--green)]/30"
+                  : "bg-[var(--amber-light)] text-[var(--amber)] border-[var(--amber)]/30"
+              }`}
+            >
+              ● {availability === "AVAILABLE" ? "Available" : "Busy (24h max)"} — Click to toggle
+            </button>
+            <Link href="/tutor/profile" className="gk-btn-outline text-xs">
+              <UserCog className="w-3.5 h-3.5" /> Edit Profile
+            </Link>
+            <Link href="/tutor/schedule" className="gk-btn-outline text-xs">
+              <CalendarClock className="w-3.5 h-3.5" /> Busy Schedule
+            </Link>
+          </>
+        }
+      />
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={busySaving}
-            onClick={() => void toggleAvail()}
-            className={`px-3.5 py-2 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
-              availability === "AVAILABLE"
-                ? "bg-[var(--green-light)] text-[var(--green)] border-[var(--green)]/30"
-                : "bg-[var(--amber-light)] text-[var(--amber)] border-[var(--amber)]/30"
-            }`}
-          >
-            ● {availability === "AVAILABLE" ? "Available" : "Busy (24h max)"} — Click to toggle
-          </button>
-          <Link href="/tutor/profile" className="gk-btn-outline text-xs">
-            <UserCog className="w-3.5 h-3.5" /> Edit Profile
-          </Link>
-          <Link href="/tutor/schedule" className="gk-btn-outline text-xs">
-            <CalendarClock className="w-3.5 h-3.5" /> Busy Schedule
+      {profile && Number(profile.profile_completeness ?? 100) < 100 && (
+        <div className="gk-card p-4 border-l-4 border-l-[var(--brand)] bg-[var(--brand-pale)] flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="text-sm font-bold text-[var(--dark)]">
+              Finish your profile to start receiving student enquiries ({Number(profile.profile_completeness ?? 0)}% done)
+            </div>
+            <p className="text-xs text-[var(--dark3)]">
+              Complete all 4 steps and submit your documents for platform review.
+            </p>
+          </div>
+          <Link href="/tutor/wizard" className="gk-btn-primary text-xs shrink-0">
+            Complete Setup →
           </Link>
         </div>
-      </div>
+      )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <KpiCard label="Response Rate" value={`${Number(profile?.response_rate ?? 0)}%`} sub="40% ranking weight" tone="green" />
@@ -418,115 +438,200 @@ export default function TutorDashboardPage() {
       )}
 
       <div className="gk-card p-5 space-y-3">
-        <h2 className="text-sm font-bold text-[var(--dark)]">Assigned Lead History</h2>
+        <h2 className="text-base font-bold text-[var(--dark)]">Assigned Lead History</h2>
         {assignments.length === 0 ? (
-          <p className="text-xs text-[var(--mid)]">No leads assigned to your account yet.</p>
+          <EmptyState
+            icon={<Clock className="w-5 h-5" />}
+            title="No enquiries assigned yet"
+            description="Keep your status set to Available and update your busy schedule so local students can reach you."
+            action={
+              <Link href="/tutor/schedule" className="gk-btn-outline text-xs">
+                Update Busy Schedule
+              </Link>
+            }
+          />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-[var(--surface)] text-[var(--mid)] border-b border-[var(--border)]">
-                <tr>
-                  <th className="py-2 px-3">Subject / Level</th>
-                  <th className="py-2 px-3">Area</th>
-                  <th className="py-2 px-3">Budget</th>
-                  <th className="py-2 px-3">Status</th>
-                  <th className="py-2 px-3">Contact</th>
-                  <th className="py-2 px-3">Progress</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border)]">
-                {assignments.map((item) => {
-                  const localContact = acceptedContact[item.assignment_id];
-                  const revealMobile = item.contact_mobile || localContact?.mobile || "";
-                  const revealEmail = item.contact_email || localContact?.email || "";
-                  const revealName = item.contact_name || localContact?.name || "";
-                  const contactLabel =
-                    revealMobile || revealEmail
-                      ? `${revealName}${revealName ? " · " : ""}${revealMobile || revealEmail}`
-                      : item.status === "ACCEPTED"
-                      ? "Contact hidden by policy"
-                      : "Hidden until accepted";
-                  const canDemo = item.status === "ACCEPTED" && item.lead_status === "ACCEPTED";
-                  const canConvert = item.status === "ACCEPTED" && (item.lead_status === "ACCEPTED" || item.lead_status === "DEMO_SCHEDULED");
-                  const canClose = item.status === "ACCEPTED" && (item.lead_status === "ACCEPTED" || item.lead_status === "DEMO_SCHEDULED");
-                  return (
-                    <tr key={item.assignment_id}>
-                      <td className="py-2.5 px-3 font-medium">
-                        {item.subject_name} · {item.level_name}
-                      </td>
-                      <td className="py-2.5 px-3">{item.area_name}</td>
-                      <td className="py-2.5 px-3">
-                        {item.budget_min !== null && item.budget_max !== null
-                          ? `₹${item.budget_min}–${item.budget_max}`
-                          : "—"}
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <StatusBadge variant={leadStatusVariant(item.lead_status || item.status)}>
-                          {(item.lead_status || item.status).replace(/_/g, " ")}
-                        </StatusBadge>
-                      </td>
-                      <td className="py-2.5 px-3 text-[var(--mid)]">{contactLabel}</td>
-                      <td className="py-2.5 px-3">
-                        {canDemo || canConvert || canClose ? (
-                          <div className="flex flex-wrap gap-1.5">
-                            {canDemo && (
-                              <button
-                                type="button"
-                                disabled={actionLoadingId === item.lead_id}
-                                onClick={() => void handleUpdateLeadStatus(item.lead_id, "DEMO_SCHEDULED")}
-                                className="gk-btn-outline gk-btn-sm"
-                              >
-                                Demo
-                              </button>
-                            )}
-                            {canConvert && (
-                              <button
-                                type="button"
-                                disabled={actionLoadingId === item.lead_id}
-                                onClick={() => void handleUpdateLeadStatus(item.lead_id, "CONVERTED")}
-                                className="gk-btn-primary gk-btn-sm"
-                              >
-                                Convert
-                              </button>
-                            )}
-                            {canClose && (
-                              <button
-                                type="button"
-                                disabled={actionLoadingId === item.lead_id}
-                                onClick={() => void handleUpdateLeadStatus(item.lead_id, "CLOSED")}
-                                className="gk-btn-outline gk-btn-sm border-[var(--red)]/30 text-[var(--red)]"
-                              >
-                                Close
-                              </button>
-                            )}
-                            {(item.status === "ASSIGNED" || item.status === "ACCEPTED") && (
-                              <button
-                                type="button"
-                                onClick={() => setFlagLeadId(item.lead_id)}
-                                className="gk-btn-outline gk-btn-sm border-[var(--amber)]/40 text-[var(--amber)]"
-                              >
-                                Flag Abuse
-                              </button>
-                            )}
-                          </div>
-                        ) : item.status === "ASSIGNED" ? (
-                          <button
-                            type="button"
-                            onClick={() => setFlagLeadId(item.lead_id)}
-                            className="gk-btn-outline gk-btn-sm border-[var(--amber)]/40 text-[var(--amber)]"
-                          >
-                            Flag Abuse
-                          </button>
-                        ) : (
-                          <span className="text-[var(--mid)]">—</span>
+          <>
+            {/* Mobile card layout so tutors never wrestle with wide horizontal tables */}
+            <div className="md:hidden space-y-3">
+              {assignments.map((item) => {
+                const localContact = acceptedContact[item.assignment_id];
+                const revealMobile = item.contact_mobile || localContact?.mobile || "";
+                const revealEmail = item.contact_email || localContact?.email || "";
+                const revealName = item.contact_name || localContact?.name || "";
+                const contactLabel =
+                  revealMobile || revealEmail
+                    ? `${revealName}${revealName ? " · " : ""}${revealMobile || revealEmail}`
+                    : item.status === "ACCEPTED"
+                    ? "Contact hidden by policy"
+                    : "Hidden until accepted";
+                const canDemo = item.status === "ACCEPTED" && item.lead_status === "ACCEPTED";
+                const canConvert = item.status === "ACCEPTED" && (item.lead_status === "ACCEPTED" || item.lead_status === "DEMO_SCHEDULED");
+                const canClose = item.status === "ACCEPTED" && (item.lead_status === "ACCEPTED" || item.lead_status === "DEMO_SCHEDULED");
+                return (
+                  <div key={`m-${item.assignment_id}`} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 space-y-2 text-sm">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-[var(--dark)]">{item.subject_name} · {item.level_name}</div>
+                        <div className="text-xs text-[var(--mid)]">
+                          {item.area_name}
+                          {item.budget_min !== null && item.budget_max !== null ? ` · ₹${item.budget_min}–${item.budget_max}` : ""}
+                        </div>
+                      </div>
+                      <StatusBadge
+                        variant={leadStatusVariant(
+                          item.status === "REJECTED" || item.status === "TIMEOUT"
+                            ? item.status
+                            : item.lead_status || item.status
                         )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                      >
+                        {humanizeStatus(
+                          item.status === "REJECTED" || item.status === "TIMEOUT"
+                            ? item.status
+                            : item.lead_status || item.status
+                        )}
+                      </StatusBadge>
+                    </div>
+                    <div className="text-xs text-[var(--dark3)]">
+                      <strong>Contact:</strong> {contactLabel}
+                    </div>
+                    {(canDemo || canConvert || canClose || item.status === "ASSIGNED") && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {canDemo && (
+                          <button type="button" disabled={actionLoadingId === item.lead_id} onClick={() => void handleUpdateLeadStatus(item.lead_id, "DEMO_SCHEDULED")} className="gk-btn-outline gk-btn-sm">Demo</button>
+                        )}
+                        {canConvert && (
+                          <button type="button" disabled={actionLoadingId === item.lead_id} onClick={() => void handleUpdateLeadStatus(item.lead_id, "CONVERTED")} className="gk-btn-primary gk-btn-sm">Convert</button>
+                        )}
+                        {canClose && (
+                          <button type="button" disabled={actionLoadingId === item.lead_id} onClick={() => void handleUpdateLeadStatus(item.lead_id, "CLOSED")} className="gk-btn-outline gk-btn-sm border-[var(--red)]/30 text-[var(--red)]">Close</button>
+                        )}
+                        {(item.status === "ASSIGNED" || item.status === "ACCEPTED") && (
+                          <button type="button" onClick={() => setFlagLeadId(item.lead_id)} className="gk-btn-outline gk-btn-sm border-[var(--amber)]/40 text-[var(--amber)]">Flag Abuse</button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
+              <table className="gk-table">
+                <thead>
+                  <tr>
+                    <th>Subject / Level</th>
+                    <th>Area</th>
+                    <th>Budget</th>
+                    <th>Status</th>
+                    <th>Contact</th>
+                    <th>Progress</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {assignments.map((item) => {
+                    const localContact = acceptedContact[item.assignment_id];
+                    const revealMobile = item.contact_mobile || localContact?.mobile || "";
+                    const revealEmail = item.contact_email || localContact?.email || "";
+                    const revealName = item.contact_name || localContact?.name || "";
+                    const contactLabel =
+                      revealMobile || revealEmail
+                        ? `${revealName}${revealName ? " · " : ""}${revealMobile || revealEmail}`
+                        : item.status === "ACCEPTED"
+                        ? "Contact hidden by policy"
+                        : "Hidden until accepted";
+                    const canDemo = item.status === "ACCEPTED" && item.lead_status === "ACCEPTED";
+                    const canConvert = item.status === "ACCEPTED" && (item.lead_status === "ACCEPTED" || item.lead_status === "DEMO_SCHEDULED");
+                    const canClose = item.status === "ACCEPTED" && (item.lead_status === "ACCEPTED" || item.lead_status === "DEMO_SCHEDULED");
+                    return (
+                      <tr key={item.assignment_id}>
+                        <td className="font-medium">
+                          {item.subject_name} · {item.level_name}
+                        </td>
+                        <td>{item.area_name}</td>
+                        <td className="tabular-nums">
+                          {item.budget_min !== null && item.budget_max !== null
+                            ? `₹${item.budget_min}–${item.budget_max}`
+                            : "—"}
+                        </td>
+                        <td>
+                          <StatusBadge
+                            variant={leadStatusVariant(
+                              item.status === "REJECTED" || item.status === "TIMEOUT"
+                                ? item.status
+                                : item.lead_status || item.status
+                            )}
+                          >
+                            {humanizeStatus(
+                              item.status === "REJECTED" || item.status === "TIMEOUT"
+                                ? item.status
+                                : item.lead_status || item.status
+                            )}
+                          </StatusBadge>
+                        </td>
+                        <td className="text-[var(--mid)]">{contactLabel}</td>
+                        <td>
+                          {canDemo || canConvert || canClose ? (
+                            <div className="flex flex-wrap gap-1.5">
+                              {canDemo && (
+                                <button
+                                  type="button"
+                                  disabled={actionLoadingId === item.lead_id}
+                                  onClick={() => void handleUpdateLeadStatus(item.lead_id, "DEMO_SCHEDULED")}
+                                  className="gk-btn-outline gk-btn-sm"
+                                >
+                                  Demo
+                                </button>
+                              )}
+                              {canConvert && (
+                                <button
+                                  type="button"
+                                  disabled={actionLoadingId === item.lead_id}
+                                  onClick={() => void handleUpdateLeadStatus(item.lead_id, "CONVERTED")}
+                                  className="gk-btn-primary gk-btn-sm"
+                                >
+                                  Convert
+                                </button>
+                              )}
+                              {canClose && (
+                                <button
+                                  type="button"
+                                  disabled={actionLoadingId === item.lead_id}
+                                  onClick={() => void handleUpdateLeadStatus(item.lead_id, "CLOSED")}
+                                  className="gk-btn-outline gk-btn-sm border-[var(--red)]/30 text-[var(--red)]"
+                                >
+                                  Close
+                                </button>
+                              )}
+                              {(item.status === "ASSIGNED" || item.status === "ACCEPTED") && (
+                                <button
+                                  type="button"
+                                  onClick={() => setFlagLeadId(item.lead_id)}
+                                  className="gk-btn-outline gk-btn-sm border-[var(--amber)]/40 text-[var(--amber)]"
+                                >
+                                  Flag Abuse
+                                </button>
+                              )}
+                            </div>
+                          ) : item.status === "ASSIGNED" ? (
+                            <button
+                              type="button"
+                              onClick={() => setFlagLeadId(item.lead_id)}
+                              className="gk-btn-outline gk-btn-sm border-[var(--amber)]/40 text-[var(--amber)]"
+                            >
+                              Flag Abuse
+                            </button>
+                          ) : (
+                            <span className="text-[var(--mid)]">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
 

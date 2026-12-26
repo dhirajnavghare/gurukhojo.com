@@ -7,10 +7,15 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: enforce-main-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   allow-only-qa-to-main:
     name: allow-only-qa-to-main
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Verify PR originates from qa branch
         env:

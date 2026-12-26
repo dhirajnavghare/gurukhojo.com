@@ -2,7 +2,8 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { UserPlus } from "lucide-react";
-import { StatusBadge } from "@/components/StatusBadge";
+import { humanizeStatus, StatusBadge } from "@/components/StatusBadge";
+import { PageHeader } from "@/components/PageHeader";
 import { useRole } from "@/lib/role-context";
 
 interface AgencyStaffRow {
@@ -114,17 +115,19 @@ export default function AgencyStaffPage() {
 
   return (
     <div className="max-w-4xl space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-[var(--dark)]">Agency Staff</h1>
-          <p className="text-sm text-[var(--mid)]">
-            Scoped strictly to your agency · Capped at the staff limit configured by Main Admin.
-          </p>
-        </div>
-        <StatusBadge variant={staffUsed >= staffLimit ? "red" : "purple"}>
-          {staffUsed} / {staffLimit} staff used
-        </StatusBadge>
-      </div>
+      <PageHeader
+        title="Agency Staff"
+        description="Scoped strictly to your agency and capped at the staff limit set by Main Admin."
+        breadcrumbs={[
+          { label: "Agency Console", href: "/agency" },
+          { label: "Agency Staff" },
+        ]}
+        badge={
+          <StatusBadge variant={staffUsed >= staffLimit ? "red" : "purple"}>
+            {staffUsed} / {staffLimit} staff used
+          </StatusBadge>
+        }
+      />
 
       {error && (
         <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
@@ -185,7 +188,7 @@ export default function AgencyStaffPage() {
                 checked={modules.includes(mod)}
                 onChange={() => toggleModule(mod)}
               />
-              <span>{mod}</span>
+              <span>{humanizeStatus(mod)}</span>
             </label>
           ))}
         </div>
@@ -217,7 +220,7 @@ export default function AgencyStaffPage() {
                   </td>
                   <td className="py-3 px-4">
                     <StatusBadge variant={m.account_status === "ACTIVE" ? "green" : "amber"}>
-                      {m.account_status}
+                      {humanizeStatus(m.account_status)}
                     </StatusBadge>
                   </td>
                 </tr>

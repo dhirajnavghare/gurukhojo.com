@@ -2,7 +2,9 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { Check, Clock, Download, X } from "lucide-react";
-import { StatusBadge } from "@/components/StatusBadge";
+import { humanizeStatus, StatusBadge } from "@/components/StatusBadge";
+import { PageHeader } from "@/components/PageHeader";
+import { EmptyState } from "@/components/EmptyState";
 import { useRole } from "@/lib/role-context";
 
 interface VerificationDocItem {
@@ -100,14 +102,14 @@ export default function AdminVerificationPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-[var(--dark)]">
-          Tutor Verification Queue
-        </h1>
-        <p className="text-sm text-[var(--mid)]">
-          Review completed onboarding profiles, document redaction status, and local density caps before approving.
-        </p>
-      </div>
+      <PageHeader
+        title="Tutor Verification Queue"
+        description="Review completed onboarding profiles, ID masking status, and local density caps before approving."
+        breadcrumbs={[
+          { label: "Admin Dashboard", href: "/admin" },
+          { label: "Verification Queue" },
+        ]}
+      />
 
       {error && (
         <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
@@ -120,9 +122,12 @@ export default function AdminVerificationPage() {
           Loading verification queue…
         </div>
       ) : queue.length === 0 ? (
-        <div className="gk-card p-10 text-center text-sm font-semibold text-[var(--green)]">
-          No pending tutor verifications in queue.
-        </div>
+        <EmptyState
+          tone="success"
+          icon={<Check className="w-5 h-5" />}
+          title="Verification queue is clear"
+          description="No tutors are waiting for profile approval right now."
+        />
       ) : (
         <div className="space-y-4">
           {queue.map((t) => {
@@ -137,11 +142,11 @@ export default function AdminVerificationPage() {
                     <div className="flex items-center gap-2 flex-wrap">
                       <h2 className="text-base font-bold text-[var(--dark)]">{t.full_name}</h2>
                       <StatusBadge variant={t.account_status === "WAITLIST" ? "purple" : "gray"}>
-                        {t.account_status.replace(/_/g, " ")}
+                        {humanizeStatus(t.account_status)}
                       </StatusBadge>
                       {t.city_name && <StatusBadge variant="blue">{t.city_name}</StatusBadge>}
-                      <StatusBadge variant={needsRedaction ? "amber" : "green"}>
-                        {t.ocr_status || "VIRUS_SCAN_OK"}
+                      <StatusBadge variant={needsRedaction ? "amber" : t.ocr_status ? "green" : "gray"}>
+                        {t.ocr_status ? humanizeStatus(t.ocr_status) : "Pending Review"}
                       </StatusBadge>
                     </div>
                     <div className="text-xs text-[var(--mid)] mt-1">
@@ -179,7 +184,7 @@ export default function AdminVerificationPage() {
                           <Download className="w-3.5 h-3.5" />
                           <span>{doc.doc_type.replace(/_/g, " ")}: {doc.original_name}</span>
                           <StatusBadge variant={doc.status === "MANUAL_REDACTION_REQUIRED" ? "amber" : "green"}>
-                            {doc.status.replace(/_/g, " ")}
+                            {humanizeStatus(doc.status)}
                           </StatusBadge>
                         </a>
                       ))}
@@ -188,6 +193,7 @@ export default function AdminVerificationPage() {
                 )}
 
                 <input
+                  aria-label={`Review or rejection note for ${t.full_name}`}
                   className="gk-input text-xs"
                   placeholder="Note (mandatory when rejecting)"
                   value={reasons[t.id] || ""}

@@ -4,7 +4,8 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Building2, Users, Zap } from "lucide-react";
 import { KpiCard } from "@/components/KpiCard";
-import { leadStatusVariant, StatusBadge } from "@/components/StatusBadge";
+import { humanizeStatus, leadStatusVariant, StatusBadge } from "@/components/StatusBadge";
+import { PageHeader } from "@/components/PageHeader";
 import { useRole } from "@/lib/role-context";
 import type { LeadStatus } from "@/lib/types";
 
@@ -203,25 +204,21 @@ export default function AgencyPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-[var(--dark)]">
-            Agency Console
-          </h1>
-          <p className="text-sm text-[var(--mid)]">
-            Manage affiliated tutors, availability, direct-access routing, and agency-scoped leads.
-          </p>
-        </div>
-
-        <div className="flex gap-2">
-          <Link href="/agency/staff" className="gk-btn-outline text-xs">
-            <Users className="w-3.5 h-3.5" /> Agency Staff ({staffUsed}/{staffLimit || "—"})
-          </Link>
-          <Link href="/agency/onboarding" className="gk-btn-outline text-xs">
-            <Building2 className="w-3.5 h-3.5" /> Setup Info
-          </Link>
-        </div>
-      </div>
+      <PageHeader
+        title="Agency Console"
+        description="Manage affiliated tutors, availability, direct-access routing, and agency-scoped enquiries."
+        breadcrumbs={[{ label: "Home", href: "/" }, { label: "Agency Console" }]}
+        actions={
+          <>
+            <Link href="/agency/staff" className="gk-btn-outline text-xs">
+              <Users className="w-3.5 h-3.5" /> Agency Staff ({staffUsed}/{staffLimit || "—"})
+            </Link>
+            <Link href="/agency/onboarding" className="gk-btn-outline text-xs">
+              <Building2 className="w-3.5 h-3.5" /> Setup Info
+            </Link>
+          </>
+        }
+      />
 
       {error && (
         <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
@@ -306,18 +303,18 @@ export default function AgencyPage() {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-[var(--surface)] text-[var(--mid)] border-b border-[var(--border)]">
+                <table className="gk-table">
+                  <thead>
                     <tr>
-                      <th className="py-2 px-3">Tutor</th>
-                      <th className="py-2 px-3">Stream / Mode</th>
-                      <th className="py-2 px-3">Response / Accept</th>
-                      <th className="py-2 px-3">Availability</th>
-                      <th className="py-2 px-3">Direct Access</th>
-                      <th className="py-2 px-3">Actions</th>
+                      <th>Tutor</th>
+                      <th>Stream / Mode</th>
+                      <th>Response / Accept</th>
+                      <th>Availability</th>
+                      <th>Direct Access</th>
+                      <th>Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[var(--border)]">
+                  <tbody>
                     {tutors.map((t) => (
                       <tr key={t.id}>
                         <td className="py-2.5 px-3 font-semibold">{t.full_name}</td>
@@ -406,7 +403,7 @@ export default function AgencyPage() {
                           </td>
                           <td className="py-2.5 px-3">
                           <StatusBadge variant={leadStatusVariant(l.status)}>
-                            {l.status}
+                            {humanizeStatus(l.status)}
                           </StatusBadge>
                         </td>
                       </tr>

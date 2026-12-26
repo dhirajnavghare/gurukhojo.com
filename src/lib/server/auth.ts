@@ -45,10 +45,15 @@ function getJwtSecret(): string {
   if (!secret || secret.startsWith("CHANGE_ME")) {
     if (process.env.NODE_ENV === "production") {
       throw new Error(
-        "JWT_SECRET environment variable must be configured with a strong random secret in production."
+        "JWT_SECRET environment variable must be configured with a strong random secret (at least 32 characters) in production."
       );
     }
     return "gurukhojo-local-dev-only-secret-do-not-use-in-prod";
+  }
+  if (process.env.NODE_ENV === "production" && secret.length < 32) {
+    throw new Error(
+      "JWT_SECRET environment variable must be at least 32 characters in production."
+    );
   }
   return secret;
 }
@@ -159,9 +164,12 @@ export function isDemoModeAllowed(): boolean {
   );
 }
 
-/** Public preview fallback is strictly opt-in via NEXT_PUBLIC_USE_MOCK_FALLBACK=true. */
+/** Public preview fallback is strictly opt-in and never allowed in production. */
 export function isMockFallbackAllowed(): boolean {
-  return process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true";
+  return (
+    process.env.NODE_ENV !== "production" &&
+    process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true"
+  );
 }
 
 /** Reject cross-site state-changing browser requests via Fetch Metadata & Origin headers. */
@@ -405,9 +413,16 @@ export async function writeAuditLog(params: {
 }
 
 export function getClientIp(req: NextRequest): string | null {
-  return (
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    req.headers.get("x-real-ip") ||
-    null
-  );
+  const cfIp = req.headers.get("cf-connecting-ip")?.trim();
+  if (cfIp) return cfIp;
+  const realIp = req.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
+  const xff = req.headers.get("x-forwarded-for");
+  if (!xff) return null;
+  const parts = xff.split(",").map((p) => p.trim()).filter(Boolean);
+  if (parts.length === 0) return null;
+  // Take from the right (edge-appended) rather than spoofable leftmost entry.
+  const hopsRaw = Number(process.env.TRUSTED_PROXY_HOPS || 1);
+  const hops = Number.isInteger(hopsRaw) && hopsRaw >= 1 ? hopsRaw : 1;
+  return parts[Math.max(0, parts.length - hops)] ?? null;
 }

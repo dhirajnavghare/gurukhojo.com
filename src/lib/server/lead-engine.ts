@@ -74,8 +74,9 @@ export async function matchLead(leadId: string): Promise<{
 
     const [leadRows] = await conn.query<RowDataPacket[]>(
       `SELECT id, requirement_id, expiry_at,
-              IF(expiry_at IS NOT NULL AND expiry_at <= NOW(3), 1, 0) AS is_expired
-       FROM leads WHERE id = ? AND processing_lock = ? FOR UPDATE`,
+              IF(expiry_at IS NOT NULL AND expiry_at <= NOW(3), 1, 0) AS is_expired,
+              IF(DATE_ADD(COALESCE(reopened_at, created_at), INTERVAL 90 MINUTE) <= NOW(3), 1, 0) AS is_sla_expired
+       FROM leads WHERE id = ? AND processing_lock = ? AND status = 'UNASSIGNED' FOR UPDATE`,
       [leadId, lockId]
     );
     if (leadRows.length === 0) {
@@ -87,13 +88,13 @@ export async function matchLead(leadId: string): Promise<{
       return { assigned: false, reason: "LOCK_LOST" };
     }
     const lead = leadRows[0];
-    if (Number(lead.is_expired) === 1) {
+    if (Number(lead.is_expired) === 1 || Number(lead.is_sla_expired) === 1) {
       await conn.query(
-        "UPDATE leads SET processing_state = 'PENDING', processing_lock = NULL WHERE id = ?",
+        "UPDATE leads SET processing_state = 'PENDING', processing_lock = NULL WHERE id = ? AND status = 'UNASSIGNED'",
         [leadId]
       );
       await conn.commit();
-      return { assigned: false, reason: "LEAD_EXPIRED" };
+      return { assigned: false, reason: Number(lead.is_sla_expired) === 1 ? "LEAD_SLA_EXPIRED" : "LEAD_EXPIRED" };
     }
 
     const [reqRows] = await conn.query<RequirementRow[]>(
@@ -184,7 +185,10 @@ export async function matchLead(leadId: string): Promise<{
                 mt.response_rate, mt.acceptance_rate, mt.profile_completeness,
                 mt.response_penalty_active, mt.last_round_robin_at
        HAVING distance_km <= ?
-       ORDER BY distance_km ASC
+       ORDER BY (
+         (mt.response_rate * 0.40 + mt.acceptance_rate * 0.30 + mt.profile_completeness * 0.15 + (1 / (1 + GREATEST(0, COALESCE(distance_km, 0)))) * 100 * 0.15)
+         * IF(mt.response_penalty_active = 1, 0.5, 1.0)
+       ) DESC, distance_km ASC
        LIMIT 50`,
       [
         refLat, refLng, refLat,
@@ -259,7 +263,7 @@ export async function matchLead(leadId: string): Promise<{
     );
 
     const routeAgency = chosen.agency_id && !chosen.direct_access ? chosen.agency_id : null;
-    await conn.query(
+    const [leadAssignUpd] = await conn.query<ResultSetHeader>(
       `UPDATE leads
        SET status = 'ASSIGNED',
            processing_state = 'ASSIGNED',
@@ -268,9 +272,13 @@ export async function matchLead(leadId: string): Promise<{
            expiry_at = COALESCE(expiry_at, DATE_ADD(NOW(3), INTERVAL ? HOUR)),
            assigned_to_agency_id = ?,
            agency_routed_at = IF(? IS NOT NULL, NOW(3), agency_routed_at)
-       WHERE id = ?`,
-      [expiryHours, routeAgency, routeAgency, leadId]
+       WHERE id = ? AND status = 'UNASSIGNED' AND processing_lock = ?`,
+      [expiryHours, routeAgency, routeAgency, leadId, lockId]
     );
+    if (leadAssignUpd.affectedRows !== 1) {
+      await conn.rollback();
+      return { assigned: false, reason: "LEAD_STATUS_CHANGED" };
+    }
 
     await conn.query(
       `UPDATE tutor_profiles
@@ -482,10 +490,12 @@ export async function rejectLeadAndRotate(
 
   const conn = await pool.getConnection();
   let leadId = "";
+  let isSlaExpired = false;
   try {
     await conn.beginTransaction();
     const [rows] = await conn.query<RowDataPacket[]>(
-      `SELECT la.id, la.lead_id, la.tutor_id, la.status, l.status AS lead_status, tp.user_id
+      `SELECT la.id, la.lead_id, la.tutor_id, la.status, l.status AS lead_status, tp.user_id,
+              IF(DATE_ADD(COALESCE(l.reopened_at, l.created_at), INTERVAL 90 MINUTE) <= NOW(3), 1, 0) AS is_sla_expired
        FROM lead_assignments la
        JOIN leads l ON l.id = la.lead_id
        JOIN tutor_profiles tp ON tp.id = la.tutor_id
@@ -506,6 +516,7 @@ export async function rejectLeadAndRotate(
       return { ok: false, code: "LEAD_ALREADY_CLOSED" };
     }
     leadId = row.lead_id;
+    isSlaExpired = Number(row.is_sla_expired) === 1;
 
     const [leadReset] = await conn.query<ResultSetHeader>(
       "UPDATE leads SET status = 'UNASSIGNED', processing_state = 'PENDING', processing_lock = NULL WHERE id = ? AND status = 'ASSIGNED'",
@@ -540,6 +551,9 @@ export async function rejectLeadAndRotate(
     conn.release();
   }
 
+  if (isSlaExpired) {
+    return { ok: true, reassignedTo: null };
+  }
   const next = await matchLead(leadId);
   return { ok: true, reassignedTo: next.tutorId ?? null };
 }

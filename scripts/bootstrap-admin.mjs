@@ -57,7 +57,8 @@ async function main() {
   loadEnvFile(".env");
 
   const rawEmail = (process.env.BOOTSTRAP_ADMIN_EMAIL || "").trim().toLowerCase();
-  const rawMobile = (process.env.BOOTSTRAP_ADMIN_MOBILE || "").replace(/\D/g, "");
+  const digits = (process.env.BOOTSTRAP_ADMIN_MOBILE || "").replace(/\D/g, "");
+  const rawMobile = digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits;
   const fullName =
     (process.env.BOOTSTRAP_ADMIN_NAME || process.env.NEXT_PUBLIC_OPERATOR_NAME || "Main Admin")
       .trim()
@@ -97,9 +98,10 @@ async function main() {
     throw new Error("Missing MYSQL_HOST, MYSQL_USER, or MYSQL_DATABASE.");
   }
 
-  const sslEnabled = process.env.MYSQL_SSL === "true";
-  const allowPublicKeyRetrieval =
-    process.env.MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL === "true";
+  const sslFlag = (process.env.MYSQL_SSL || "").trim().toLowerCase();
+  const sslEnabled = sslFlag === "true" || sslFlag === "1" || sslFlag === "yes";
+  const apkFlag = (process.env.MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL || "").trim().toLowerCase();
+  const allowPublicKeyRetrieval = apkFlag === "true" || apkFlag === "1" || apkFlag === "yes";
 
   const conn = await mysql.createConnection({
     host,
@@ -150,6 +152,7 @@ async function main() {
       );
     }
 
+    await conn.beginTransaction();
     let adminId;
     let action;
     if (matches.length > 0) {
@@ -159,10 +162,10 @@ async function main() {
         `UPDATE users
          SET role = 'MAIN_ADMIN',
              account_status = 'ACTIVE',
-             email = COALESCE(email, ?),
              email_verified = IF(? IS NOT NULL AND (email IS NULL OR email = ?), 1, email_verified),
-             mobile = COALESCE(mobile, ?),
-             mobile_verified = IF(? IS NOT NULL AND (mobile IS NULL OR mobile = ?), 1, mobile_verified)
+             email = COALESCE(email, ?),
+             mobile_verified = IF(? IS NOT NULL AND (mobile IS NULL OR mobile = ?), 1, mobile_verified),
+             mobile = COALESCE(mobile, ?)
          WHERE id = ?`,
         [
           rawEmail || null,
@@ -205,6 +208,7 @@ async function main() {
         }),
       ]
     );
+    await conn.commit();
 
     const targets = [
       rawEmail ? maskEmail(rawEmail) : null,

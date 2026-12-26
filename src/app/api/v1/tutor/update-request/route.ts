@@ -41,7 +41,7 @@ export async function POST(req: NextRequest) {
     typeof new_value === "string"
       ? redactAadhaarDigits(new_value.trim()).slice(0, 500)
       : new_value;
-  const serialized = JSON.stringify(safeVal);
+  const serialized = redactAadhaarDigits(JSON.stringify(safeVal));
   if (serialized.length > 4096) {
     return apiError("VALIDATION_ERROR", "new_value payload exceeds maximum allowed size (4 KB).", 400);
   }

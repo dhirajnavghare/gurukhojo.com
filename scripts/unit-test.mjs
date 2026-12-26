@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { stripTrailingComment } from "./migration-utils.mjs";
 
 // Core pure helpers imported directly from TypeScript source (Node 22+ strip-types)
@@ -159,7 +160,8 @@ test("SQL inline comment stripper preserves -- inside quotes", () => {
 
 test("Security & config guards: no .env committed, migrations exist, prod JWT guard", () => {
   const root = process.cwd();
-  assert.equal(fs.existsSync(path.join(root, ".env")), false, ".env must not exist in repo");
+  const trackedEnv = execFileSync("git", ["ls-files", ".env"], { cwd: root, encoding: "utf8" }).trim();
+  assert.equal(trackedEnv, "", ".env must not be committed to git");
   assert.equal(fs.existsSync(path.join(root, "database/mysql/migrations/001_initial_schema.sql")), true);
   assert.equal(fs.existsSync(path.join(root, "database/mysql/migrations/003_settings_feedback.sql")), true);
   const authSrc = fs.readFileSync(path.join(root, "src/lib/server/auth.ts"), "utf8");

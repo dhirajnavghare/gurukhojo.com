@@ -149,6 +149,12 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
             ? data.staff_permissions.map(String)
             : []
         );
+      } else {
+        setRole("PUBLIC");
+        setUserName(null);
+        setStaffPermissions([]);
+        setNotifications([]);
+        return;
       }
       const nRes = await fetch("/api/v1/notifications", {
         credentials: "same-origin",
@@ -219,13 +225,20 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const markAllRead = useCallback(() => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
-    if (!isMockMode && role !== "PUBLIC") {
-      void fetch("/api/v1/notifications", {
-        method: "PATCH",
-        credentials: "same-origin",
-      }).catch(() => {});
-    }
+    setNotifications((prev) => {
+      const snapshot = prev;
+      if (!isMockMode && role !== "PUBLIC") {
+        void fetch("/api/v1/notifications", {
+          method: "PATCH",
+          credentials: "same-origin",
+        })
+          .then((res) => {
+            if (!res.ok) setNotifications(snapshot);
+          })
+          .catch(() => setNotifications(snapshot));
+      }
+      return prev.map((n) => ({ ...n, is_read: true }));
+    });
   }, [isMockMode, role]);
 
   const signOut = useCallback(async () => {
@@ -264,9 +277,9 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
       {children}
       {toast && (
         <div
-          role="status"
+          role={/error|fail|could not|unable|invalid|blocked|denied/i.test(toast) ? "alert" : "status"}
           style={{ bottom: "var(--gk-toast-bottom, 1.25rem)" }}
-          className="fixed right-4 left-4 sm:left-auto z-[100] max-w-md rounded-lg bg-[#1C1917] px-4 py-2.5 text-sm font-medium text-white shadow-lg border border-white/10"
+          className="fixed right-4 left-4 sm:left-auto z-[100] max-w-md rounded-lg bg-[#292524] px-4 py-2.5 text-sm font-medium text-white shadow-xl border border-white/25"
         >
           {toast}
         </div>

@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { RefreshCw, RotateCcw } from "lucide-react";
-import { leadStatusVariant, StatusBadge } from "@/components/StatusBadge";
+import { RefreshCw, RotateCcw, Search } from "lucide-react";
+import { humanizeStatus, leadStatusVariant, StatusBadge } from "@/components/StatusBadge";
+import { PageHeader } from "@/components/PageHeader";
+import { EmptyState } from "@/components/EmptyState";
 import { useRole } from "@/lib/role-context";
 import type { LeadStatus } from "@/lib/types";
 
@@ -41,10 +43,12 @@ const FILTERS = [
 ];
 
 export default function AdminLeadsPage() {
-  const { showToast } = useRole();
+  const { role, showToast } = useRole();
+  const isMainAdmin = role === "MAIN_ADMIN";
   const [leads, setLeads] = useState<AdminLeadRow[]>([]);
   const [tutors, setTutors] = useState<TutorOption[]>([]);
   const [filter, setFilter] = useState("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedTutor, setSelectedTutor] = useState<Record<string, string>>({});
@@ -55,10 +59,7 @@ export default function AdminLeadsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [leadsRes, tutorsRes] = await Promise.all([
-        fetch("/api/v1/admin/leads?limit=100", { credentials: "same-origin" }),
-        fetch("/api/v1/admin/tutors?account_status=ACTIVE&limit=100", { credentials: "same-origin" }),
-      ]);
+      const leadsRes = await fetch("/api/v1/admin/leads?limit=100", { credentials: "same-origin" });
       if (leadsRes.ok) {
         const ld = await leadsRes.json();
         setLeads(Array.isArray(ld.leads) ? ld.leads : Array.isArray(ld.data) ? ld.data : []);
@@ -66,22 +67,41 @@ export default function AdminLeadsPage() {
         const body = await leadsRes.json().catch(() => null);
         setError(body?.message || "Unable to load leads.");
       }
-      if (tutorsRes.ok) {
-        const td = await tutorsRes.json();
-        setTutors(Array.isArray(td.data) ? td.data : []);
+      if (isMainAdmin) {
+        const tutorsRes = await fetch("/api/v1/admin/tutors?account_status=ACTIVE&limit=100", {
+          credentials: "same-origin",
+        });
+        if (tutorsRes.ok) {
+          const td = await tutorsRes.json();
+          setTutors(Array.isArray(td.data) ? td.data : []);
+        } else {
+          const tb = await tutorsRes.json().catch(() => null);
+          setError((prev) => prev || tb?.message || "Unable to load active tutors for reassignment.");
+        }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load leads.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isMainAdmin]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
-  const filtered = filter === "ALL" ? leads : leads.filter((l) => l.status === filter);
+  const filtered = leads.filter((l) => {
+    if (filter !== "ALL" && l.status !== filter) return false;
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      l.id.toLowerCase().includes(q) ||
+      l.subject_name.toLowerCase().includes(q) ||
+      l.level_name.toLowerCase().includes(q) ||
+      l.area_name.toLowerCase().includes(q) ||
+      (l.assigned_tutor_name || "").toLowerCase().includes(q)
+    );
+  });
 
   const handleReassign = async (leadId: string) => {
     const tutorId = selectedTutor[leadId] || tutors[0]?.id;
@@ -147,58 +167,70 @@ export default function AdminLeadsPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-[var(--dark)]">
-          Lead Pipeline &amp; Override
-        </h1>
-        <p className="text-sm text-[var(--mid)]">
-          Platform-wide visibility with escalation flags, active-tutor reassignment, and 7-day student-confirmed reopen.
-        </p>
-      </div>
+      <PageHeader
+        title="Lead Pipeline & Override"
+        description="Platform-wide visibility with escalation flags, active-tutor reassignment, and 7-day student-confirmed reopen."
+        breadcrumbs={[
+          { label: "Admin Dashboard", href: "/admin" },
+          { label: "Lead Pipeline" },
+        ]}
+      />
 
       {error && (
-        <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
+        <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-sm text-[var(--red)] font-medium">
           {error}
         </div>
       )}
 
-      <div className="flex flex-wrap gap-2">
-        {FILTERS.map((f) => (
-          <button
-            key={f}
-            type="button"
-            onClick={() => setFilter(f)}
-            className={`px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer ${
-              filter === f
-                ? "bg-[var(--brand)] text-white border-[var(--brand)]"
-                : "bg-[var(--white)] text-[var(--dark3)] border-[var(--border)]"
-            }`}
-          >
-            {f.replace(/_/g, " ")}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="gk-tab-bar flex-1 min-w-0">
+          {FILTERS.map((f) => (
+            <button
+              key={f}
+              type="button"
+              onClick={() => setFilter(f)}
+              className={`gk-tab ${filter === f ? "gk-tab-active" : ""}`}
+            >
+              {f === "ALL" ? "All Leads" : humanizeStatus(f)}
+            </button>
+          ))}
+        </div>
+        <div className="relative w-full sm:w-64 shrink-0">
+          <Search className="w-4 h-4 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            aria-label="Search leads by ID, subject, area, or tutor"
+            className="gk-input pl-9 text-sm"
+            placeholder="Search ID, subject, area…"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+        </div>
       </div>
 
       <div className="gk-card overflow-x-auto">
         {loading ? (
-          <div className="p-8 text-center text-xs text-[var(--mid)]">Loading leads…</div>
+          <div className="p-8 text-center text-sm text-[var(--mid)]">Loading leads…</div>
         ) : filtered.length === 0 ? (
-          <div className="p-8 text-center text-xs text-[var(--mid)]">
-            No leads found for this filter.
+          <div className="p-4">
+            <EmptyState
+              icon={<Search className="w-5 h-5" />}
+              title="No leads match this view"
+              description="Try switching status tabs or clearing your search filter."
+            />
           </div>
         ) : (
-          <table className="w-full text-xs text-left">
-            <thead className="bg-[var(--surface)] text-[var(--mid)] border-b border-[var(--border)]">
+          <table className="gk-table">
+            <thead>
               <tr>
-                <th className="py-2.5 px-4">Lead ID</th>
-                <th className="py-2.5 px-4">Requirement</th>
-                <th className="py-2.5 px-4">Area</th>
-                <th className="py-2.5 px-4">Tutor / Agency</th>
-                <th className="py-2.5 px-4">Status / Flags</th>
-                <th className="py-2.5 px-4">Action</th>
+                <th>Lead ID</th>
+                <th>Requirement</th>
+                <th>Area</th>
+                <th>Tutor / Agency</th>
+                <th>Status / Flags</th>
+                <th>Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--border)]">
+            <tbody>
               {filtered.map((l) => {
                 const isEscalated = Boolean(l.admin_notes?.includes("[ESCALATED]"));
                 const isStale = Boolean(l.stale_flagged_at);
@@ -226,7 +258,7 @@ export default function AdminLeadsPage() {
                     </td>
                     <td className="py-3 px-4 space-x-1">
                       <StatusBadge variant={leadStatusVariant(l.status)}>
-                        {l.status.replace(/_/g, " ")}
+                        {humanizeStatus(l.status)}
                       </StatusBadge>
                       {isEscalated && <StatusBadge variant="red">4h Escalated</StatusBadge>}
                       {isStale && <StatusBadge variant="amber">72h Stale</StatusBadge>}
@@ -247,15 +279,21 @@ export default function AdminLeadsPage() {
                             />
                             Student confirmed
                           </label>
-                          <button
-                            type="button"
-                            disabled={busyId === l.id}
-                            onClick={() => handleReopen(l.id)}
-                            className="gk-btn-outline gk-btn-sm"
-                          >
-                            <RotateCcw className="w-3 h-3" /> Reopen
-                          </button>
+                          {isMainAdmin ? (
+                            <button
+                              type="button"
+                              disabled={busyId === l.id}
+                              onClick={() => handleReopen(l.id)}
+                              className="gk-btn-outline gk-btn-sm"
+                            >
+                              <RotateCcw className="w-3 h-3" /> Reopen
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-[var(--mid)]">Main Admin override only</span>
+                          )}
                         </div>
+                      ) : !isMainAdmin ? (
+                        <span className="text-[11px] text-[var(--mid)]">View only (Main Admin overrides)</span>
                       ) : (
                         <div className="flex flex-wrap items-center gap-1.5 min-w-[190px]">
                           <select

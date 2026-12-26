@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
-import { apiError, isSameOriginRequest, requireAuth } from "@/lib/server/auth";
+import { apiError, getClientIp, isSameOriginRequest, requireAuth, writeAuditLog } from "@/lib/server/auth";
 
 export async function GET(
   req: NextRequest,
@@ -109,6 +109,14 @@ export async function DELETE(
       [uuidv7(), id, auth.user.sub, JSON.stringify({ close_reason: "STUDENT_CANCELLED" })]
     );
     await conn.commit();
+    await writeAuditLog({
+      actorId: auth.user.sub,
+      action: "LEAD_CANCELLED",
+      entityType: "leads",
+      entityId: id,
+      newValue: { close_reason: "STUDENT_CANCELLED" },
+      ipAddress: getClientIp(req),
+    });
   } catch (err) {
     await conn.rollback();
     console.error("[LEAD:CANCEL_ERROR]", err instanceof Error ? err.message : err);

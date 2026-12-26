@@ -63,12 +63,16 @@ export async function GET(req: NextRequest) {
 
   const sp = req.nextUrl.searchParams;
   const runtime = await getRuntimeConfig();
-  if (!runtime.capabilities.features.guest_browsing.effective) {
+  const guestBrowsing = runtime.capabilities.features.guest_browsing.effective;
+  if (!guestBrowsing) {
     const authUser = await getAuthUser(req);
     if (!authUser) {
       return apiError("FEATURE_DISABLED", "Anonymous guest browsing is currently disabled. Please sign in.", 403);
     }
   }
+  const cacheControlHeader = guestBrowsing
+    ? "public, s-maxage=60, stale-while-revalidate=120"
+    : "private, no-store";
   const categoryId = sp.get("category_id") || "";
   const boardId = sp.get("board_id") || "";
   const subjectId = sp.get("subject_id") || "";
@@ -96,7 +100,7 @@ export async function GET(req: NextRequest) {
     recordApiLatency(performance.now() - startedAt);
     return NextResponse.json(cached, {
       headers: {
-        "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120",
+        "Cache-Control": cacheControlHeader,
         "X-Cache": "HIT",
       },
     });
@@ -384,7 +388,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json(payload, {
       headers: {
-        "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120",
+        "Cache-Control": cacheControlHeader,
         "X-Cache": "MISS",
       },
     });

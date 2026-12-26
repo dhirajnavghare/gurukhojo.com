@@ -1,5 +1,6 @@
 import React from "react";
 import Link from "next/link";
+import { PageHeader } from "@/components/PageHeader";
 
 export const metadata = {
   title: "Intellectual Property Notice",
@@ -15,16 +16,13 @@ export const metadata = {
 export default function IntellectualPropertyPage() {
   return (
     <div className="max-w-4xl space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-[var(--dark)]">
-          Intellectual Property &amp; Brand Notice
-        </h1>
-        <p className="text-xs text-[var(--mid)] mt-1">
-          Transparent ownership, unregistered brand disclosure, and open-source attributions.
-        </p>
-      </div>
+      <PageHeader
+        title="Intellectual Property & Brand Notice"
+        description="Transparent ownership, unregistered brand disclosure, and open-source attributions."
+        breadcrumbs={[{ label: "Home", href: "/" }, { label: "IP & Brand Notice" }]}
+      />
 
-      <div className="gk-card p-6 space-y-4 text-xs text-[var(--dark3)] leading-relaxed">
+      <div className="gk-card p-6 space-y-4 text-sm text-[var(--dark3)] leading-relaxed">
         <section className="space-y-1.5">
           <h2 className="text-sm font-bold text-[var(--dark)]">1. Unregistered Brand Status</h2>
           <p>

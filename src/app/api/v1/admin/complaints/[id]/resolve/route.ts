@@ -102,13 +102,14 @@ export async function POST(
       await conn.query("UPDATE users SET account_status = 'SUSPENDED' WHERE id = ?", [row.user_id]);
       await conn.query("UPDATE sessions SET revoked_at = NOW(3) WHERE user_id = ? AND revoked_at IS NULL", [row.user_id]);
       cacheInvalidatePrefix("search:tutors:");
-    } else if (is_verified) {
-      // Check automated verified-complaint suspension threshold (§14.3)
+    } else if (is_verified && status !== "RESOLVED_NO_ACTION") {
+      // Check automated verified-complaint suspension threshold (§14.3, excluding dismissed complaints)
       const threshold = await getNumericSetting(conn, "complaint_suspension_threshold", 3);
       const [[cnt]] = await conn.query<RowDataPacket[]>(
         `SELECT COUNT(*) AS cnt FROM complaints
-         WHERE against_tutor_id = ? AND is_verified = 1 AND deleted_at IS NULL
-           AND created_at >= DATE_SUB(NOW(3), INTERVAL 90 DAY)`,
+         WHERE against_tutor_id = ? AND is_verified = 1
+           AND status <> 'RESOLVED_NO_ACTION' AND deleted_at IS NULL
+           AND COALESCE(reviewed_at, created_at) >= DATE_SUB(NOW(3), INTERVAL 90 DAY)`,
         [row.against_tutor_id]
       );
       if (Number(cnt?.cnt ?? 0) >= threshold) {

@@ -152,61 +152,77 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Enforce configurable resend cooldown (index-friendly predicate)
-  const [recentRows] = await pool.query<RowDataPacket[]>(
-    `SELECT created_at FROM otp_verifications
-     WHERE channel = ? AND (destination = ? OR (destination IS NULL AND mobile = ?))
-       AND created_at >= DATE_SUB(NOW(3), INTERVAL ? SECOND)
-     ORDER BY created_at DESC LIMIT 1`,
-    [channel, destination, destination, caps.otpResendCooldownSecs]
-  );
-  if (recentRows.length > 0) {
-    return apiError(
-      "OTP_COOLDOWN_ACTIVE",
-      `Please wait ${caps.otpResendCooldownSecs} seconds before requesting another code.`,
-      429
-    );
-  }
-
-  // Enforce configurable hourly limit
-  const [rateRows] = await pool.query<RowDataPacket[]>(
-    `SELECT COUNT(*) AS cnt FROM otp_verifications
-     WHERE channel = ? AND (destination = ? OR (destination IS NULL AND mobile = ?))
-       AND created_at >= DATE_SUB(NOW(3), INTERVAL 1 HOUR)`,
-    [channel, destination, destination]
-  );
-  if (Number(rateRows[0]?.cnt ?? 0) >= bundle.config.business.otp_hourly_limit) {
-    await recordAbuseFlag({
-      entityType: "mobile",
-      entityValue: destination,
-      reason: "OTP_HOURLY_RATE_LIMIT",
-    });
-    return apiError(
-      "OTP_RATE_LIMIT_EXCEEDED",
-      `More than ${bundle.config.business.otp_hourly_limit} OTP requests in 1 hour.`,
-      429
-    );
-  }
-
+  // Serialize cooldown + hourly limit + insert per destination to prevent TOCTOU races.
+  const lockName = `gk_otp_${channel}_${destination}`.slice(0, 64);
+  const conn = await pool.getConnection();
   const otpCode = generateOtpCode(caps.otpLength);
   const salt = generateSalt();
   const otpHash = hashOtpKeyed(otpCode, salt);
   const otpId = uuidv7();
+  let lockAcquired = false;
+  try {
+    const [lockRows] = await conn.query<RowDataPacket[]>("SELECT GET_LOCK(?, 5) AS acquired", [lockName]);
+    lockAcquired = Number(lockRows[0]?.acquired ?? 0) === 1;
+    if (!lockAcquired) {
+      return apiError("OTP_COOLDOWN_ACTIVE", "Another verification request is in progress. Please retry.", 429);
+    }
 
-  await pool.query(
-    `INSERT INTO otp_verifications (id, channel, mobile, destination, otp_hash, salt, purpose, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(3), INTERVAL ? SECOND))`,
-    [
-      otpId,
-      channel,
-      channel === "SMS" ? cleanMobile : null,
-      destination,
-      otpHash,
-      salt,
-      purpose,
-      caps.otpTtlSeconds,
-    ]
-  );
+    // Enforce configurable resend cooldown (index-friendly predicate)
+    const [recentRows] = await conn.query<RowDataPacket[]>(
+      `SELECT created_at FROM otp_verifications
+       WHERE channel = ? AND (destination = ? OR (destination IS NULL AND mobile = ?))
+         AND created_at >= DATE_SUB(NOW(3), INTERVAL ? SECOND)
+       ORDER BY created_at DESC LIMIT 1`,
+      [channel, destination, destination, caps.otpResendCooldownSecs]
+    );
+    if (recentRows.length > 0) {
+      return apiError(
+        "OTP_COOLDOWN_ACTIVE",
+        `Please wait ${caps.otpResendCooldownSecs} seconds before requesting another code.`,
+        429
+      );
+    }
+
+    // Enforce configurable hourly limit
+    const [rateRows] = await conn.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS cnt FROM otp_verifications
+       WHERE channel = ? AND (destination = ? OR (destination IS NULL AND mobile = ?))
+         AND created_at >= DATE_SUB(NOW(3), INTERVAL 1 HOUR)`,
+      [channel, destination, destination]
+    );
+    if (Number(rateRows[0]?.cnt ?? 0) >= bundle.config.business.otp_hourly_limit) {
+      await recordAbuseFlag({
+        entityType: "mobile",
+        entityValue: destination,
+        reason: "OTP_HOURLY_RATE_LIMIT",
+      });
+      return apiError(
+        "OTP_RATE_LIMIT_EXCEEDED",
+        `More than ${bundle.config.business.otp_hourly_limit} OTP requests in 1 hour.`,
+        429
+      );
+    }
+
+    await conn.query(
+      `INSERT INTO otp_verifications (id, channel, mobile, destination, otp_hash, salt, purpose, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(3), INTERVAL ? SECOND))`,
+      [
+        otpId,
+        channel,
+        channel === "SMS" ? cleanMobile : null,
+        destination,
+        otpHash,
+        salt,
+        purpose,
+        caps.otpTtlSeconds,
+      ]
+    );
+  } finally {
+    if (lockAcquired) {
+      await conn.query("SELECT RELEASE_LOCK(?)", [lockName]).catch(() => {});
+    }
+    conn.release();
+  }
 
   // Real delivery via channel adapter — delete pending OTP & fail closed if provider fails!
   const delivery = await deliverOtp({
@@ -224,6 +240,17 @@ export async function POST(req: NextRequest) {
       503
     );
   }
+
+  // Invalidate any older unverified OTPs for this same (channel, destination, purpose)
+  // while keeping exhausted rows intact for the 1-hour brute-force failure streak window.
+  await pool
+    .query(
+      `DELETE FROM otp_verifications
+       WHERE channel = ? AND (destination = ? OR (destination IS NULL AND mobile = ?))
+         AND purpose = ? AND verified = 0 AND id <> ? AND attempt_count < ?`,
+      [channel, destination, destination, purpose, otpId, caps.otpMaxAttempts]
+    )
+    .catch(() => {});
 
   return NextResponse.json({
     message: `Verification code sent via ${channel === "EMAIL" ? "email" : "SMS"}.`,

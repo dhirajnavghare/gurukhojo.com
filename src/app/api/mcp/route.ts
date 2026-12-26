@@ -122,7 +122,7 @@ export async function POST(req: NextRequest) {
       if (typeof args.mode === "string" && ["ONLINE", "OFFLINE", "BOTH"].includes(args.mode)) {
         qs.set("mode", args.mode);
       }
-      const lim = Math.min(20, Math.max(1, Number(args.limit) || 10));
+      const lim = Math.min(20, Math.max(1, Math.floor(Number(args.limit) || 10)));
       qs.set("limit", String(lim));
       const subReq = new NextRequest(`http://localhost/api/v1/search/tutors?${qs.toString()}`, {
         headers: forwardHeaders,

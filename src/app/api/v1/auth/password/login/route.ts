@@ -89,13 +89,20 @@ export async function POST(req: NextRequest) {
 
   const sessionId = uuidv7();
   const identifier = String(user.mobile || user.email || user.id);
-  const { token, tokenHash, expiresAt } = signJwt({
-    userId: String(user.id),
-    role: user.role as UserRole,
-    mobile: identifier,
-    sessionId,
-    expiryHours: bundle.capabilities.sessionExpiryHours,
-  });
+  let signed: ReturnType<typeof signJwt>;
+  try {
+    signed = signJwt({
+      userId: String(user.id),
+      role: user.role as UserRole,
+      mobile: identifier,
+      sessionId,
+      expiryHours: bundle.capabilities.sessionExpiryHours,
+    });
+  } catch (err) {
+    console.error("[AUTH:JWT_CONFIG_ERROR]", err instanceof Error ? err.message : err);
+    return apiError("AUTH_UNAVAILABLE", "Authentication service is temporarily misconfigured.", 503);
+  }
+  const { token, tokenHash, expiresAt } = signed;
 
   await pool.query(
     `INSERT INTO sessions (id, user_id, token_hash, ip_address, user_agent, expires_at)

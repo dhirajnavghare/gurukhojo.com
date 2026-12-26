@@ -107,12 +107,17 @@ export async function PUT(req: NextRequest) {
       await conn.rollback();
       return apiError("VALIDATION_ERROR", "bio must be a string up to 2000 characters.", 400);
     }
+    if (isVerified && typeof body.bio === "string" && !body.bio.trim()) {
+      await conn.rollback();
+      return apiError("VALIDATION_ERROR", "Verified active tutors cannot clear their profile bio.", 400);
+    }
     if (
       body.years_experience !== undefined &&
       body.years_experience !== null &&
-      (!Number.isInteger(Number(body.years_experience)) ||
-        Number(body.years_experience) < 0 ||
-        Number(body.years_experience) > 70)
+      (typeof body.years_experience !== "number" ||
+        !Number.isInteger(body.years_experience) ||
+        body.years_experience < 0 ||
+        body.years_experience > 70)
     ) {
       await conn.rollback();
       return apiError("VALIDATION_ERROR", "years_experience must be an integer between 0 and 70.", 400);
@@ -226,6 +231,10 @@ export async function PUT(req: NextRequest) {
       if (uniqueAreaIds.length > 5) {
         await conn.rollback();
         return apiError("SERVICE_AREA_LIMIT_REACHED", "Max 5 service areas allowed.", 422);
+      }
+      if (isVerified && uniqueAreaIds.length === 0) {
+        await conn.rollback();
+        return apiError("VALIDATION_ERROR", "Verified active tutors must keep at least 1 service area.", 400);
       }
       const resolvedAreas: Array<{ id: string; pincode: string; cityId: string }> = [];
       const distinctCities = new Set<string>();

@@ -6,12 +6,17 @@ on:
   push:
     branches: [main, qa]
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -76,6 +81,7 @@ jobs:
 
   mysql-integration:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       mysql:
         image: mysql:8.0
@@ -136,7 +142,7 @@ jobs:
               console.log('REFERENCE_SEED_IDEMPOTENT=OK (users=0, cities=3, areas=7, subjects=5)');
             })();
           "
-          npm run db:migrate:status
+          npm run db:migrate:status -- --strict
           node scripts/schema-verify.mjs --report=schema-report.json
 
       - name: Verify upgrade path (v001 -> latest) preserving legacy rows

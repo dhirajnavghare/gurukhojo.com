@@ -258,6 +258,18 @@ async function main() {
     ["POST", "/api/v1/tutor/leads/l-1/flag"],
     ["POST", "/api/v1/complaints"],
     ["POST", "/api/v1/privacy/grievances"],
+    ["DELETE", "/api/v1/admin/agencies/ag-1"],
+    ["PUT", "/api/v1/admin/agencies"],
+    ["DELETE", "/api/v1/admin/blacklist"],
+    ["PATCH", "/api/v1/admin/feedback"],
+    ["POST", "/api/v1/admin/governance"],
+    ["POST", "/api/v1/admin/leads"],
+    ["PUT", "/api/v1/admin/staff"],
+    ["PUT", "/api/v1/agency/tutors"],
+    ["PATCH", "/api/v1/notifications"],
+    ["PUT", "/api/v1/students/profile"],
+    ["POST", "/api/v1/tutor/documents"],
+    ["PUT", "/api/v1/tutor/profile"],
   ]) {
     await check(`${method} ${endpoint} rejects cross-origin -> 403`, async () => {
       const res = await fetch(`${BASE}${endpoint}`, {
@@ -460,12 +472,14 @@ async function main() {
   await check("SEO: inner pages have unique canonicals and no duplicated brand title", async () => {
     const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(BASE);
     const canonicalOrigin = (process.env.CANONICAL_ORIGIN || (isLocal ? "https://gurukhojo.com" : BASE)).replace(/\/$/, "");
-    for (const route of ["/about", "/privacy", "/terms", "/disclaimer", "/search", "/auth", "/data-rights", "/contact"]) {
+    for (const route of ["/", "/about", "/privacy", "/terms", "/disclaimer", "/acceptable-use", "/intellectual-property", "/search", "/auth", "/data-rights", "/contact"]) {
       const html = await (await fetch(`${BASE}${route}`)).text();
       assert.equal(html.includes("GuruKhojo | GuruKhojo"), false, `Duplicate brand in title on ${route}`);
+      const expectedCanonical = route === "/" ? `${canonicalOrigin}` : `${canonicalOrigin}${route}`;
       assert.ok(
-        html.includes(`rel="canonical" href="${canonicalOrigin}${route}"`),
-        `Expected canonical ${canonicalOrigin}${route} for ${route}`
+        html.includes(`rel="canonical" href="${expectedCanonical}"`) ||
+          (route === "/" && html.includes(`rel="canonical" href="${canonicalOrigin}/"`)),
+        `Expected canonical ${expectedCanonical} for ${route}`
       );
     }
   });

@@ -1,4 +1,5 @@
 import React from "react";
+import { PageHeader } from "@/components/PageHeader";
 
 export const metadata = {
   title: "Acceptable Use & Content Policy",
@@ -14,16 +15,13 @@ export const metadata = {
 export default function AcceptableUsePage() {
   return (
     <div className="max-w-4xl space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-[var(--dark)]">
-          Acceptable Use &amp; User-Generated Content Policy
-        </h1>
-        <p className="text-xs text-[var(--mid)] mt-1">
-          Applies to all tutors, students, parents, agencies, and visitors submitting content or messages.
-        </p>
-      </div>
+      <PageHeader
+        title="Acceptable Use & Content Policy"
+        description="Applies to all tutors, students, parents, agencies, and visitors submitting content or messages."
+        breadcrumbs={[{ label: "Home", href: "/" }, { label: "Acceptable Use" }]}
+      />
 
-      <div className="gk-card p-6 space-y-4 text-xs text-[var(--dark3)] leading-relaxed">
+      <div className="gk-card p-6 space-y-4 text-sm text-[var(--dark3)] leading-relaxed">
         <section className="space-y-1.5">
           <h2 className="text-sm font-bold text-[var(--dark)]">1. Prohibited Content &amp; Behavior</h2>
           <ul className="list-disc pl-5 space-y-1">
