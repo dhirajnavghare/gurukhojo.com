@@ -48,6 +48,7 @@ export function cacheGet<T>(key: string): T | null {
 }
 
 export function cacheSet<T>(key: string, value: T, ttlMs: number): void {
+  if (store.has(key)) store.delete(key);
   if (store.size >= MAX_ENTRIES) {
     const oldestKey = store.keys().next().value;
     if (oldestKey !== undefined) store.delete(oldestKey);

@@ -45,6 +45,8 @@ export default function SearchPage() {
   const [availableOnly, setAvailableOnly] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [results, setResults] = useState<TutorCard[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [source, setSource] = useState<"api" | "demo">("demo");
   const [searchError, setSearchError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -364,17 +366,58 @@ export default function SearchPage() {
     })
       .then(({ data, source: src }) => {
         setResults(data.tutors);
+        setNextCursor(data.next_cursor ?? null);
         setSource(src);
       })
       .catch(() => {
         setResults([]);
+        setNextCursor(null);
         setSearchError("Unable to load tutors right now. Please try again in a moment.");
       })
       .finally(() => setLoading(false));
   }, [hydrated, catId, boardId, subjectId, levelId, cityId, areaId, mode, debouncedKeyword]);
 
+  const handleLoadMore = async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const { data, source: src } = await searchTutors({
+        category_id: catId || undefined,
+        board_id: boardId || undefined,
+        subject_id: subjectId || undefined,
+        level_id: levelId || undefined,
+        city_id: cityId || undefined,
+        area_id: areaId || undefined,
+        mode,
+        q: debouncedKeyword.trim() || undefined,
+        cursor: nextCursor,
+      });
+      setResults((prev) => {
+        const seen = new Set(prev.map((t) => t.id));
+        return [...prev, ...data.tutors.filter((t) => !seen.has(t.id))];
+      });
+      setNextCursor(data.next_cursor ?? null);
+      setSource(src);
+    } catch {
+      setSearchError("Could not load more tutors right now. Please try again.");
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
   const displayedResults = useMemo(() => {
-    const q = keyword.trim().toLowerCase();
+    const rawQ = keyword.trim().toLowerCase();
+    const aliasMap: Record<string, string> = {
+      maths: "math",
+      sci: "science",
+      phy: "physics",
+      chem: "chemistry",
+      bio: "biology",
+      eng: "english",
+      sst: "social",
+      cs: "computer",
+    };
+    const q = aliasMap[rawQ] ?? rawQ;
     return results
       .filter((t) => {
         if (availableOnly && t.availability_status !== "AVAILABLE") return false;
@@ -806,6 +849,18 @@ export default function SearchPage() {
               );
             })}
           </div>
+          {nextCursor && (
+            <div className="pt-2 text-center">
+              <button
+                type="button"
+                disabled={loadingMore}
+                onClick={() => void handleLoadMore()}
+                className="gk-btn-outline text-xs px-6"
+              >
+                {loadingMore ? "Loading more tutors…" : "Load More Tutors"}
+              </button>
+            </div>
+          )}
         </div>
       )}
 

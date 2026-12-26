@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Activity, RotateCcw, Save, Settings, ShieldCheck } from "lucide-react";
 import { StatusBadge } from "@/components/StatusBadge";
+import { PasswordSecurityCard } from "@/components/PasswordSecurityCard";
 import { useRole } from "@/lib/role-context";
 
 type Tab = "HEALTH" | "AUTH" | "FEATURES" | "RULES" | "PROVIDERS" | "AUDIT";
@@ -553,6 +554,8 @@ export default function AdminSettingsPage() {
           )}
         </>
       )}
+
+      <PasswordSecurityCard />
     </div>
   );
 }

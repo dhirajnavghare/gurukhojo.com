@@ -1,6 +1,6 @@
 import React from "react";
 import Link from "next/link";
-import { Mail, MapPin, Clock, AlertCircle } from "lucide-react";
+import { Mail, Phone, MapPin, Clock, AlertCircle } from "lucide-react";
 
 export const metadata = {
   title: "Contact & Grievance Redressal",
@@ -15,6 +15,7 @@ export const metadata = {
 
 export default function ContactPage() {
   const email = process.env.NEXT_PUBLIC_CONTACT_EMAIL;
+  const phone = process.env.NEXT_PUBLIC_CONTACT_PHONE;
   const operatorName = process.env.NEXT_PUBLIC_OPERATOR_NAME;
   const city = process.env.NEXT_PUBLIC_OPERATOR_CITY;
   const configured = Boolean(email && operatorName && city);
@@ -55,6 +56,20 @@ export default function ContactPage() {
             </div>
           </div>
         </div>
+
+        {phone && (
+          <div className="flex items-start gap-3">
+            <Phone className="w-4 h-4 text-[var(--brand)] mt-0.5 shrink-0" />
+            <div>
+              <div className="font-bold text-[var(--dark)]">Phone / Helpline</div>
+              <div className="font-mono mt-0.5">
+                <a href={`tel:${phone.replace(/[^\d+]/g, "")}`} className="text-[var(--brand)] underline">
+                  {phone}
+                </a>
+              </div>
+            </div>
+          </div>
+        )}
 
         <div className="flex items-start gap-3">
           <MapPin className="w-4 h-4 text-[var(--brand)] mt-0.5 shrink-0" />

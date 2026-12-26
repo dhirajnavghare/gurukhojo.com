@@ -98,16 +98,15 @@ export async function POST(req: NextRequest) {
   });
 
   await pool.query(
-    `INSERT INTO sessions (id, user_id, token_hash, role, expires_at, ip_address, user_agent)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO sessions (id, user_id, token_hash, ip_address, user_agent, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
     [
       sessionId,
       user.id,
       tokenHash,
-      user.role,
-      expiresAt,
       ip === "unknown" ? null : ip,
       (req.headers.get("user-agent") || "").slice(0, 255) || null,
+      expiresAt,
     ]
   );
   await pool.query("UPDATE users SET last_login_at = NOW(3) WHERE id = ?", [user.id]);

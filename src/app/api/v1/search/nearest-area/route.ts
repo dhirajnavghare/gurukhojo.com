@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
   }
 
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT a.id, a.name, a.city_id, c.name AS city_name, a.pincode,
+    `SELECT a.id, a.name, a.city_id, c.name AS city_name,
             (6371 * ACOS(
               LEAST(1, GREATEST(-1,
                 COS(RADIANS(?)) * COS(RADIANS(a.latitude)) *
@@ -63,7 +63,6 @@ export async function GET(req: NextRequest) {
       name: String(nearest.name),
       city_id: String(nearest.city_id),
       city_name: String(nearest.city_name),
-      pincode: String(nearest.pincode),
       distance_km: Math.round(Number(nearest.distance_km) * 10) / 10,
     },
   });

@@ -13,7 +13,8 @@ import {
   writeAuditLog,
 } from "@/lib/server/auth";
 
-const AGENCY_MODULES = new Set(["DOC_VERIFICATION", "TUTOR_LEADS", "COMPLAINT_MGMT"]);
+// §16.1: Agency staff cannot be granted DOC_VERIFICATION (tutor ID/edu documents are admin/platform-only).
+const AGENCY_MODULES = new Set(["TUTOR_LEADS", "COMPLAINT_MGMT"]);
 
 /** GET /api/v1/agency/staff — List staff scoped strictly to this agency (§13.7). */
 export async function GET(req: NextRequest) {
@@ -151,7 +152,7 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     await conn.rollback();
     console.error("[AGENCY:STAFF_CREATE_ERROR]", err instanceof Error ? err.message : err);
-    return apiError("CONFLICT", "Could not create agency staff (mobile may already exist).", 409);
+    return apiError("CONFLICT", "Could not create agency staff (email or mobile may already exist).", 409);
   } finally {
     conn.release();
   }

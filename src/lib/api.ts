@@ -86,6 +86,8 @@ export async function searchTutors(params: {
   area_id?: string;
   mode?: TeachingMode | "";
   q?: string;
+  cursor?: string;
+  limit?: number;
 }): Promise<{ data: SearchResults; source: "api" | "demo" }> {
   const qs = new URLSearchParams();
   if (params.category_id) qs.set("category_id", params.category_id);
@@ -96,6 +98,8 @@ export async function searchTutors(params: {
   if (params.area_id) qs.set("area_id", params.area_id);
   if (params.mode) qs.set("mode", params.mode);
   if (params.q?.trim()) qs.set("q", params.q.trim());
+  if (params.cursor) qs.set("cursor", params.cursor);
+  if (params.limit) qs.set("limit", String(params.limit));
 
   try {
     const query = qs.toString();
@@ -122,7 +126,18 @@ export async function searchTutors(params: {
       }
       return set;
     })();
-    const qLower = (params.q || "").trim().toLowerCase();
+    const qRawLower = (params.q || "").trim().toLowerCase();
+    const aliasMap: Record<string, string> = {
+      maths: "math",
+      sci: "science",
+      phy: "physics",
+      chem: "chemistry",
+      bio: "biology",
+      eng: "english",
+      sst: "social",
+      cs: "computer",
+    };
+    const qLower = aliasMap[qRawLower] ?? qRawLower;
     const filtered = MOCK_TUTORS.filter((t) => {
       if (!t.is_verified) return false;
       if (allowedLevelIds && !t.subjects.some((s) => allowedLevelIds.has(s.level_id))) return false;
@@ -159,10 +174,14 @@ export async function searchTutors(params: {
       return true;
     }).sort((a, b) => b.composite_score - a.composite_score);
 
+    const offset = Math.max(0, Number.parseInt(params.cursor || "0", 10) || 0);
+    const limit = Math.min(Math.max(params.limit || 20, 1), 50);
+    const pageSlice = filtered.slice(offset, offset + limit);
+    const hasMore = filtered.length > offset + limit;
     return {
       data: {
-        tutors: filtered,
-        next_cursor: null,
+        tutors: pageSlice,
+        next_cursor: hasMore ? String(offset + limit) : null,
         total_count: filtered.length,
       },
       source: "demo",

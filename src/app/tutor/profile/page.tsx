@@ -5,6 +5,7 @@ import { FileUp, Lock, Save, Send } from "lucide-react";
 import { fetchSearchData } from "@/lib/api";
 import { useRole } from "@/lib/role-context";
 import { StatusBadge } from "@/components/StatusBadge";
+import { PasswordSecurityCard } from "@/components/PasswordSecurityCard";
 import type { AreaPublic } from "@/lib/types";
 
 export default function TutorEditProfilePage() {
@@ -299,6 +300,8 @@ export default function TutorEditProfilePage() {
           <Send className="w-3.5 h-3.5" /> {submittingReq ? "Submitting…" : "Submit Update Request"}
         </button>
       </div>
+
+      <PasswordSecurityCard />
     </div>
   );
 }

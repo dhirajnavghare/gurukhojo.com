@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import type { RowDataPacket } from "mysql2/promise";
+import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
 import { apiError, getClientIp, isSameOriginRequest, requireAuth, writeAuditLog } from "@/lib/server/auth";
 import { notifyMainAdmins } from "@/lib/server/governance";
@@ -58,15 +58,18 @@ export async function PATCH(
     );
   }
 
-  await pool.query(
+  const [updRes] = await pool.query<ResultSetHeader>(
     `UPDATE leads
      SET status = ?,
          close_reason = ?,
          converted_at = IF(? = 'CONVERTED', NOW(3), converted_at),
          closed_at = IF(? = 'CLOSED', NOW(3), closed_at)
-     WHERE id = ?`,
-    [status, close_reason ?? null, status, status, id]
+     WHERE id = ? AND status = ?`,
+    [status, close_reason ?? null, status, status, id, rows[0].status]
   );
+  if (updRes.affectedRows !== 1) {
+    return apiError("CONFLICT", "Lead status changed concurrently. Please refresh and try again.", 409);
+  }
   await pool.query(
     "INSERT INTO lead_events (id, lead_id, event_type, actor_id, payload) VALUES (?, ?, ?, ?, ?)",
     [uuidv7(), id, status, auth.user.sub, JSON.stringify({ from: rows[0].status, close_reason: close_reason ?? null })]

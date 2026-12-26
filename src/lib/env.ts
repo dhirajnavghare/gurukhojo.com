@@ -56,3 +56,23 @@ export function isProductionEnv(): boolean {
 export function isStagingEnv(): boolean {
   return getAppEnv() === "staging";
 }
+
+/**
+ * Canonical base URL for SEO metadata, sitemap, agent discovery, and email/SMS deep-links.
+ * Automatically resolves staging (`qa.gurukhojo.com`) when APP_ENV=staging even if
+ * NEXT_PUBLIC_SITE_URL was omitted, and strips any trailing slash.
+ */
+export function getSiteUrl(): string {
+  const configured = (process.env.NEXT_PUBLIC_SITE_URL || "").trim().replace(/\/+$/, "");
+  if (configured) {
+    try {
+      const parsed = new URL(configured);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        return parsed.origin + parsed.pathname.replace(/\/+$/, "");
+      }
+    } catch {
+      // Fall through to environment default
+    }
+  }
+  return isStagingEnv() ? "https://qa.gurukhojo.com" : "https://gurukhojo.com";
+}
