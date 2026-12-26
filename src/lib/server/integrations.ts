@@ -170,6 +170,9 @@ export async function sendEmail(params: {
       host: process.env.SMTP_HOST,
       port,
       secure: port === 465,
+      requireTLS: port === 587 || (process.env.NODE_ENV === "production" && port !== 465),
+      disableFileAccess: true,
+      disableUrlAccess: true,
       auth: {
         user: process.env.SMTP_USER,
         pass: process.env.SMTP_PASSWORD,
