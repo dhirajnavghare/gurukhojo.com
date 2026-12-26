@@ -47,7 +47,7 @@ export function GET() {
       {
         name: "search_tutors",
         description:
-          "Search platform-reviewed local tutors by optional subject_id, level_id, area_id, mode (ONLINE/OFFLINE/BOTH), and limit (1-20). Returns zero personal phone/email/GPS fields.",
+          "Search platform-reviewed local tutors by optional category_id, board_id, subject_id, level_id, city_id, area_id, q (keyword/alias), mode (ONLINE/OFFLINE/BOTH), and limit (1-20). Returns zero personal phone/email/GPS fields.",
       },
       {
         name: "get_catalog",

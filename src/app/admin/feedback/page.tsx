@@ -10,6 +10,7 @@ interface FeedbackRow {
   role: string;
   category: string;
   message: string;
+  admin_reply: string | null;
   status: "OPEN" | "REVIEWED" | "RESOLVED";
   created_at: string;
 }
@@ -17,6 +18,8 @@ interface FeedbackRow {
 export default function AdminFeedbackPage() {
   const { showToast } = useRole();
   const [items, setItems] = useState<FeedbackRow[]>([]);
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -38,6 +41,7 @@ export default function AdminFeedbackPage() {
             user_role: string;
             category: string;
             message: string;
+            admin_reply?: string | null;
             status: "OPEN" | "REVIEWED" | "RESOLVED";
             created_at: string;
           }) => ({
@@ -45,6 +49,7 @@ export default function AdminFeedbackPage() {
             role: x.user_role,
             category: x.category,
             message: x.message,
+            admin_reply: x.admin_reply ?? null,
             status: x.status,
             created_at: String(x.created_at).slice(0, 10),
           })
@@ -61,24 +66,39 @@ export default function AdminFeedbackPage() {
     loadItems();
   }, [loadItems]);
 
-  const resolve = async (id: string) => {
+  const updateFeedback = async (id: string, nextStatus: "REVIEWED" | "RESOLVED") => {
     setError(null);
+    setBusyId(id);
+    const reply = (replyDrafts[id] ?? "").trim();
     try {
       const res = await fetch("/api/v1/admin/feedback", {
         method: "PATCH",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, status: "RESOLVED" }),
+        body: JSON.stringify({
+          id,
+          status: nextStatus,
+          ...(reply ? { admin_reply: reply } : {}),
+        }),
       });
       const body = await res.json().catch(() => null);
       if (!res.ok) {
         setError(body?.message || "Could not update feedback status.");
         return;
       }
-      setItems((prev) => prev.map((x) => (x.id === id ? { ...x, status: "RESOLVED" } : x)));
-      showToast(`Feedback ${id} marked RESOLVED.`);
+      setItems((prev) =>
+        prev.map((x) =>
+          x.id === id
+            ? { ...x, status: nextStatus, admin_reply: reply || x.admin_reply }
+            : x
+        )
+      );
+      setReplyDrafts((prev) => ({ ...prev, [id]: "" }));
+      showToast(`Feedback ${id} marked ${nextStatus}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Network error.");
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -133,14 +153,41 @@ export default function AdminFeedbackPage() {
                 <span className="text-xs text-[var(--mid)]">{item.created_at}</span>
               </div>
               <p className="text-xs text-[var(--dark3)]">{item.message}</p>
+              {item.admin_reply && (
+                <div className="rounded-lg bg-[var(--surface)] border border-[var(--border)] px-3 py-2 text-xs text-[var(--dark3)]">
+                  <strong>Admin reply:</strong> {item.admin_reply}
+                </div>
+              )}
               {item.status !== "RESOLVED" && (
-                <button
-                  type="button"
-                  onClick={() => resolve(item.id)}
-                  className="gk-btn-outline gk-btn-sm"
-                >
-                  Mark Resolved
-                </button>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <input
+                    className="gk-input gk-input-sm flex-1 min-w-[200px]"
+                    placeholder="Optional admin reply…"
+                    maxLength={1000}
+                    value={replyDrafts[item.id] ?? ""}
+                    onChange={(e) =>
+                      setReplyDrafts((prev) => ({ ...prev, [item.id]: e.target.value }))
+                    }
+                  />
+                  {item.status === "OPEN" && (
+                    <button
+                      type="button"
+                      disabled={busyId === item.id}
+                      onClick={() => void updateFeedback(item.id, "REVIEWED")}
+                      className="gk-btn-outline gk-btn-sm"
+                    >
+                      Mark Reviewed
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busyId === item.id}
+                    onClick={() => void updateFeedback(item.id, "RESOLVED")}
+                    className="gk-btn-primary gk-btn-sm"
+                  >
+                    Mark Resolved
+                  </button>
+                </div>
               )}
             </div>
           ))}

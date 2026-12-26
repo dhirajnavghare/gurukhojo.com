@@ -20,8 +20,8 @@ export async function GET(req: NextRequest) {
         { setting_key: "tutor_inactivity_days", setting_value: 90, description: "Days without login before setting is_inactive = 1" },
         { setting_key: "tutor_busy_max_hours", setting_value: 24, description: "Hours before busy_expiry clears BUSY back to AVAILABLE" },
         { setting_key: "ocr_min_confidence", setting_value: 90, description: "Minimum OCR confidence % before routing to manual redaction" },
-        { setting_key: "otp_hourly_limit", setting_value: 5, description: "Max OTP requests per mobile per hour" },
-        { setting_key: "lead_submit_hourly_limit", setting_value: 3, description: "Max lead submissions per mobile per hour" },
+        { setting_key: "otp_hourly_limit", setting_value: 5, description: "Max OTP requests per destination per hour" },
+        { setting_key: "lead_submit_hourly_limit", setting_value: 3, description: "Max lead submissions per student per hour" },
       ],
       source: "demo",
     });

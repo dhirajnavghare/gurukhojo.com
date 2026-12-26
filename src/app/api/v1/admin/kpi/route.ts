@@ -3,6 +3,7 @@ import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
 import { apiError, isDemoModeAllowed, requireAuth } from "@/lib/server/auth";
 import { cacheStats } from "@/lib/server/cache";
+import { getNumericSetting } from "@/lib/server/governance";
 import { isSmtpConfigured } from "@/lib/server/integrations";
 import {
   getApiLatencyStats,
@@ -103,12 +104,14 @@ export async function GET(req: NextRequest) {
      GROUP BY la.tutor_id, u.full_name
      ORDER BY cnt_30d DESC`
   );
+  const hourlyCooldownMax = Math.max(1, await getNumericSetting(pool, "tutor_cooldown_hourly_max", 3));
   const [[cooldownStats]] = await pool.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS tutors_in_cooldown
      FROM tutor_profiles
-     WHERE lead_count_window >= 3
+     WHERE lead_count_window >= ?
        AND lead_window_reset_at IS NOT NULL
-       AND lead_window_reset_at > NOW(3)`
+       AND lead_window_reset_at > NOW(3)`,
+    [hourlyCooldownMax]
   );
   const [[timeoutStats]] = await pool.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS timeouts_30d

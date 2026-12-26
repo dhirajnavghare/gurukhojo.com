@@ -1,8 +1,8 @@
 import type { MetadataRoute } from "next";
-import { isProductionEnv } from "@/lib/env";
+import { getSiteUrl, isProductionEnv } from "@/lib/env";
 
 export default function robots(): MetadataRoute.Robots {
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://gurukhojo.com";
+  const siteUrl = getSiteUrl();
 
   // Block search engine indexing on staging (qa.gurukhojo.com) & non-production environments
   if (!isProductionEnv()) {

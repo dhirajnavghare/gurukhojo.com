@@ -99,6 +99,8 @@ export async function matchLead(leadId: string): Promise<{
     const refLat = Number(req.latitude);
     const refLng = Number(req.longitude);
     const radiusKm = await getNumericSetting(conn, "match_radius_km", 5);
+    const hourlyCooldownMax = Math.max(1, await getNumericSetting(conn, "tutor_cooldown_hourly_max", 3));
+    const dailyCooldownMax = Math.max(1, await getNumericSetting(conn, "tutor_cooldown_daily_max", 20));
     // §17.4: Push granular tutor_busy_slots check directly into Stage 1 SQL via NOT EXISTS
     // (backed by idx_tbs_tutor_day composite index). Skipped entirely when no timing is specified.
     const prefWindow = parsePreferredTiming(req.preferred_timing);
@@ -146,11 +148,11 @@ export async function matchLead(leadId: string): Promise<{
          AND ts.level_id = ?
          AND a.is_active = 1
          AND (? IS NULL OR ? = 'BOTH' OR mt.teaching_mode = 'BOTH' OR mt.teaching_mode = ?)
-         AND NOT (mt.lead_count_window >= 3 AND EXISTS (
+         AND NOT (mt.lead_count_window >= ? AND EXISTS (
            SELECT 1 FROM tutor_profiles tp2
            WHERE tp2.id = mt.tutor_id AND tp2.lead_window_reset_at > NOW(3)
          ))
-         AND NOT (mt.lead_count_today >= 20 AND EXISTS (
+         AND NOT (mt.lead_count_today >= ? AND EXISTS (
            SELECT 1 FROM tutor_profiles tp3
            WHERE tp3.id = mt.tutor_id AND tp3.lead_day_date = DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 330 MINUTE))
          ))
@@ -166,6 +168,7 @@ export async function matchLead(leadId: string): Promise<{
         refLat, refLng, refLat,
         req.subject_id, req.level_id,
         req.preferred_mode, req.preferred_mode, req.preferred_mode,
+        hourlyCooldownMax, dailyCooldownMax,
         leadId,
         ...busyParams,
         radiusKm,

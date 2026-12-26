@@ -87,6 +87,26 @@ test("Static OWASP regressions: role check, Sec-Fetch-Site CSRF, honest notifica
   assert.match(tutorProfileSrc, /SELECT city_id, pincode FROM areas/);
   assert.match(tutorProfileSrc, /SINGLE_CITY_VIOLATION/);
 
+  const pwdLoginSrc = fs.readFileSync(
+    path.join(root, "src/app/api/v1/auth/password/login/route.ts"),
+    "utf8"
+  );
+  assert.equal(
+    /INSERT\s+INTO\s+sessions\s*\([^)]*\brole\b/i.test(pwdLoginSrc),
+    false,
+    "sessions table has no role column — password login must not insert sessions.role"
+  );
+
+  const nearestAreaSrc = fs.readFileSync(
+    path.join(root, "src/app/api/v1/search/nearest-area/route.ts"),
+    "utf8"
+  );
+  assert.equal(
+    /pincode\s*:/.test(nearestAreaSrc),
+    false,
+    "Public nearest-area endpoint must not expose pincodes (§7.2)"
+  );
+
   const tutorDocsSrc = fs.readFileSync(
     path.join(root, "src/app/api/v1/tutor/documents/route.ts"),
     "utf8"
@@ -135,10 +155,6 @@ test("Static OWASP regressions: role check, Sec-Fetch-Site CSRF, honest notifica
   assert.match(studentsListSrc, /maskMobile\(/);
 
   // §16.2 / §16.3 regression guards
-  const pwdLoginSrc = fs.readFileSync(
-    path.join(root, "src/app/api/v1/auth/password/login/route.ts"),
-    "utf8"
-  );
   assert.match(pwdLoginSrc, /is_inactive = 0, last_login_at = NOW\(3\)/);
 
   const jobsSrc = fs.readFileSync(path.join(root, "src/lib/server/jobs.ts"), "utf8");
@@ -146,6 +162,25 @@ test("Static OWASP regressions: role check, Sec-Fetch-Site CSRF, honest notifica
   assert.match(jobsSrc, /auth\?next=\/tutor/);
   assert.match(jobsSrc, /LEAD_ESCALATED/);
   assert.match(jobsSrc, /LEAD_CLOSED_EXPIRED/);
+  assert.match(jobsSrc, /SET status = 'TIMEOUT' WHERE id = \? AND status = 'ASSIGNED'/);
+
+  const leadEngineSrc = fs.readFileSync(path.join(root, "src/lib/server/lead-engine.ts"), "utf8");
+  assert.match(leadEngineSrc, /tutor_cooldown_hourly_max/);
+  assert.match(leadEngineSrc, /tutor_cooldown_daily_max/);
+
+  const dbSrc = fs.readFileSync(path.join(root, "src/lib/db.ts"), "utf8");
+  assert.match(dbSrc, /enableKeepAlive:\s*true/);
+
+  // Ensure STAFF sidebar never links to MAIN_ADMIN-only /admin/trust-safety
+  const appShellSrc = fs.readFileSync(path.join(root, "src/components/AppShell.tsx"), "utf8");
+  const staffNavBlock = appShellSrc.match(/STAFF:\s*\[([\s\S]*?)\],/);
+  assert.ok(staffNavBlock, "ROLE_NAV.STAFF must exist");
+  assert.equal(
+    staffNavBlock[1].includes("/admin/trust-safety"),
+    false,
+    "ROLE_NAV.STAFF must not link to MAIN_ADMIN-only /admin/trust-safety"
+  );
+  assert.match(staffNavBlock[1], /\/admin\/feedback/);
 
   const suspendSrc = fs.readFileSync(
     path.join(root, "src/app/api/v1/admin/tutors/[id]/suspend/route.ts"),
@@ -165,7 +200,6 @@ test("Static OWASP regressions: role check, Sec-Fetch-Site CSRF, honest notifica
   assert.match(complaintsSrc, /COMPLAINT_FILED/);
   const leadsSrc = fs.readFileSync(path.join(root, "src/app/api/v1/leads/route.ts"), "utf8");
   assert.match(leadsSrc, /LEAD_CREATED/);
-  const leadEngineSrc = fs.readFileSync(path.join(root, "src/lib/server/lead-engine.ts"), "utf8");
   assert.match(leadEngineSrc, /LEAD_ASSIGNED/);
   assert.match(leadEngineSrc, /LEAD_REJECTED/);
   assert.match(tutorProfileSrc, /TUTOR_PROFILE_UPDATED/);

@@ -11,6 +11,7 @@ import {
 } from "@/lib/server/auth";
 import { buildPermanentDocKey, movePrivateObject } from "@/lib/server/storage";
 import { notifyUserWithRetry } from "@/lib/server/governance";
+import { redactAadhaarDigits } from "@/lib/server/integrations";
 
 /**
  * POST /api/v1/staff/documents/[id]
@@ -94,6 +95,10 @@ export async function POST(
     if (rejection_note !== undefined && (typeof rejection_note !== "string" || rejection_note.length > 500)) {
       return apiError("VALIDATION_ERROR", "rejection_note must be up to 500 characters.", 400);
     }
+    const safeRejectionNote =
+      typeof rejection_note === "string" && rejection_note.trim()
+        ? redactAadhaarDigits(rejection_note.trim())
+        : null;
     const [docRows] = await pool.query<RowDataPacket[]>(
       `SELECT td.original_name, tp.user_id, u.mobile, u.email
        FROM tutor_documents td
@@ -108,7 +113,7 @@ export async function POST(
        SET status = 'REJECTED', redaction_locked_by = NULL, redaction_locked_at = NULL,
            reviewed_by = ?, reviewed_at = NOW(3), rejection_note = ?
        WHERE id = ? AND ${lockCondition}`,
-      [auth.user.sub, rejection_note ?? null, id, auth.user.sub, isAdmin ? 1 : 0]
+      [auth.user.sub, safeRejectionNote, id, auth.user.sub, isAdmin ? 1 : 0]
     );
     if (res.affectedRows === 0) {
       return apiError("CONFLICT", "Document is locked by another staff member.", 409);
@@ -118,7 +123,7 @@ export async function POST(
       action: "DOC_MANUAL_REJECTED",
       entityType: "tutor_documents",
       entityId: id,
-      newValue: { rejection_note: rejection_note ?? null },
+      newValue: { rejection_note: safeRejectionNote },
     });
     await notifyUserWithRetry(pool, {
       userId: docRows[0].user_id,
@@ -126,7 +131,7 @@ export async function POST(
       email: docRows[0].email,
       type: "VERIFICATION",
       title: "Document Rejected — Please Re-Upload",
-      body: `Your document "${docRows[0].original_name}" was rejected${rejection_note ? `: ${rejection_note}` : ""}.`,
+      body: `Your document "${docRows[0].original_name}" was rejected${safeRejectionNote ? `: ${safeRejectionNote}` : ""}.`,
     });
     return NextResponse.json({ id, status: "REJECTED" });
   }

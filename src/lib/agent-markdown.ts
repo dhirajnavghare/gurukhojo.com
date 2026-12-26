@@ -3,7 +3,9 @@
  * Strictly reads real env vars (never fabricates fake phone numbers, emails, or social profiles).
  */
 
-export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://gurukhojo.com").replace(/\/$/, "");
+import { getSiteUrl } from "@/lib/env";
+
+export const SITE_URL = getSiteUrl();
 export const DEFAULT_GITHUB_URL = "https://github.com/dhirajnavghare/gurukhojo.com";
 
 export const AGENT_LINK_HEADER = [

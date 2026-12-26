@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
+import { getSiteUrl } from "@/lib/env";
 import { getMysqlPool } from "@/lib/db";
 import {
   apiError,
@@ -11,6 +12,7 @@ import {
   sha256Hex,
   writeAuditLog,
 } from "@/lib/server/auth";
+import { cacheInvalidatePrefix } from "@/lib/server/cache";
 import { notifyUserWithRetry } from "@/lib/server/governance";
 
 /** POST /api/v1/admin/agencies/[id] — Regenerate 48-hour setup link (§13.8 Step 2). */
@@ -42,7 +44,7 @@ export async function POST(
     [sha256Hex(rawToken), id]
   );
 
-  const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://gurukhojo.com").replace(/\/$/, "");
+  const baseUrl = getSiteUrl();
   const setupUrl = `${baseUrl}/agency/onboarding?token=${encodeURIComponent(rawToken)}`;
   await notifyUserWithRetry(pool, {
     userId: rows[0].user_id,
@@ -115,6 +117,7 @@ export async function DELETE(
     await conn.query("UPDATE users SET account_status = 'DELETED', deleted_at = NOW(3) WHERE id = ?", [userId]);
     await conn.query("UPDATE sessions SET revoked_at = NOW(3) WHERE user_id = ? AND revoked_at IS NULL", [userId]);
     await conn.commit();
+    cacheInvalidatePrefix("search:tutors:");
 
     await writeAuditLog({
       actorId: auth.user.sub,

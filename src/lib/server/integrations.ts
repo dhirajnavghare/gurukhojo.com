@@ -158,8 +158,10 @@ export async function sendEmail(params: {
       socketTimeout: 5000,
     });
 
+    const rawFrom = process.env.SMTP_FROM || process.env.SMTP_USER || "";
+    const fromHeader = rawFrom.includes("<") ? rawFrom : `GuruKhojo <${rawFrom}>`;
     await transporter.sendMail({
-      from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      from: fromHeader,
       to: params.to,
       subject: params.subject,
       text: params.text,

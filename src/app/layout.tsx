@@ -4,14 +4,14 @@ import "./globals.css";
 import { RoleProvider } from "@/lib/role-context";
 import { AppShell } from "@/components/AppShell";
 import { StorageNotice } from "@/components/StorageNotice";
-import { isProductionEnv } from "@/lib/env";
+import { getSiteUrl, isProductionEnv } from "@/lib/env";
 
 const inter = Inter({
   subsets: ["latin"],
   variable: "--font-inter",
 });
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://gurukhojo.com";
+const siteUrl = getSiteUrl();
 const allowIndexing = isProductionEnv();
 
 export const viewport: Viewport = {

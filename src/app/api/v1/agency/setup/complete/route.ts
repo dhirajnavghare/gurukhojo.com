@@ -1,7 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
-import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth, safeEqual, sha256Hex } from "@/lib/server/auth";
+import {
+  apiError,
+  getClientIp,
+  isDemoModeAllowed,
+  isSameOriginRequest,
+  requireAuth,
+  safeEqual,
+  sha256Hex,
+  writeAuditLog,
+} from "@/lib/server/auth";
 import { isValidGstin } from "@/lib/server/integrations";
 
 export async function POST(req: NextRequest) {
@@ -55,7 +64,7 @@ export async function POST(req: NextRequest) {
          address = COALESCE(?, address),
          city_id = COALESCE(?, city_id), gst_number = ?, last_active_at = NOW(3),
          setup_token_hash = NULL, setup_expires_at = NULL
-     WHERE user_id = ?`,
+     WHERE user_id = ? AND deleted_at IS NULL`,
     [
       agency_name.trim(),
       contact_person ?? null,
@@ -66,5 +75,13 @@ export async function POST(req: NextRequest) {
     ]
   );
   await pool.query("UPDATE users SET account_status = 'ACTIVE' WHERE id = ?", [auth.user.sub]);
+  await writeAuditLog({
+    actorId: auth.user.sub,
+    action: "AGENCY_SETUP_COMPLETED",
+    entityType: "agency_profiles",
+    entityId: String(agRows[0].id),
+    newValue: { agency_name: agency_name.trim(), city_id: city_id ?? null, status: "ACTIVE" },
+    ipAddress: getClientIp(req),
+  });
   return NextResponse.json({ id: agRows[0].id, status: "ACTIVE", message: "Agency setup complete." });
 }

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
+import { getSiteUrl } from "@/lib/env";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
 import {
   apiError,
@@ -139,7 +140,7 @@ export async function POST(req: NextRequest) {
     );
     await conn.commit();
 
-    const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://gurukhojo.com").replace(/\/$/, "");
+    const baseUrl = getSiteUrl();
     const setupUrl = `${baseUrl}/agency/onboarding?token=${encodeURIComponent(rawToken)}`;
 
     await notifyUserWithRetry(pool, {

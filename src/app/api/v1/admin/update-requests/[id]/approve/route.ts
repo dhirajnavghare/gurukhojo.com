@@ -114,8 +114,14 @@ export async function POST(
     }
 
     if (decision === "APPROVE") {
-      const parsedVal =
-        typeof reqRow.new_value === "string" ? JSON.parse(reqRow.new_value) : reqRow.new_value;
+      let parsedVal: unknown;
+      try {
+        parsedVal =
+          typeof reqRow.new_value === "string" ? JSON.parse(reqRow.new_value) : reqRow.new_value;
+      } catch {
+        await conn.rollback();
+        return apiError("VALIDATION_ERROR", "Stored update request value is not valid JSON.", 400);
+      }
       if (reqRow.field_name === "stream" && typeof parsedVal === "string") {
         await conn.query("UPDATE tutor_profiles SET stream = ? WHERE id = ?", [
           parsedVal,

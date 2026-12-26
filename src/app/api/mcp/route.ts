@@ -12,9 +12,13 @@ const MCP_TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
+        category_id: { type: "string" },
+        board_id: { type: "string" },
         subject_id: { type: "string" },
         level_id: { type: "string" },
+        city_id: { type: "string" },
         area_id: { type: "string" },
+        q: { type: "string", description: "Keyword or subject shorthand (e.g. Maths, Physics)" },
         mode: { type: "string", enum: ["ONLINE", "OFFLINE", "BOTH"] },
         limit: { type: "integer", minimum: 1, maximum: 20 },
       },
@@ -79,7 +83,9 @@ export async function POST(req: NextRequest) {
     const args = body.params?.arguments ?? {};
     const forwardHeaders = new Headers();
     const fwdFor = req.headers.get("x-forwarded-for");
+    const realIp = req.headers.get("x-real-ip");
     if (fwdFor) forwardHeaders.set("x-forwarded-for", fwdFor);
+    if (realIp) forwardHeaders.set("x-real-ip", realIp);
 
     if (toolName === "get_catalog") {
       const res = await getSearchData();
@@ -96,9 +102,13 @@ export async function POST(req: NextRequest) {
 
     if (toolName === "search_tutors") {
       const qs = new URLSearchParams();
+      if (typeof args.category_id === "string" && args.category_id) qs.set("category_id", args.category_id);
+      if (typeof args.board_id === "string" && args.board_id) qs.set("board_id", args.board_id);
       if (typeof args.subject_id === "string" && args.subject_id) qs.set("subject_id", args.subject_id);
       if (typeof args.level_id === "string" && args.level_id) qs.set("level_id", args.level_id);
+      if (typeof args.city_id === "string" && args.city_id) qs.set("city_id", args.city_id);
       if (typeof args.area_id === "string" && args.area_id) qs.set("area_id", args.area_id);
+      if (typeof args.q === "string" && args.q.trim()) qs.set("q", args.q.trim().slice(0, 80));
       if (typeof args.mode === "string" && ["ONLINE", "OFFLINE", "BOTH"].includes(args.mode)) {
         qs.set("mode", args.mode);
       }
