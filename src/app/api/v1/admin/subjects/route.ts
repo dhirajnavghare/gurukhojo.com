@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
 import {
   apiError,
+  getClientIp,
   isDemoModeAllowed,
   isSameOriginRequest,
   requireAuth,
@@ -24,35 +25,49 @@ export async function POST(req: NextRequest) {
     parent_id?: string;
     sort_order?: number;
   };
-  if (!tier || !name?.trim()) {
-    return apiError("VALIDATION_ERROR", "tier and name are required.", 400);
+  const cleanName = typeof name === "string" ? name.trim() : "";
+  if (!tier || !cleanName || cleanName.length > 120) {
+    return apiError("VALIDATION_ERROR", "tier and name (1-120 chars) are required.", 400);
   }
   if (tier !== "category" && !parent_id) {
     return apiError("VALIDATION_ERROR", `parent_id is required for tier ${tier}.`, 400);
+  }
+  if (tier !== "category" && tier !== "board" && tier !== "level" && tier !== "subject") {
+    return apiError("VALIDATION_ERROR", "tier must be category, board, level, or subject.", 400);
   }
 
   const pool = getMysqlPool();
   if (!pool) {
     if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
-    return NextResponse.json({ id: uuidv7(), tier, name: name.trim() }, { status: 201 });
+    return NextResponse.json({ id: uuidv7(), tier, name: cleanName }, { status: 201 });
   }
 
   const id = uuidv7();
-  if (tier === "category") {
-    await pool.query("INSERT INTO subject_categories (id, name) VALUES (?, ?)", [id, name.trim()]);
-  } else if (tier === "board") {
-    await pool.query("INSERT INTO boards (id, category_id, name) VALUES (?, ?, ?)", [id, parent_id, name.trim()]);
-  } else if (tier === "level") {
-    await pool.query("INSERT INTO levels (id, board_id, name, sort_order) VALUES (?, ?, ?, ?)", [
-      id,
-      parent_id,
-      name.trim(),
-      Number(sort_order) || 0,
-    ]);
-  } else if (tier === "subject") {
-    await pool.query("INSERT INTO subjects (id, level_id, name) VALUES (?, ?, ?)", [id, parent_id, name.trim()]);
-  } else {
-    return apiError("VALIDATION_ERROR", "tier must be category, board, level, or subject.", 400);
+  try {
+    if (tier === "category") {
+      await pool.query("INSERT INTO subject_categories (id, name) VALUES (?, ?)", [id, cleanName]);
+    } else if (tier === "board") {
+      await pool.query("INSERT INTO boards (id, category_id, name) VALUES (?, ?, ?)", [id, parent_id, cleanName]);
+    } else if (tier === "level") {
+      await pool.query("INSERT INTO levels (id, board_id, name, sort_order) VALUES (?, ?, ?, ?)", [
+        id,
+        parent_id,
+        cleanName,
+        Number(sort_order) || 0,
+      ]);
+    } else {
+      await pool.query("INSERT INTO subjects (id, level_id, name) VALUES (?, ?, ?)", [id, parent_id, cleanName]);
+    }
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    if (code === "ER_NO_REFERENCED_ROW_2") {
+      return apiError("VALIDATION_ERROR", `Invalid parent_id for tier ${tier}.`, 400);
+    }
+    if (code === "ER_DUP_ENTRY") {
+      return apiError("CONFLICT", `A ${tier} named "${cleanName}" already exists under this parent.`, 409);
+    }
+    console.error("[ADMIN:SUBJECT_CREATE_ERROR]", err instanceof Error ? err.message : err);
+    return apiError("INTERNAL_ERROR", "Unable to create subject hierarchy item.", 500);
   }
 
   cacheInvalidatePrefix("search:");
@@ -61,7 +76,8 @@ export async function POST(req: NextRequest) {
     action: `SUBJECT_HIERARCHY_${tier.toUpperCase()}_CREATED`,
     entityType: tier,
     entityId: id,
-    newValue: { name: name.trim(), parent_id: parent_id ?? null },
+    newValue: { name: cleanName, parent_id: parent_id ?? null },
+    ipAddress: getClientIp(req),
   });
-  return NextResponse.json({ id, tier, name: name.trim() }, { status: 201 });
+  return NextResponse.json({ id, tier, name: cleanName }, { status: 201 });
 }

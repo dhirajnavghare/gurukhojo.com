@@ -619,7 +619,9 @@ export function validateSettingChange(
 
   if (key in NUMERIC_RANGES) {
     const [min, max] = NUMERIC_RANGES[key];
-    const num = Number(value);
+    const isValidNumericInput =
+      typeof value === "number" || (typeof value === "string" && value.trim() !== "");
+    const num = isValidNumericInput ? Number(value) : NaN;
     if (!Number.isFinite(num) || num < min || num > max) {
       return { ok: false, error: `${key} must be a number between ${min} and ${max}.`, affectedFeatures };
     }

@@ -271,7 +271,9 @@ export function RequirementModal({
   const authDisabled = Boolean(caps && caps.auth_mode === "DISABLED" && !isPreview);
   const submissionBlocked = leadFeatureDisabled || authDisabled;
   const requireGuardian = caps?.require_guardian_for_minors ?? true;
-  const isMinor = requireGuardian && Number(age) < 18;
+  const isMinor =
+    requireGuardian &&
+    (age.trim() === "" || !Number.isFinite(Number(age)) || Number(age) < 18);
   const [activeSubjectId, activeLevelId] = selectedSubjectKey
     ? selectedSubjectKey.split("|")
     : [defaultSubjectId, defaultLevelId];
@@ -311,6 +313,21 @@ export function RequirementModal({
       setError("Enter your name and a valid 10-digit Indian mobile number.");
       return;
     }
+    const bMin = Number(budgetMin);
+    const bMax = Number(budgetMax);
+    if (
+      budgetMin.trim() === "" ||
+      budgetMax.trim() === "" ||
+      !Number.isFinite(bMin) ||
+      !Number.isFinite(bMax) ||
+      bMin < 0 ||
+      bMax < 0 ||
+      bMin > bMax ||
+      bMax > 1_000_000
+    ) {
+      setError("Enter a valid monthly budget range (min ≤ max, ₹0–₹10,00,000).");
+      return;
+    }
     if (!consent) {
       setError("DPDP Act 2023 consent is required before submitting.");
       return;
@@ -327,6 +344,12 @@ export function RequirementModal({
       if (channel === "SMS" && !/^[6-9]\d{9}$/.test(guardianTarget)) {
         setError(
           "Because declared age is under 18, a separate parent/guardian mobile number is required for verification."
+        );
+        return;
+      }
+      if (guardianTarget === target) {
+        setError(
+          `Parent/guardian ${channel === "EMAIL" ? "email address" : "mobile number"} must be different from the student's.`
         );
         return;
       }

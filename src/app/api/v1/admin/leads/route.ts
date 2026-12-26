@@ -1,7 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
-import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth, requireStaffPermission, writeAuditLog } from "@/lib/server/auth";
+import {
+  apiError,
+  getAgencyScopeId,
+  getClientIp,
+  isDemoModeAllowed,
+  isSameOriginRequest,
+  requireAuth,
+  requireStaffPermission,
+  writeAuditLog,
+} from "@/lib/server/auth";
 import { getRuntimeConfig } from "@/lib/server/config-service";
 import { notifyUserWithRetry } from "@/lib/server/governance";
 import { buildCursorEnvelope, parsePagination } from "@/lib/server/pagination";
@@ -19,9 +28,23 @@ export async function GET(req: NextRequest) {
 
   const params: Array<string | number> = [];
   const where = ["l.deleted_at IS NULL"];
+  const countWhere = ["deleted_at IS NULL"];
+  const countParams: string[] = [];
+
+  if (auth.user.role === "STAFF") {
+    const agencyId = await getAgencyScopeId(pool, auth.user.sub);
+    if (agencyId) {
+      where.push("l.assigned_to_agency_id = ?");
+      params.push(agencyId);
+      countWhere.push("assigned_to_agency_id = ?");
+      countParams.push(agencyId);
+    }
+  }
   if (status && status !== "ALL") {
     where.push("l.status = ?");
     params.push(status);
+    countWhere.push("status = ?");
+    countParams.push(status);
   }
   if (cursor) {
     where.push("l.id < ?");
@@ -45,12 +68,6 @@ export async function GET(req: NextRequest) {
      ORDER BY l.id DESC LIMIT ?`,
     [...params, limit + 1]
   );
-  const countWhere = ["deleted_at IS NULL"];
-  const countParams: string[] = [];
-  if (status && status !== "ALL") {
-    countWhere.push("status = ?");
-    countParams.push(status);
-  }
   const [[cnt]] = await pool.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS cnt FROM leads WHERE ${countWhere.join(" AND ")}`,
     countParams
@@ -114,6 +131,7 @@ export async function POST(req: NextRequest) {
       entityType: "leads",
       entityId: lead_id,
       newValue: { tutor_id, reason: reason ?? null },
+      ipAddress: getClientIp(req),
     });
     const runtime = await getRuntimeConfig();
     const windowMins = runtime.config.business.lead_response_window_minutes || 30;

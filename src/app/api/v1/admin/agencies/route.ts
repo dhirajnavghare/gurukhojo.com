@@ -100,11 +100,29 @@ export async function POST(req: NextRequest) {
   if (gst_number && !isValidGstin(gst_number)) {
     return apiError("VALIDATION_ERROR", "Invalid 15-character GSTIN format (§20.3).", 400);
   }
+  if (
+    commission_rate !== undefined &&
+    commission_rate !== null &&
+    (typeof commission_rate !== "number" ||
+      !Number.isFinite(commission_rate) ||
+      commission_rate < 0 ||
+      commission_rate > 100)
+  ) {
+    return apiError("VALIDATION_ERROR", "commission_rate must be a finite number between 0 and 100.", 400);
+  }
 
   const pool = getMysqlPool();
   if (!pool) {
     if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
     return NextResponse.json({ agency_id: uuidv7(), status: "PENDING", source: "demo" }, { status: 201 });
+  }
+
+  const [cityRows] = await pool.query<RowDataPacket[]>(
+    "SELECT id FROM cities WHERE id = ? LIMIT 1",
+    [city_id]
+  );
+  if (cityRows.length === 0) {
+    return apiError("VALIDATION_ERROR", "Selected city_id does not exist.", 400);
   }
 
   const conn = await pool.getConnection();

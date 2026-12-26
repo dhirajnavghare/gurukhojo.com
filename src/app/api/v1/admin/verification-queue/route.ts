@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
      FROM tutor_profiles tp
      JOIN users u ON u.id = tp.user_id
      LEFT JOIN cities c ON c.id = tp.city_id
-     WHERE u.account_status IN ('UNDER_REVIEW','PENDING') AND tp.deleted_at IS NULL
+     WHERE u.account_status IN ('UNDER_REVIEW','PENDING') AND tp.deleted_at IS NULL AND u.deleted_at IS NULL
      ORDER BY u.updated_at ASC`
   );
 

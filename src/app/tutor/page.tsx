@@ -65,6 +65,7 @@ export default function TutorDashboardPage() {
   const [busySaving, setBusySaving] = useState(false);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [acceptedContact, setAcceptedContact] = useState<Record<string, { name: string; mobile: string; email?: string | null }>>({});
+  const [responseWindowMinutes, setResponseWindowMinutes] = useState(30);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const loadData = useCallback(async () => {
@@ -92,8 +93,14 @@ export default function TutorDashboardPage() {
         setError(errData.message || "Could not load assigned leads.");
         setAssignments([]);
       } else {
-        const data = (await leadsRes.json()) as { assignments?: TutorAssignmentRow[] };
+        const data = (await leadsRes.json()) as {
+          assignments?: TutorAssignmentRow[];
+          response_window_minutes?: number;
+        };
         setAssignments(Array.isArray(data.assignments) ? data.assignments : []);
+        if (typeof data.response_window_minutes === "number" && data.response_window_minutes > 0) {
+          setResponseWindowMinutes(data.response_window_minutes);
+        }
       }
     } catch {
       setError("Network error loading tutor dashboard.");
@@ -107,6 +114,15 @@ export default function TutorDashboardPage() {
     const timer = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [loadData]);
+
+  useEffect(() => {
+    if (!flagLeadId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFlagLeadId(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [flagLeadId]);
 
   const availability = profile?.availability_status ?? "AVAILABLE";
 
@@ -270,9 +286,16 @@ export default function TutorDashboardPage() {
     }
   };
 
-  const activeOffer = assignments.find((a) => a.status === "ASSIGNED") ?? null;
+  const activeOffer =
+    assignments.find((a) => a.status === "ASSIGNED" && a.lead_status === "ASSIGNED") ?? null;
   const remainingSec = activeOffer
-    ? Math.max(0, Math.floor((new Date(activeOffer.assigned_at).getTime() + 30 * 60_000 - nowMs) / 1000))
+    ? Math.max(
+        0,
+        Math.floor(
+          (new Date(activeOffer.assigned_at).getTime() + responseWindowMinutes * 60_000 - nowMs) /
+            1000
+        )
+      )
     : 0;
   const mm = String(Math.floor(remainingSec / 60)).padStart(2, "0");
   const ss = String(remainingSec % 60).padStart(2, "0");
