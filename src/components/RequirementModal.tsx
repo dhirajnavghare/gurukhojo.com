@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { X, ShieldCheck, CheckCircle2, AlertCircle, Mail, Smartphone } from "lucide-react";
 import {
   fetchCapabilities,
@@ -11,7 +11,22 @@ import {
   type PublicCapabilities,
 } from "@/lib/api";
 import { useRole } from "@/lib/role-context";
+import { AutocompleteSelect, type AutocompleteOption } from "@/components/AutocompleteSelect";
 import type { AreaPublic, SubjectHierarchyFull, TeachingMode } from "@/lib/types";
+
+const MODE_OPTIONS: AutocompleteOption[] = [
+  { value: "BOTH", label: "Home & Online" },
+  { value: "OFFLINE", label: "At Home / In-Person" },
+  { value: "ONLINE", label: "Online" },
+];
+
+const FREQUENCY_OPTIONS: AutocompleteOption[] = [
+  { value: "2 classes / week", label: "2 classes / week" },
+  { value: "3 classes / week", label: "3 classes / week" },
+  { value: "5 classes / week", label: "5 classes / week" },
+  { value: "Daily (Mon–Sat)", label: "Daily (Mon–Sat)" },
+  { value: "Weekends only", label: "Weekends only" },
+];
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -45,12 +60,18 @@ export function RequirementModal({
   preselectedTutorName,
   defaultSubjectId = "",
   defaultLevelId = "",
+  defaultCityId = "",
+  defaultAreaId = "",
+  defaultMode,
 }: {
   open: boolean;
   onClose: () => void;
   preselectedTutorName?: string;
   defaultSubjectId?: string;
   defaultLevelId?: string;
+  defaultCityId?: string;
+  defaultAreaId?: string;
+  defaultMode?: TeachingMode | "";
 }) {
   const isPreview = process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true";
   const { role, setStudentSessionMode, showToast } = useRole();
@@ -66,8 +87,9 @@ export function RequirementModal({
   const [mobile, setMobile] = useState("");
   const [email, setEmail] = useState("");
   const [age, setAge] = useState("19");
-  const [areaId, setAreaId] = useState("");
-  const [mode, setMode] = useState<TeachingMode>("BOTH");
+  const [cityId, setCityId] = useState(defaultCityId);
+  const [areaId, setAreaId] = useState(defaultAreaId);
+  const [mode, setMode] = useState<TeachingMode>(defaultMode || "BOTH");
   const [timing, setTiming] = useState("Mon–Fri · 6:00 PM – 7:30 PM");
   const [classFrequency, setClassFrequency] = useState("5 classes / week");
   const [budgetMin, setBudgetMin] = useState("4000");
@@ -100,6 +122,7 @@ export function RequirementModal({
             setError(body?.message || "No configured area found near your location.");
             return;
           }
+          if (body.area.city_id) setCityId(String(body.area.city_id));
           setAreaId(String(body.area.id));
           showToast(`Selected nearest area: ${body.area.name}`);
         } catch {
@@ -127,12 +150,24 @@ export function RequirementModal({
     const initialKey =
       defaultSubjectId && defaultLevelId ? `${defaultSubjectId}|${defaultLevelId}` : "";
     setSelectedSubjectKey(initialKey);
+    if (defaultCityId) setCityId(defaultCityId);
+    setAreaId(defaultAreaId || "");
+    if (defaultMode) setMode(defaultMode);
 
     fetchSearchData()
       .then(({ data }) => {
         if (!active) return;
         setAreas(data.areas);
-        if (data.areas.length > 0) {
+        const preferredArea = defaultAreaId
+          ? data.areas.find((a) => a.id === defaultAreaId)
+          : undefined;
+        if (preferredArea) {
+          setCityId(preferredArea.city_id);
+          setAreaId(preferredArea.id);
+        } else if (defaultCityId) {
+          setCityId(defaultCityId);
+        } else if (data.areas.length > 0) {
+          setCityId((curr) => curr || data.areas[0].city_id);
           setAreaId((curr) => curr || data.areas[0].id);
         }
         const opts = flattenSubjectOptions(data.categories);
@@ -176,7 +211,47 @@ export function RequirementModal({
     return () => {
       active = false;
     };
-  }, [open, defaultSubjectId, defaultLevelId, role]);
+  }, [open, defaultSubjectId, defaultLevelId, defaultCityId, defaultAreaId, defaultMode, role]);
+
+  useEffect(() => {
+    if (!areaId || cityId || areas.length === 0) return;
+    const hit = areas.find((a) => a.id === areaId);
+    if (hit?.city_id) setCityId(hit.city_id);
+  }, [areaId, cityId, areas]);
+
+  const subjectAutocompleteOptions = useMemo<AutocompleteOption[]>(
+    () =>
+      subjectOptions.map((opt) => ({
+        value: `${opt.subject_id}|${opt.level_id}`,
+        label: opt.label,
+      })),
+    [subjectOptions]
+  );
+
+  const cityOptions = useMemo<AutocompleteOption[]>(() => {
+    const map = new Map<string, { name: string; count: number }>();
+    for (const a of areas) {
+      const cityName = a.city_name || "City";
+      const prev = map.get(a.city_id);
+      if (prev) prev.count += 1;
+      else map.set(a.city_id, { name: cityName, count: 1 });
+    }
+    return Array.from(map.entries())
+      .map(([id, info]) => ({
+        value: id,
+        label: info.name,
+        subtitle: `${info.count} ${info.count === 1 ? "area" : "areas"}`,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [areas]);
+
+  const cityAreas = useMemo<AutocompleteOption[]>(() => {
+    if (!cityId) return [];
+    return areas
+      .filter((a) => a.city_id === cityId)
+      .map((a) => ({ value: a.id, label: a.name }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [areas, cityId]);
 
   useEffect(() => {
     if (!open) return;
@@ -402,25 +477,15 @@ export function RequirementModal({
                 <label htmlFor="req-subject" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
                   Subject &amp; Class
                 </label>
-                <select
+                <AutocompleteSelect
                   id="req-subject"
-                  className="gk-input"
+                  ariaLabel="Subject and Class"
                   value={selectedSubjectKey}
-                  onChange={(e) => setSelectedSubjectKey(e.target.value)}
-                >
-                  {subjectOptions.length === 0 ? (
-                    <option value="">No active subjects available</option>
-                  ) : (
-                    subjectOptions.map((opt) => (
-                      <option
-                        key={`${opt.subject_id}|${opt.level_id}`}
-                        value={`${opt.subject_id}|${opt.level_id}`}
-                      >
-                        {opt.label}
-                      </option>
-                    ))
-                  )}
-                </select>
+                  options={subjectAutocompleteOptions}
+                  placeholder="Search subject, class, or board..."
+                  emptyText="No active subjects available"
+                  onChange={(val) => setSelectedSubjectKey(val)}
+                />
               </div>
               <div className="grid sm:grid-cols-2 gap-3">
                 <div>
@@ -466,22 +531,25 @@ export function RequirementModal({
                 )}
               </div>
 
-              <div className="grid sm:grid-cols-3 gap-3 items-end">
+              <div className="grid sm:grid-cols-2 gap-3 items-end">
                 <div>
-                  <label htmlFor="req-age" className="h-5 flex items-center text-xs font-semibold text-[var(--dark3)] mb-1">
-                    Student&apos;s Age
+                  <label htmlFor="req-city" className="h-5 flex items-center text-xs font-semibold text-[var(--dark3)] mb-1">
+                    City
                   </label>
-                  <input
-                    id="req-age"
-                    className="gk-input"
-                    type="number"
-                    min={5}
-                    max={99}
-                    value={age}
-                    onChange={(e) => setAge(e.target.value)}
+                  <AutocompleteSelect
+                    id="req-city"
+                    ariaLabel="City"
+                    value={cityId}
+                    options={cityOptions}
+                    placeholder="Select city..."
+                    emptyText="No active cities"
+                    onChange={(val) => {
+                      setCityId(val);
+                      setAreaId("");
+                    }}
                   />
                 </div>
-                <div className="sm:col-span-2">
+                <div>
                   <div className="h-5 flex items-center justify-between mb-1">
                     <label htmlFor="req-area" className="text-xs font-semibold text-[var(--dark3)]">
                       Area / Locality
@@ -495,23 +563,32 @@ export function RequirementModal({
                       {locating ? "Detecting…" : "Use GPS"}
                     </button>
                   </div>
-                  <select
+                  <AutocompleteSelect
                     id="req-area"
-                    className="gk-input"
+                    ariaLabel="Area or Locality"
+                    disabled={!cityId}
                     value={areaId}
-                    onChange={(e) => setAreaId(e.target.value)}
-                  >
-                    {areas.length === 0 ? (
-                      <option value="">No active areas available</option>
-                    ) : (
-                      areas.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.name}, {a.city_name} ({a.pincode})
-                        </option>
-                      ))
-                    )}
-                  </select>
+                    options={cityAreas}
+                    placeholder={cityId ? "Select area..." : "Select a city first"}
+                    emptyText="No active areas in this city"
+                    onChange={(val) => setAreaId(val)}
+                  />
                 </div>
+              </div>
+
+              <div>
+                <label htmlFor="req-age" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                  Student&apos;s Age
+                </label>
+                <input
+                  id="req-age"
+                  className="gk-input"
+                  type="number"
+                  min={5}
+                  max={99}
+                  value={age}
+                  onChange={(e) => setAge(e.target.value)}
+                />
               </div>
 
               {isMinor && (
@@ -547,16 +624,14 @@ export function RequirementModal({
                   <label htmlFor="req-mode" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
                     Class Mode
                   </label>
-                  <select
+                  <AutocompleteSelect
                     id="req-mode"
-                    className="gk-input"
+                    ariaLabel="Class Mode"
                     value={mode}
-                    onChange={(e) => setMode(e.target.value as TeachingMode)}
-                  >
-                    <option value="BOTH">Home &amp; Online</option>
-                    <option value="OFFLINE">At Home / In-Person</option>
-                    <option value="ONLINE">Online</option>
-                  </select>
+                    options={MODE_OPTIONS}
+                    placeholder="Select mode..."
+                    onChange={(val) => setMode((val as TeachingMode) || "BOTH")}
+                  />
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
@@ -594,20 +669,17 @@ export function RequirementModal({
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                  <label htmlFor="req-frequency" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
                     Class Frequency
                   </label>
-                  <select
-                    className="gk-input"
+                  <AutocompleteSelect
+                    id="req-frequency"
+                    ariaLabel="Class Frequency"
                     value={classFrequency}
-                    onChange={(e) => setClassFrequency(e.target.value)}
-                  >
-                    <option value="2 classes / week">2 classes / week</option>
-                    <option value="3 classes / week">3 classes / week</option>
-                    <option value="5 classes / week">5 classes / week</option>
-                    <option value="Daily (Mon–Sat)">Daily (Mon–Sat)</option>
-                    <option value="Weekends only">Weekends only</option>
-                  </select>
+                    options={FREQUENCY_OPTIONS}
+                    placeholder="Select frequency..."
+                    onChange={(val) => setClassFrequency(val || "5 classes / week")}
+                  />
                 </div>
               </div>
 
