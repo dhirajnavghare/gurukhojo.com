@@ -53,6 +53,9 @@ export async function POST(
     }
     const pr = reqRows[0];
     let deletedDocs = 0;
+    const keysToDelete: string[] = [];
+    let erasedTutorId: string | null = null;
+    let shouldInvalidateSearch = false;
 
     if (status === "COMPLETED" && pr.request_type === "ERASURE" && pr.user_id) {
       const [uRows] = await conn.query<RowDataPacket[]>(
@@ -78,7 +81,7 @@ export async function POST(
               [tutorId]
             );
             for (const doc of docs) {
-              await deletePrivateObject(doc.s3_key);
+              keysToDelete.push(String(doc.s3_key));
               deletedDocs += 1;
             }
             await conn.query(
@@ -88,13 +91,9 @@ export async function POST(
                WHERE id = ?`,
               [tutorId]
             );
-            await notifyMainAdmins(
-              pool,
-              "Tutor Erased — Check Open Leads",
-              `Tutor ${tutorId} was erased per DPDP request ${id}. Reassign any accepted leads manually.`
-            );
+            erasedTutorId = String(tutorId);
           }
-          cacheInvalidatePrefix("search:tutors:");
+          shouldInvalidateSearch = true;
         } else if (u.role === "STUDENT") {
           await conn.query(
             `UPDATE student_requirements
@@ -145,6 +144,21 @@ export async function POST(
 
     await conn.query("UPDATE privacy_requests SET status = ? WHERE id = ?", [status, id]);
     await conn.commit();
+
+    // Perform irreversible storage deletions, cache invalidation, and notifications only after commit
+    for (const s3Key of keysToDelete) {
+      await deletePrivateObject(s3Key);
+    }
+    if (shouldInvalidateSearch) {
+      cacheInvalidatePrefix("search:tutors:");
+    }
+    if (erasedTutorId) {
+      await notifyMainAdmins(
+        pool,
+        "Tutor Erased — Check Open Leads",
+        `Tutor ${erasedTutorId} was erased per DPDP request ${id}. Reassign any accepted leads manually.`
+      );
+    }
 
     return NextResponse.json({ id, status, request_type: pr.request_type, deleted_docs: deletedDocs });
   } catch (err) {

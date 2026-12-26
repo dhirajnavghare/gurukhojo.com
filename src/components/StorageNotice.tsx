@@ -2,11 +2,14 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Cookie, X } from "lucide-react";
 
 const STORAGE_KEY = "gk_storage_notice_ack_v1";
+const WORKSPACE_PREFIXES = ["/student", "/tutor", "/agency", "/staff", "/admin"];
 
 export function StorageNotice() {
+  const pathname = usePathname() || "";
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
@@ -28,11 +31,17 @@ export function StorageNotice() {
     setVisible(false);
   };
 
+  const hasSidebar = WORKSPACE_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+  );
+
   return (
     <div
       role="region"
       aria-label="Cookie and storage notice"
-      className="fixed bottom-4 left-4 right-4 lg:left-[264px] z-40 max-w-2xl rounded-xl bg-[#1C1917] text-white p-3.5 shadow-xl border border-white/10 flex flex-wrap sm:flex-nowrap items-center gap-3 text-xs no-print"
+      className={`fixed bottom-4 left-4 right-4 ${
+        hasSidebar ? "lg:left-[264px]" : ""
+      } z-40 max-w-2xl rounded-xl bg-[#1C1917] text-white p-3.5 shadow-xl border border-white/10 flex flex-wrap sm:flex-nowrap items-center gap-3 text-xs no-print`}
     >
       <Cookie className="w-4 h-4 text-[#FDA47E] shrink-0" />
       <p className="flex-1 leading-relaxed text-white/90">

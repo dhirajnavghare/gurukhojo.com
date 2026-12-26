@@ -57,7 +57,7 @@ export default function PrivacyNoticePage() {
             4. Data Minimisation &amp; Sharing
           </div>
           <p className="text-xs text-[var(--dark3)] leading-relaxed">
-            Public tutor search requires no account or login and displays area names only — never exact geographic coordinates. When a student submits a tuition requirement, contact details (name and mobile) are shared only with the tutor who accepts the request, or with platform administration to handle unmatched or escalated requests.
+            Public tutor search requires no account or login and displays area names only — never exact geographic coordinates. When a student submits a tuition requirement, contact details (name and email/mobile) are shared only with the tutor who accepts the request, or with platform administration to handle unmatched or escalated requests.
           </p>
         </div>
 
@@ -78,8 +78,8 @@ export default function PrivacyNoticePage() {
         </h2>
         <ul className="list-disc pl-5 space-y-1">
           <li><strong>Anonymous visitors:</strong> No account, no login, and no personal profile data stored by the platform.</li>
-          <li><strong>Students / Parents submitting a requirement:</strong> Name, mobile number, subject/level/area selection, preferred mode/timing, budget range, declared age (for minor-consent checks), and consent timestamp.</li>
-          <li><strong>Tutors:</strong> Mobile number, full name, bio, experience, stream, subjects, service areas (area names), teaching mode, availability, busy slots, and profile/qualification records submitted for review.</li>
+          <li><strong>Students / Parents submitting a requirement:</strong> Name, email address and/or mobile number, subject/level/area selection, preferred mode/timing, budget range, declared age (for minor-consent checks), and consent timestamp.</li>
+          <li><strong>Tutors:</strong> Email address and/or mobile number, full name, bio, experience, stream, subjects, service areas (area names), teaching mode, availability, busy slots, and profile/qualification records submitted for review.</li>
           <li><strong>Security &amp; Audit logs:</strong> IP address, user agent, session hashes, and append-only audit/consent events to prevent abuse and satisfy legal recordkeeping.</li>
         </ul>
 
@@ -87,7 +87,7 @@ export default function PrivacyNoticePage() {
           7. Children&apos;s Data &amp; Parental Consent
         </h2>
         <p>
-          If a student declares an age under 18, parent or guardian mobile verification and consent are required before submitting a requirement. Guardian mobile numbers in consent records are stored only as keyed cryptographic hashes (HMAC-SHA-256) so raw guardian numbers are never stored in consent history.
+          If a student declares an age under 18, parent or guardian email/mobile verification and consent are required before submitting a requirement. Guardian email addresses and mobile numbers in consent records are stored only as keyed cryptographic hashes (HMAC-SHA-256) so raw guardian contact details are never stored in consent history.
         </p>
 
         <h2 className="text-sm font-bold text-[var(--dark)] pt-2">

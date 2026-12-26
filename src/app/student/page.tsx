@@ -1,13 +1,24 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Plus, Save, ShieldAlert } from "lucide-react";
 import { fetchSearchData } from "@/lib/api";
+import { AutocompleteSelect, type AutocompleteOption } from "@/components/AutocompleteSelect";
 import { leadStatusVariant, StatusBadge } from "@/components/StatusBadge";
 import { RequirementModal } from "@/components/RequirementModal";
+import { PasswordSecurityCard } from "@/components/PasswordSecurityCard";
 import { useRole } from "@/lib/role-context";
-import type { AreaPublic } from "@/lib/types";
+import { formatTeachingMode, type AreaPublic } from "@/lib/types";
+
+const COMPLAINT_CATEGORY_OPTIONS: AutocompleteOption[] = [
+  { value: "NO_RESPONSE", label: "No response after acceptance" },
+  { value: "NO_SHOW", label: "No-show for demo class" },
+  { value: "PRICING", label: "Pricing dispute" },
+  { value: "MISREPRESENTATION", label: "Misrepresented qualifications" },
+  { value: "MISCONDUCT", label: "Misconduct" },
+  { value: "OTHER", label: "Other" },
+];
 
 const STAGES = [
   "UNASSIGNED",
@@ -38,6 +49,7 @@ export default function StudentPortalPage() {
   const { showToast } = useRole();
   const [reqOpen, setReqOpen] = useState(false);
   const [profileName, setProfileName] = useState<string | null>(null);
+  const [profileCityId, setProfileCityId] = useState<string>("");
   const [profileAreaId, setProfileAreaId] = useState<string>("");
   const [areas, setAreas] = useState<AreaPublic[]>([]);
   const [savingProfile, setSavingProfile] = useState(false);
@@ -62,7 +74,12 @@ export default function StudentPortalPage() {
       if (profRes.ok) {
         const prof = (await profRes.json()) as { full_name?: string | null; area_id?: string | null } | null;
         setProfileName(prof?.full_name ?? null);
-        setProfileAreaId(prof?.area_id ?? "");
+        const savedAreaId = prof?.area_id ?? "";
+        setProfileAreaId(savedAreaId);
+        if (savedAreaId) {
+          const hit = searchRes.data.areas.find((a) => a.id === savedAreaId);
+          if (hit?.city_id) setProfileCityId(hit.city_id);
+        }
       }
       if (!leadsRes.ok) {
         const errData = (await leadsRes.json().catch(() => ({}))) as { message?: string };
@@ -83,6 +100,40 @@ export default function StudentPortalPage() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (!complaintTarget) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setComplaintTarget(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [complaintTarget]);
+
+  const cityOptions = useMemo<AutocompleteOption[]>(() => {
+    const map = new Map<string, { name: string; count: number }>();
+    for (const a of areas) {
+      const name = a.city_name || "City";
+      const prev = map.get(a.city_id);
+      if (prev) prev.count += 1;
+      else map.set(a.city_id, { name, count: 1 });
+    }
+    return Array.from(map.entries())
+      .map(([id, info]) => ({
+        value: id,
+        label: info.name,
+        subtitle: `${info.count} ${info.count === 1 ? "area" : "areas"}`,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [areas]);
+
+  const cityAreaOptions = useMemo<AutocompleteOption[]>(() => {
+    if (!profileCityId) return [];
+    return areas
+      .filter((a) => a.city_id === profileCityId)
+      .map((a) => ({ value: a.id, label: a.name }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [areas, profileCityId]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -160,32 +211,46 @@ export default function StudentPortalPage() {
         </div>
       </div>
 
-      <form onSubmit={handleSaveProfile} className="gk-card p-4 bg-[var(--surface)] grid sm:grid-cols-4 gap-3 items-end">
+      <form onSubmit={handleSaveProfile} className="gk-card p-4 bg-[var(--surface)] grid sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
         <div>
-          <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Saved Name</label>
+          <label htmlFor="student-name" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Saved Name</label>
           <input
-            className="gk-input text-xs"
+            id="student-name"
+            className="gk-input"
             value={profileName ?? ""}
             onChange={(e) => setProfileName(e.target.value)}
             placeholder="Your full name"
           />
         </div>
-        <div className="sm:col-span-2">
-          <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Saved Locality (pre-fills new requirements)</label>
-          <select
-            className="gk-input text-xs"
-            value={profileAreaId}
-            onChange={(e) => setProfileAreaId(e.target.value)}
-          >
-            <option value="">No default area saved</option>
-            {areas.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}, {a.city_name}
-              </option>
-            ))}
-          </select>
+        <div>
+          <label htmlFor="student-city" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Saved City</label>
+          <AutocompleteSelect
+            id="student-city"
+            ariaLabel="Saved City"
+            value={profileCityId}
+            options={cityOptions}
+            placeholder="Select city..."
+            emptyText="No active cities"
+            onChange={(val) => {
+              setProfileCityId(val);
+              setProfileAreaId("");
+            }}
+          />
         </div>
-        <button type="submit" disabled={savingProfile} className="gk-btn-outline text-xs py-2">
+        <div>
+          <label htmlFor="student-area" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Saved Area / Locality</label>
+          <AutocompleteSelect
+            id="student-area"
+            ariaLabel="Saved Area or Locality"
+            disabled={!profileCityId}
+            value={profileAreaId}
+            options={cityAreaOptions}
+            placeholder={profileCityId ? "Select area..." : "Select a city first"}
+            emptyText="No areas found in this city"
+            onChange={(val) => setProfileAreaId(val)}
+          />
+        </div>
+        <button type="submit" disabled={savingProfile} className="gk-btn-outline text-xs">
           <Save className="w-3.5 h-3.5" /> {savingProfile ? "Saving…" : "Save Profile"}
         </button>
       </form>
@@ -212,7 +277,10 @@ export default function StudentPortalPage() {
             const currentIdx = STAGES.indexOf(lead.status);
             const canComplain =
               Boolean(lead.accepted_tutor_id) &&
-              (lead.status === "ACCEPTED" || lead.status === "DEMO_SCHEDULED" || lead.status === "CLOSED");
+              (lead.status === "ACCEPTED" ||
+                lead.status === "DEMO_SCHEDULED" ||
+                lead.status === "CONVERTED" ||
+                lead.status === "CLOSED");
             return (
               <div key={lead.id} className="gk-card p-5 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -227,7 +295,7 @@ export default function StudentPortalPage() {
                     </div>
                     <div className="text-xs text-[var(--mid)] mt-1">
                       {lead.area_name}, {lead.city_name}
-                      {lead.preferred_mode ? ` · ${lead.preferred_mode}` : ""}
+                      {lead.preferred_mode ? ` · ${formatTeachingMode(lead.preferred_mode)}` : ""}
                       {lead.preferred_timing ? ` · ${lead.preferred_timing}` : ""}
                       {lead.budget_min !== null && lead.budget_max !== null
                         ? ` · ₹${lead.budget_min}–₹${lead.budget_max}/mo`
@@ -248,7 +316,7 @@ export default function StudentPortalPage() {
                     return (
                       <div
                         key={stage}
-                        className={`rounded-md px-2 py-1.5 text-center text-[10px] font-semibold border ${
+                        className={`rounded-md px-2 py-1.5 text-center text-[11px] font-semibold border ${
                           stage === lead.status
                             ? "bg-[var(--brand)] text-white border-[var(--brand)]"
                             : done
@@ -296,18 +364,14 @@ export default function StudentPortalPage() {
             <p className="text-xs text-[var(--mid)]">
               Report issues after a request has been accepted or closed. Never include raw Aadhaar numbers.
             </p>
-            <select
-              className="gk-input text-xs"
+            <AutocompleteSelect
+              id="complaint-category"
+              ariaLabel="Complaint category"
               value={complaintCategory}
-              onChange={(e) => setComplaintCategory(e.target.value)}
-            >
-              <option value="NO_RESPONSE">No response after acceptance</option>
-              <option value="NO_SHOW">No-show for demo class</option>
-              <option value="PRICING">Pricing dispute</option>
-              <option value="MISREPRESENTATION">Misrepresented qualifications</option>
-              <option value="MISCONDUCT">Misconduct</option>
-              <option value="OTHER">Other</option>
-            </select>
+              options={COMPLAINT_CATEGORY_OPTIONS}
+              placeholder="Select reason..."
+              onChange={(val) => setComplaintCategory(val || "NO_RESPONSE")}
+            />
             <textarea
               className="gk-input min-h-[90px]"
               placeholder="Describe the issue..."
@@ -335,12 +399,16 @@ export default function StudentPortalPage() {
         </div>
       )}
 
+      <PasswordSecurityCard />
+
       <RequirementModal
         open={reqOpen}
         onClose={() => {
           setReqOpen(false);
           void loadData();
         }}
+        defaultCityId={profileCityId}
+        defaultAreaId={profileAreaId}
       />
     </div>
   );

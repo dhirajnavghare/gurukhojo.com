@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
-import { apiError, isDemoModeAllowed, requireStaffPermission } from "@/lib/server/auth";
+import { apiError, getAgencyScopeId, isDemoModeAllowed, requireStaffPermission } from "@/lib/server/auth";
 import { buildCursorEnvelope, parsePagination } from "@/lib/server/pagination";
 
 /** GET /api/v1/admin/tutors — Cursor-paginated tutor directory (§18.5.3). */
@@ -21,13 +21,29 @@ export async function GET(req: NextRequest) {
 
   const where = ["tp.deleted_at IS NULL", "u.deleted_at IS NULL"];
   const params: Array<string | number> = [];
+  const countWhere = ["tp.deleted_at IS NULL", "u.deleted_at IS NULL"];
+  const countParams: string[] = [];
+
+  if (auth.user.role === "STAFF") {
+    const agencyId = await getAgencyScopeId(pool, auth.user.sub);
+    if (agencyId) {
+      where.push("tp.agency_id = ?");
+      params.push(agencyId);
+      countWhere.push("tp.agency_id = ?");
+      countParams.push(agencyId);
+    }
+  }
   if (status) {
     where.push("u.account_status = ?");
     params.push(status);
+    countWhere.push("u.account_status = ?");
+    countParams.push(status);
   }
   if (cityId) {
     where.push("tp.city_id = ?");
     params.push(cityId);
+    countWhere.push("tp.city_id = ?");
+    countParams.push(cityId);
   }
   if (cursor) {
     where.push("tp.id < ?");
@@ -50,7 +66,8 @@ export async function GET(req: NextRequest) {
   );
 
   const [[cnt]] = await pool.query<RowDataPacket[]>(
-    "SELECT COUNT(*) AS cnt FROM tutor_profiles tp JOIN users u ON u.id = tp.user_id WHERE tp.deleted_at IS NULL AND u.deleted_at IS NULL"
+    `SELECT COUNT(*) AS cnt FROM tutor_profiles tp JOIN users u ON u.id = tp.user_id WHERE ${countWhere.join(" AND ")}`,
+    countParams
   );
   return NextResponse.json(buildCursorEnvelope(rows, limit, Number(cnt?.cnt ?? 0)));
 }

@@ -70,6 +70,12 @@ export function AutocompleteSelect({
   }, [options, query, typing]);
 
   useEffect(() => {
+    if (!open || activeIndex < 0) return;
+    const activeEl = document.getElementById(`${listboxId}-opt-${activeIndex}`);
+    activeEl?.scrollIntoView({ block: "nearest" });
+  }, [open, activeIndex, listboxId]);
+
+  useEffect(() => {
     if (!open) return;
     const handleOutside = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {

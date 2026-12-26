@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
-import { apiError, isDemoModeAllowed, isSameOriginRequest, requireAuth, writeAuditLog } from "@/lib/server/auth";
+import {
+  apiError,
+  getClientIp,
+  isDemoModeAllowed,
+  isSameOriginRequest,
+  requireAuth,
+  writeAuditLog,
+} from "@/lib/server/auth";
 import { cacheInvalidatePrefix } from "@/lib/server/cache";
 
 export async function GET(req: NextRequest) {
@@ -60,7 +67,14 @@ export async function POST(req: NextRequest) {
       [id, cityName, stateName, data.is_active ? 1 : 0, auth.user.sub]
     );
     cacheInvalidatePrefix("search:");
-    await writeAuditLog({ actorId: auth.user.sub, action: "CITY_CREATED", entityType: "cities", entityId: id, newValue: { name: cityName, state: stateName } });
+    await writeAuditLog({
+      actorId: auth.user.sub,
+      action: "CITY_CREATED",
+      entityType: "cities",
+      entityId: id,
+      newValue: { name: cityName, state: stateName },
+      ipAddress: getClientIp(req),
+    });
     return NextResponse.json({ id }, { status: 201 });
   }
   if (resource === "toggle_city") {
@@ -70,7 +84,14 @@ export async function POST(req: NextRequest) {
     const [upd] = await pool.query<ResultSetHeader>("UPDATE cities SET is_active = ? WHERE id = ?", [data.is_active ? 1 : 0, data.id]);
     if (upd.affectedRows === 0) return apiError("NOT_FOUND", "City not found.", 404);
     cacheInvalidatePrefix("search:");
-    await writeAuditLog({ actorId: auth.user.sub, action: "CITY_TOGGLED", entityType: "cities", entityId: data.id, newValue: { is_active: Boolean(data.is_active) } });
+    await writeAuditLog({
+      actorId: auth.user.sub,
+      action: "CITY_TOGGLED",
+      entityType: "cities",
+      entityId: data.id,
+      newValue: { is_active: Boolean(data.is_active) },
+      ipAddress: getClientIp(req),
+    });
     return NextResponse.json({ id: data.id, is_active: Boolean(data.is_active) });
   }
   if (resource === "density_cap") {
@@ -84,6 +105,13 @@ export async function POST(req: NextRequest) {
     ) {
       return apiError("VALIDATION_ERROR", "Valid subject_id, level_id, 6-digit pincode, and max_tutors (1-500) are required.", 400);
     }
+    const [pairRows] = await pool.query<RowDataPacket[]>(
+      "SELECT id FROM subjects WHERE id = ? AND level_id = ? LIMIT 1",
+      [data.subject_id, data.level_id]
+    );
+    if (pairRows.length === 0) {
+      return apiError("VALIDATION_ERROR", "Invalid subject_id and level_id combination.", 400);
+    }
     const id = uuidv7();
     await pool.query(
       `INSERT INTO tutor_density_caps (id, subject_id, level_id, pincode, max_tutors, created_by)
@@ -91,7 +119,14 @@ export async function POST(req: NextRequest) {
        ON DUPLICATE KEY UPDATE max_tutors = VALUES(max_tutors)`,
       [id, data.subject_id, data.level_id, pincode, maxTutors, auth.user.sub]
     );
-    await writeAuditLog({ actorId: auth.user.sub, action: "DENSITY_CAP_SET", entityType: "tutor_density_caps", entityId: id, newValue: { pincode, max_tutors: maxTutors } });
+    await writeAuditLog({
+      actorId: auth.user.sub,
+      action: "DENSITY_CAP_SET",
+      entityType: "tutor_density_caps",
+      entityId: id,
+      newValue: { pincode, max_tutors: maxTutors },
+      ipAddress: getClientIp(req),
+    });
     return NextResponse.json({ id }, { status: 201 });
   }
   if (resource === "remove_density_cap") {
@@ -111,6 +146,7 @@ export async function POST(req: NextRequest) {
       entityId: data.id,
       oldValue: prevRows[0],
       newValue: null,
+      ipAddress: getClientIp(req),
     });
     return NextResponse.json({ id: data.id, removed: true });
   }

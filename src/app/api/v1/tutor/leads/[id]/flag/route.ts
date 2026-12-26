@@ -11,6 +11,7 @@ import {
 } from "@/lib/server/auth";
 import { recordAbuseFlag } from "@/lib/server/fraud";
 import { notifyMainAdmins } from "@/lib/server/governance";
+import { redactAadhaarDigits } from "@/lib/server/integrations";
 
 const ALLOWED_CATEGORIES = new Set([
   "FAKE_CONTACT",
@@ -46,7 +47,8 @@ export async function POST(
       400
     );
   }
-  const cleanNote = typeof note === "string" ? note.trim().slice(0, 500) : "";
+  const cleanNote =
+    typeof note === "string" ? redactAadhaarDigits(note.trim()).slice(0, 500) : "";
 
   const pool = getMysqlPool();
   if (!pool) {
@@ -82,16 +84,20 @@ export async function POST(
     [uuidv7(), leadId, auth.user.sub, JSON.stringify({ category, note: cleanNote || null })]
   );
 
-  if (lead.contact_mobile) {
-    const mobile = String(lead.contact_mobile);
+  const abuseTarget = lead.contact_mobile
+    ? String(lead.contact_mobile)
+    : lead.contact_email
+    ? String(lead.contact_email)
+    : "";
+  if (abuseTarget) {
     const [[prev]] = await pool.query<RowDataPacket[]>(
       "SELECT flag_count FROM abuse_flags WHERE entity_type = 'mobile' AND entity_value = ? LIMIT 1",
-      [mobile]
+      [abuseTarget]
     );
     const willBlock = Number(prev?.flag_count ?? 0) + 1 >= 2;
     await recordAbuseFlag({
       entityType: "mobile",
-      entityValue: mobile,
+      entityValue: abuseTarget,
       reason: `Tutor flagged lead (${category})`,
       block: willBlock,
     });

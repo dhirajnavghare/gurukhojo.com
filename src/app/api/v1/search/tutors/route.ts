@@ -9,6 +9,22 @@ import { getRuntimeConfig } from "@/lib/server/config-service";
 import { MOCK_AREAS, MOCK_SUBJECT_HIERARCHY, MOCK_TUTORS } from "@/lib/mock-data";
 import { computeCompositeScore, type TutorCard } from "@/lib/types";
 
+const SUBJECT_ALIASES: Record<string, string> = {
+  maths: "math",
+  sci: "science",
+  phy: "physics",
+  chem: "chemistry",
+  bio: "biology",
+  eng: "english",
+  sst: "social",
+  cs: "computer",
+};
+
+function normalizeSearchQuery(raw: string): string {
+  const lower = raw.trim().toLowerCase().slice(0, 80);
+  return SUBJECT_ALIASES[lower] ?? lower;
+}
+
 interface TutorRow extends RowDataPacket {
   id: string;
   full_name: string | null;
@@ -61,11 +77,13 @@ export async function GET(req: NextRequest) {
   const cityId = geoEnabled ? (sp.get("city_id") || "") : "";
   const areaId = geoEnabled ? (sp.get("area_id") || "") : "";
   const mode = sp.get("mode") || "";
-  const qRaw = (sp.get("q") || "").trim().slice(0, 80);
+  const qRaw = normalizeSearchQuery(sp.get("q") || "");
   const limit = Math.min(Math.max(Number(sp.get("limit") || 20), 1), 50);
+  const rawCursor = sp.get("cursor") || sp.get("offset") || "0";
+  const offset = Math.max(0, Math.min(10000, Number.parseInt(rawCursor, 10) || 0));
 
-  const cacheKey = `search:tutors:${categoryId}:${boardId}:${subjectId}:${levelId}:${cityId}:${areaId}:${mode}:${qRaw.toLowerCase()}:${limit}`;
-  const cached = cacheGet<{ tutors: TutorCard[]; next_cursor: null; total_count: number; source: string }>(cacheKey);
+  const cacheKey = `search:tutors:${categoryId}:${boardId}:${subjectId}:${levelId}:${cityId}:${areaId}:${mode}:${qRaw.toLowerCase()}:${limit}:${offset}`;
+  const cached = cacheGet<{ tutors: TutorCard[]; next_cursor: string | null; total_count: number; source: string }>(cacheKey);
   if (cached) {
     recordApiLatency(performance.now() - startedAt);
     return NextResponse.json(cached, {
@@ -118,9 +136,11 @@ export async function GET(req: NextRequest) {
       return true;
     }).sort((a, b) => b.composite_score - a.composite_score);
 
+    const pageSlice = tutors.slice(offset, offset + limit);
+    const hasMore = tutors.length > offset + limit;
     return NextResponse.json({
-      tutors: tutors.slice(0, limit),
-      next_cursor: null,
+      tutors: pageSlice,
+      next_cursor: hasMore ? String(offset + limit) : null,
       total_count: tutors.length,
       source: "demo",
     });
@@ -222,10 +242,22 @@ export async function GET(req: NextRequest) {
       params.push(escaped, escaped, escaped, escaped, escaped);
     }
 
+    const penaltyExpr = "IF(tp.penalty_expires_at IS NOT NULL AND tp.penalty_expires_at > NOW(3), 0.5, 1.0)";
     const orderBy =
       refLat !== null && refLng !== null
-        ? "distance_km ASC, tp.response_rate DESC, tp.acceptance_rate DESC, tp.id ASC"
-        : "tp.response_rate DESC, tp.acceptance_rate DESC, tp.profile_completeness DESC, tp.id ASC";
+        ? `((0.4 * (tp.response_rate / 100.0) + 0.3 * (tp.acceptance_rate / 100.0) + 0.15 * (1.0 / (1.0 + distance_km)) + 0.15 * (tp.profile_completeness / 100.0)) * ${penaltyExpr}) DESC, distance_km ASC, tp.id ASC`
+        : `((0.4 * (tp.response_rate / 100.0) + 0.3 * (tp.acceptance_rate / 100.0) + 0.15 * 0.5 + 0.15 * (tp.profile_completeness / 100.0)) * ${penaltyExpr}) DESC, tp.response_rate DESC, tp.id ASC`;
+
+    const countWhere = [...where];
+    const countParams = refLat !== null && refLng !== null ? params.slice(3) : params;
+    const [[countRow]] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(DISTINCT tp.id) AS total_count
+       FROM tutor_profiles tp
+       JOIN users u ON u.id = tp.user_id
+       WHERE ${countWhere.join(" AND ")}`,
+      countParams
+    );
+    const totalCount = Number(countRow?.total_count ?? 0);
 
     const sql = `
       SELECT
@@ -254,11 +286,13 @@ export async function GET(req: NextRequest) {
                tp.response_rate, tp.acceptance_rate, tp.profile_completeness,
                tp.penalty_expires_at, tp.is_verified
       ORDER BY ${orderBy}
-      LIMIT ?
+      LIMIT ? OFFSET ?
     `;
-    params.push(limit);
+    params.push(limit + 1, offset);
 
-    const [rows] = await pool.query<TutorRow[]>(sql, params);
+    const [rawRows] = await pool.query<TutorRow[]>(sql, params);
+    const hasMore = rawRows.length > limit;
+    const rows = hasMore ? rawRows.slice(0, limit) : rawRows;
 
     // Batch-fetch real subjects/levels for matched tutors (no N+1, no empty array bug)
     const subjectMap = new Map<string, Array<{ subject_id: string; subject_name: string; level_id: string; level_name: string }>>();
@@ -318,8 +352,8 @@ export async function GET(req: NextRequest) {
 
     const payload = {
       tutors,
-      next_cursor: null,
-      total_count: tutors.length,
+      next_cursor: hasMore ? String(offset + limit) : null,
+      total_count: totalCount,
       source: "mysql",
     };
     cacheSet(cacheKey, payload, 60 * 1000);

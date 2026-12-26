@@ -1,4 +1,5 @@
 import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
+import { getSiteUrl } from "@/lib/env";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
 import { writeAuditLog } from "./auth";
 import { cacheInvalidatePrefix } from "./cache";
@@ -52,14 +53,24 @@ export async function runBackgroundJob(job: JobName) {
     const [timedOut] = await pool.query<RowDataPacket[]>(
       `SELECT la.id, la.lead_id, la.tutor_id, tp.user_id, u.mobile, u.email
        FROM lead_assignments la
+       JOIN leads l ON l.id = la.lead_id
        JOIN tutor_profiles tp ON tp.id = la.tutor_id
        JOIN users u ON u.id = tp.user_id
-       WHERE la.status = 'ASSIGNED' AND la.assigned_at < DATE_SUB(NOW(3), INTERVAL ? MINUTE)
+       WHERE la.status = 'ASSIGNED'
+         AND l.status = 'ASSIGNED'
+         AND la.assigned_at < DATE_SUB(NOW(3), INTERVAL ? MINUTE)
        LIMIT 50`,
       [responseWindowMin]
     );
+    let timedOutCount = 0;
     for (const row of timedOut) {
-      await pool.query("UPDATE lead_assignments SET status = 'TIMEOUT' WHERE id = ?", [row.id]);
+      // Atomic status guard prevents penalizing/reassigning a lead accepted concurrently
+      const [timeoutRes] = await pool.query<ResultSetHeader>(
+        "UPDATE lead_assignments SET status = 'TIMEOUT' WHERE id = ? AND status = 'ASSIGNED'",
+        [row.id]
+      );
+      if (timeoutRes.affectedRows !== 1) continue;
+      timedOutCount += 1;
       await pool.query(
         `UPDATE tutor_profiles
          SET consecutive_ignores = consecutive_ignores + 1,
@@ -84,11 +95,13 @@ export async function runBackgroundJob(job: JobName) {
         body: `Lead ${row.lead_id} was not accepted within ${responseWindowMin} minutes and was passed to the next eligible tutor.`,
         payload: { lead_id: row.lead_id },
       });
-      await pool.query(
-        "UPDATE leads SET status = 'UNASSIGNED', processing_state = 'PENDING', processing_lock = NULL WHERE id = ?",
+      const [requeueRes] = await pool.query<ResultSetHeader>(
+        "UPDATE leads SET status = 'UNASSIGNED', processing_state = 'PENDING', processing_lock = NULL WHERE id = ? AND status = 'ASSIGNED'",
         [row.lead_id]
       );
-      await matchLead(row.lead_id);
+      if (requeueRes.affectedRows === 1) {
+        await matchLead(row.lead_id);
+      }
     }
 
     // 1c. 15-minute agency offline escalation (§11.4.4, §13.1)
@@ -223,7 +236,7 @@ export async function runBackgroundJob(job: JobName) {
 
     results.expire_stale_leads = {
       stale_locks_reset: locksReset.affectedRows,
-      timed_out: timedOut.length,
+      timed_out: timedOutCount,
       agency_escalated_15m: agEsc.affectedRows,
       expired_sla_90m: slaRows.length,
       escalated_4h: esc.affectedRows,
@@ -320,7 +333,7 @@ export async function runBackgroundJob(job: JobName) {
          AND tp.is_inactive = 0 AND tp.deleted_at IS NULL`,
       [inactivityDays]
     );
-    const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://gurukhojo.com").replace(/\/$/, "");
+    const baseUrl = getSiteUrl();
     const reactivationLink = `${baseUrl}/auth?next=/tutor`;
     for (const row of inactive) {
       await pool.query("UPDATE tutor_profiles SET is_inactive = 1 WHERE id = ?", [row.id]);
@@ -404,7 +417,7 @@ export async function runBackgroundJob(job: JobName) {
 
   if (shouldRun("waitlist_promotion")) {
     const [waitlisted] = await pool.query<RowDataPacket[]>(
-      `SELECT tp.id AS tutor_id, tp.user_id, u.mobile
+      `SELECT tp.id AS tutor_id, tp.user_id, u.mobile, u.email
        FROM tutor_profiles tp
        JOIN users u ON u.id = tp.user_id
        WHERE u.account_status = 'WAITLIST' AND u.deleted_at IS NULL AND tp.deleted_at IS NULL
@@ -419,6 +432,7 @@ export async function runBackgroundJob(job: JobName) {
         await notifyUserWithRetry(pool, {
           userId: w.user_id,
           mobile: w.mobile,
+          email: w.email,
           type: "VERIFICATION",
           title: "Waitlist Slot Opened",
           body: "Your tutor profile has been promoted from Waitlist to Under Review.",
@@ -469,6 +483,7 @@ export async function runBackgroundJob(job: JobName) {
        JOIN notifications n ON n.id = nd.notification_id
        JOIN users u ON u.id = n.user_id
        WHERE nd.channel = 'SMS'
+         AND u.mobile IS NOT NULL AND u.mobile <> ''
          AND nd.status IN ('PENDING','RETRYING')
          AND nd.next_retry_at <= NOW(3)
        LIMIT 50`

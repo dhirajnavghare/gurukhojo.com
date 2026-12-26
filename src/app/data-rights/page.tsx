@@ -161,7 +161,7 @@ export default function DataRightsPage() {
         </div>
         {!isSignedIn ? (
           <p className="text-xs text-[var(--mid)]">
-            Sign in with your verified mobile number to view your personal consent records. No visitor data is displayed without authentication.
+            Sign in with your verified email address or mobile number to view your personal consent records. No visitor data is displayed without authentication.
           </p>
         ) : !consents || consents.length === 0 ? (
           <p className="text-xs text-[var(--mid)]">No consent records found for your account yet.</p>

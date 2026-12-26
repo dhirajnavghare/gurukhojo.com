@@ -3,6 +3,7 @@ import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
 import {
   apiError,
+  getClientIp,
   isDemoModeAllowed,
   isSameOriginRequest,
   requireAuth,
@@ -64,6 +65,7 @@ export async function POST(req: NextRequest) {
       entityType: "areas",
       entityId: id,
       newValue: { is_active: Boolean(is_active) },
+      ipAddress: getClientIp(req),
     });
     return NextResponse.json({ id, is_active: Boolean(is_active) });
   }
@@ -71,9 +73,12 @@ export async function POST(req: NextRequest) {
   if (
     !city_id ||
     !name?.trim() ||
+    name.trim().length > 120 ||
     !/^\d{6}$/.test(String(pincode || "")) ||
     typeof latitude !== "number" ||
     typeof longitude !== "number" ||
+    !Number.isFinite(latitude) ||
+    !Number.isFinite(longitude) ||
     latitude < -90 ||
     latitude > 90 ||
     longitude < -180 ||
@@ -81,9 +86,17 @@ export async function POST(req: NextRequest) {
   ) {
     return apiError(
       "VALIDATION_ERROR",
-      "city_id, name, 6-digit pincode, and valid numeric latitude/longitude are required.",
+      "city_id, name (max 120 chars), 6-digit pincode, and valid finite latitude/longitude are required.",
       400
     );
+  }
+
+  const [cityRows] = await pool.query<RowDataPacket[]>(
+    "SELECT id FROM cities WHERE id = ? LIMIT 1",
+    [city_id]
+  );
+  if (cityRows.length === 0) {
+    return apiError("VALIDATION_ERROR", "Selected city_id does not exist.", 400);
   }
 
   const areaId = uuidv7();
@@ -99,6 +112,7 @@ export async function POST(req: NextRequest) {
     entityType: "areas",
     entityId: areaId,
     newValue: { city_id, name: name.trim(), pincode },
+    ipAddress: getClientIp(req),
   });
   return NextResponse.json({ id: areaId }, { status: 201 });
 }

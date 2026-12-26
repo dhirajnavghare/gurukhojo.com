@@ -3,6 +3,7 @@ import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
 import {
   apiError,
+  getClientIp,
   isAgencyScopedStaff,
   isDemoModeAllowed,
   isSameOriginRequest,
@@ -10,7 +11,8 @@ import {
   writeAuditLog,
 } from "@/lib/server/auth";
 import { buildPermanentDocKey, movePrivateObject } from "@/lib/server/storage";
-import { notifyUserWithRetry } from "@/lib/server/governance";
+import { notifyUserWithRetry, recomputeTutorCompleteness } from "@/lib/server/governance";
+import { redactAadhaarDigits } from "@/lib/server/integrations";
 
 /**
  * POST /api/v1/staff/documents/[id]
@@ -63,23 +65,36 @@ export async function POST(
     return NextResponse.json({ id, locked_by: auth.user.sub });
   }
   if (action === "approve" || action === "redact") {
+    // Atomically verify & claim the lock BEFORE moving any file on disk
+    const [claimRes] = await pool.query<ResultSetHeader>(
+      `UPDATE tutor_documents
+       SET redaction_locked_by = ?, redaction_locked_at = NOW(3)
+       WHERE id = ? AND ${lockCondition}`,
+      [auth.user.sub, id, auth.user.sub, isAdmin ? 1 : 0]
+    );
+    if (claimRes.affectedRows === 0) {
+      return apiError("CONFLICT", "Document not found or locked by another staff member.", 409);
+    }
+
     const [docRows] = await pool.query<RowDataPacket[]>(
       "SELECT s3_key FROM tutor_documents WHERE id = ? LIMIT 1",
       [id]
     );
     if (docRows.length === 0) return apiError("NOT_FOUND", "Document not found.", 404);
-    const permanentKey = buildPermanentDocKey(String(docRows[0].s3_key));
-    const moved = await movePrivateObject(String(docRows[0].s3_key), permanentKey);
+    const currentKey = String(docRows[0].s3_key);
+    const permanentKey = buildPermanentDocKey(currentKey);
+    const moved = await movePrivateObject(currentKey, permanentKey);
 
     const [res] = await pool.query<ResultSetHeader>(
       `UPDATE tutor_documents
        SET status = 'PENDING', s3_key = ?, redaction_locked_by = NULL, redaction_locked_at = NULL,
            reviewed_by = ?, reviewed_at = NOW(3)
-       WHERE id = ? AND ${lockCondition}`,
-      [moved ? permanentKey : docRows[0].s3_key, auth.user.sub, id, auth.user.sub, isAdmin ? 1 : 0]
+       WHERE id = ? AND redaction_locked_by = ?`,
+      [moved ? permanentKey : currentKey, auth.user.sub, id, auth.user.sub]
     );
     if (res.affectedRows === 0) {
-      return apiError("CONFLICT", "Document is locked by another staff member.", 409);
+      if (moved) await movePrivateObject(permanentKey, currentKey);
+      return apiError("CONFLICT", "Document lock lost during promotion. Please retry.", 409);
     }
     await writeAuditLog({
       actorId: auth.user.sub,
@@ -87,6 +102,7 @@ export async function POST(
       entityType: "tutor_documents",
       entityId: id,
       newValue: { redaction_applied: Boolean(redaction_applied), promoted_to_permanent: moved },
+      ipAddress: getClientIp(req),
     });
     return NextResponse.json({ id, status: "PENDING", promoted_to_permanent: moved });
   }
@@ -94,8 +110,12 @@ export async function POST(
     if (rejection_note !== undefined && (typeof rejection_note !== "string" || rejection_note.length > 500)) {
       return apiError("VALIDATION_ERROR", "rejection_note must be up to 500 characters.", 400);
     }
+    const safeRejectionNote =
+      typeof rejection_note === "string" && rejection_note.trim()
+        ? redactAadhaarDigits(rejection_note.trim())
+        : null;
     const [docRows] = await pool.query<RowDataPacket[]>(
-      `SELECT td.original_name, tp.user_id, u.mobile, u.email
+      `SELECT td.tutor_id, td.original_name, tp.user_id, u.mobile, u.email
        FROM tutor_documents td
        JOIN tutor_profiles tp ON tp.id = td.tutor_id
        JOIN users u ON u.id = tp.user_id
@@ -108,17 +128,19 @@ export async function POST(
        SET status = 'REJECTED', redaction_locked_by = NULL, redaction_locked_at = NULL,
            reviewed_by = ?, reviewed_at = NOW(3), rejection_note = ?
        WHERE id = ? AND ${lockCondition}`,
-      [auth.user.sub, rejection_note ?? null, id, auth.user.sub, isAdmin ? 1 : 0]
+      [auth.user.sub, safeRejectionNote, id, auth.user.sub, isAdmin ? 1 : 0]
     );
     if (res.affectedRows === 0) {
       return apiError("CONFLICT", "Document is locked by another staff member.", 409);
     }
+    await recomputeTutorCompleteness(pool, String(docRows[0].tutor_id));
     await writeAuditLog({
       actorId: auth.user.sub,
       action: "DOC_MANUAL_REJECTED",
       entityType: "tutor_documents",
       entityId: id,
-      newValue: { rejection_note: rejection_note ?? null },
+      newValue: { rejection_note: safeRejectionNote },
+      ipAddress: getClientIp(req),
     });
     await notifyUserWithRetry(pool, {
       userId: docRows[0].user_id,
@@ -126,7 +148,7 @@ export async function POST(
       email: docRows[0].email,
       type: "VERIFICATION",
       title: "Document Rejected — Please Re-Upload",
-      body: `Your document "${docRows[0].original_name}" was rejected${rejection_note ? `: ${rejection_note}` : ""}.`,
+      body: `Your document "${docRows[0].original_name}" was rejected${safeRejectionNote ? `: ${safeRejectionNote}` : ""}.`,
     });
     return NextResponse.json({ id, status: "REJECTED" });
   }

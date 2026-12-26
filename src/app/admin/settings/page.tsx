@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Activity, RotateCcw, Save, Settings, ShieldCheck } from "lucide-react";
 import { StatusBadge } from "@/components/StatusBadge";
+import { PasswordSecurityCard } from "@/components/PasswordSecurityCard";
 import { useRole } from "@/lib/role-context";
 
 type Tab = "HEALTH" | "AUTH" | "FEATURES" | "RULES" | "PROVIDERS" | "AUDIT";
@@ -53,12 +54,17 @@ interface AuditEntry {
 }
 
 const AUTH_NUMERIC_FIELDS = [
-  { key: "auth_otp_length", label: "OTP Length (digits)", desc: "4 to 8 digits" },
-  { key: "auth_otp_ttl_seconds", label: "OTP Expiry (seconds)", desc: "60 to 900 seconds" },
-  { key: "auth_otp_max_attempts", label: "Max Verification Attempts", desc: "1 to 3 attempts (enforced by database CHECK constraint)" },
-  { key: "auth_otp_resend_cooldown_secs", label: "Resend Cooldown (seconds)", desc: "15 to 300 seconds" },
-  { key: "auth_session_expiry_hours", label: "Session Lifetime (hours)", desc: "1 to 168 hours" },
+  { key: "auth_otp_length", configField: "otpLength" as const, label: "OTP Length (digits)", desc: "4 to 8 digits" },
+  { key: "auth_otp_ttl_seconds", configField: "otpTtlSeconds" as const, label: "OTP Expiry (seconds)", desc: "60 to 900 seconds" },
+  { key: "auth_otp_max_attempts", configField: "otpMaxAttempts" as const, label: "Max Verification Attempts", desc: "1 to 3 attempts (enforced by database CHECK constraint)" },
+  { key: "auth_otp_resend_cooldown_secs", configField: "otpResendCooldownSecs" as const, label: "Resend Cooldown (seconds)", desc: "15 to 300 seconds" },
+  { key: "auth_session_expiry_hours", configField: "sessionExpiryHours" as const, label: "Session Lifetime (hours)", desc: "1 to 168 hours" },
 ];
+
+interface ResolvedConfigNumbers {
+  auth?: Partial<Record<"otpLength" | "otpTtlSeconds" | "otpMaxAttempts" | "otpResendCooldownSecs" | "sessionExpiryHours", number>>;
+  business?: Record<string, number>;
+}
 
 const BUSINESS_RULES = [
   { key: "lead_response_window_minutes", label: "Lead Response Window (minutes)", desc: "Minutes a tutor has to accept or reject an assigned lead" },
@@ -105,6 +111,7 @@ export default function AdminSettingsPage() {
   const { showToast } = useRole();
   const [tab, setTab] = useState<Tab>("HEALTH");
   const [raw, setRaw] = useState<Record<string, unknown>>({});
+  const [resolvedConfig, setResolvedConfig] = useState<ResolvedConfigNumbers | null>(null);
   const [caps, setCaps] = useState<CapabilitiesPayload | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditEntry[]>([]);
   const [testResults, setTestResults] = useState<Record<string, { ok: boolean; detail: string }>>({});
@@ -123,6 +130,7 @@ export default function AdminSettingsPage() {
         return;
       }
       setRaw(body?.raw || {});
+      setResolvedConfig(body?.config || null);
       setCaps(body?.capabilities || null);
       setAuditLogs(Array.isArray(body?.audit_logs) ? body.audit_logs : []);
     } catch {
@@ -385,7 +393,10 @@ export default function AdminSettingsPage() {
                 </button>
               </div>
 
-              {AUTH_NUMERIC_FIELDS.map((f) => (
+              {AUTH_NUMERIC_FIELDS.map((f) => {
+                const effectiveVal =
+                  raw[f.key] !== undefined ? Number(raw[f.key]) : Number(resolvedConfig?.auth?.[f.configField] ?? 0);
+                return (
                 <div key={f.key} className="p-4 flex flex-wrap items-center justify-between gap-4">
                   <div>
                     <div className="text-sm font-bold text-[var(--dark)]">{f.label}</div>
@@ -395,20 +406,21 @@ export default function AdminSettingsPage() {
                     <input
                       type="number"
                       className="gk-input w-24 text-center font-mono text-sm"
-                      value={Number(raw[f.key] ?? 0)}
+                      value={effectiveVal}
                       onChange={(e) => setRaw((p) => ({ ...p, [f.key]: Number(e.target.value) }))}
                     />
                     <button
                       type="button"
                       disabled={savingKey === f.key}
-                      onClick={() => saveSetting(f.key, Number(raw[f.key]))}
+                      onClick={() => saveSetting(f.key, effectiveVal)}
                       className="gk-btn-primary text-xs py-2"
                     >
                       <Save className="w-3.5 h-3.5" /> Save
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
@@ -441,7 +453,10 @@ export default function AdminSettingsPage() {
 
           {tab === "RULES" && (
             <div className="gk-card divide-y divide-[var(--border)]">
-              {BUSINESS_RULES.map((s) => (
+              {BUSINESS_RULES.map((s) => {
+                const effectiveVal =
+                  raw[s.key] !== undefined ? Number(raw[s.key]) : Number(resolvedConfig?.business?.[s.key] ?? 0);
+                return (
                 <div key={s.key} className="p-4 flex flex-wrap items-center justify-between gap-4">
                   <div className="flex-1 min-w-[220px]">
                     <div className="text-sm font-bold text-[var(--dark)]">{s.label}</div>
@@ -452,20 +467,21 @@ export default function AdminSettingsPage() {
                     <input
                       type="number"
                       className="gk-input w-24 text-center font-mono text-sm"
-                      value={Number(raw[s.key] ?? 0)}
+                      value={effectiveVal}
                       onChange={(e) => setRaw((p) => ({ ...p, [s.key]: Number(e.target.value) }))}
                     />
                     <button
                       type="button"
                       disabled={savingKey === s.key}
-                      onClick={() => saveSetting(s.key, Number(raw[s.key]))}
+                      onClick={() => saveSetting(s.key, effectiveVal)}
                       className="gk-btn-primary text-xs py-2"
                     >
                       <Save className="w-3.5 h-3.5" /> Save
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
@@ -553,6 +569,8 @@ export default function AdminSettingsPage() {
           )}
         </>
       )}
+
+      <PasswordSecurityCard />
     </div>
   );
 }

@@ -313,7 +313,7 @@ export default function AdminGovernancePage() {
     setError(null);
     const lat = Number(areaLat);
     const lng = Number(areaLng);
-    if (!areaCityId || !areaName.trim() || !/^\d{6}$/.test(areaPincode) || Number.isNaN(lat) || Number.isNaN(lng)) {
+    if (!areaCityId || !areaName.trim() || !/^\d{6}$/.test(areaPincode) || !Number.isFinite(lat) || !Number.isFinite(lng)) {
       setError("Select a city and enter area name, 6-digit pincode, and numeric latitude/longitude.");
       return;
     }

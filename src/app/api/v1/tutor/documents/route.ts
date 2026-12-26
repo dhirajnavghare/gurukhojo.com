@@ -10,7 +10,7 @@ import {
   writeAuditLog,
 } from "@/lib/server/auth";
 import { requireFeatureEnabled } from "@/lib/server/config-service";
-import { notifyUserWithRetry } from "@/lib/server/governance";
+import { notifyUserWithRetry, recomputeTutorCompleteness } from "@/lib/server/governance";
 import { buildPrivateDocKey, scanBufferWithClamAV } from "@/lib/server/integrations";
 import { detectMagicBytes } from "@/lib/server/matching-utils";
 import { savePrivateObject } from "@/lib/server/storage";
@@ -194,11 +194,11 @@ export async function POST(req: NextRequest) {
   }
 
   const [[cnt]] = await pool.query<RowDataPacket[]>(
-    "SELECT COUNT(*) AS cnt FROM tutor_documents WHERE tutor_id = ?",
+    "SELECT COUNT(*) AS cnt FROM tutor_documents WHERE tutor_id = ? AND status <> 'REJECTED'",
     [tutorId]
   );
   if (Number(cnt.cnt) >= 10) {
-    return apiError("VALIDATION_ERROR", "Max 10 documents per tutor allowed (§2.4).", 422);
+    return apiError("VALIDATION_ERROR", "Max 10 active documents per tutor allowed (§2.4).", 422);
   }
 
   const scan = await scanBufferWithClamAV(fileBuffer ?? Buffer.from("staging-check"));
@@ -261,8 +261,16 @@ export async function POST(req: NextRequest) {
       initialStatus,
     ]
   );
+  const profileCompleteness = await recomputeTutorCompleteness(pool, tutorId);
   return NextResponse.json(
-    { document_id: docId, s3_key: s3Key, subject_id: docType === "SUBJECT_QUALIFICATION" ? subjectId : null, status: initialStatus, scan },
+    {
+      document_id: docId,
+      s3_key: s3Key,
+      subject_id: docType === "SUBJECT_QUALIFICATION" ? subjectId : null,
+      status: initialStatus,
+      profile_completeness: profileCompleteness,
+      scan,
+    },
     { status: 201 }
   );
 }

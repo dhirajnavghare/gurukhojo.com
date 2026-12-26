@@ -14,7 +14,8 @@ interface AgencyStaffRow {
   last_login_at: string | null;
 }
 
-const MODULE_OPTIONS = ["DOC_VERIFICATION", "TUTOR_LEADS", "COMPLAINT_MGMT"];
+// Tutor ID/educational documents are platform-admin only (§16.1).
+const MODULE_OPTIONS = ["TUTOR_LEADS", "COMPLAINT_MGMT"];
 
 export default function AgencyStaffPage() {
   const { showToast } = useRole();

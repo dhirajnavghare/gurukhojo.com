@@ -3,6 +3,7 @@ import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
 import {
   apiError,
+  getClientIp,
   isDemoModeAllowed,
   isSameOriginRequest,
   requireAuth,
@@ -10,6 +11,7 @@ import {
 } from "@/lib/server/auth";
 import { cacheInvalidatePrefix } from "@/lib/server/cache";
 import { isTutorAtDensityCap, notifyUserWithRetry } from "@/lib/server/governance";
+import { redactAadhaarDigits } from "@/lib/server/integrations";
 
 const VALID_DECISIONS = new Set(["APPROVE", "WAITLIST", "REJECT", "SUSPEND", "REINSTATE"]);
 
@@ -30,7 +32,7 @@ export async function POST(
   if (!decision || !VALID_DECISIONS.has(decision)) {
     return apiError("VALIDATION_ERROR", "Invalid decision value.", 400);
   }
-  const cleanReason = typeof reason === "string" ? reason.trim() : "";
+  const cleanReason = typeof reason === "string" ? redactAadhaarDigits(reason.trim()).slice(0, 500) : "";
   if (decision === "REJECT" && !cleanReason) {
     return apiError("VALIDATION_ERROR", "A rejection reason is required (§15.4.2).", 400);
   }
@@ -45,7 +47,11 @@ export async function POST(
   try {
     await conn.beginTransaction();
     const [tp] = await conn.query<RowDataPacket[]>(
-      "SELECT tp.user_id, u.mobile, u.email FROM tutor_profiles tp JOIN users u ON u.id = tp.user_id WHERE tp.id = ? LIMIT 1",
+      `SELECT tp.user_id, u.mobile, u.email, u.account_status
+       FROM tutor_profiles tp
+       JOIN users u ON u.id = tp.user_id
+       WHERE tp.id = ? AND tp.deleted_at IS NULL AND u.deleted_at IS NULL
+       LIMIT 1`,
       [id]
     );
     if (tp.length === 0) {
@@ -73,6 +79,14 @@ export async function POST(
       await conn.query("UPDATE users SET account_status = 'SUSPENDED' WHERE id = ?", [userId]);
       await conn.query("UPDATE sessions SET revoked_at = NOW(3) WHERE user_id = ? AND revoked_at IS NULL", [userId]);
     } else if (decision === "REINSTATE") {
+      if (String(tp[0].account_status) !== "SUSPENDED") {
+        await conn.rollback();
+        return apiError(
+          "CONFLICT",
+          "Only SUSPENDED tutors can be reinstated. Use APPROVE for pending or rejected tutors.",
+          409
+        );
+      }
       await conn.query("UPDATE users SET account_status = 'ACTIVE' WHERE id = ?", [userId]);
     }
 
@@ -83,7 +97,8 @@ export async function POST(
       action: `TUTOR_${finalDecision}`,
       entityType: "tutor_profiles",
       entityId: id,
-      newValue: { reason: reason ?? null },
+      newValue: { reason: cleanReason || null },
+      ipAddress: getClientIp(req),
     });
 
     await notifyUserWithRetry(pool, {
@@ -92,7 +107,7 @@ export async function POST(
       email: tp[0].email,
       type: "VERIFICATION",
       title: `Profile Verification: ${finalDecision}`,
-      body: `Your GuruKhojo tutor profile status is now ${finalDecision}${reason ? ` — ${reason}` : ""}.`,
+      body: `Your GuruKhojo tutor profile status is now ${finalDecision}${cleanReason ? ` — ${cleanReason}` : ""}.`,
     });
 
     return NextResponse.json({ tutor_id: id, decision: finalDecision });

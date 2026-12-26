@@ -52,7 +52,11 @@ function getJwtSecret(): string {
   }
   return secret;
 }
-const JWT_EXPIRY_HOURS = Number(process.env.JWT_EXPIRY_HOURS || 24);
+const RAW_JWT_EXPIRY_HOURS = Number(process.env.JWT_EXPIRY_HOURS || 24);
+const JWT_EXPIRY_HOURS =
+  Number.isFinite(RAW_JWT_EXPIRY_HOURS) && RAW_JWT_EXPIRY_HOURS > 0 && RAW_JWT_EXPIRY_HOURS <= 168
+    ? RAW_JWT_EXPIRY_HOURS
+    : 24;
 
 function getHashSecret(): string {
   const hashSecret = process.env.HASH_SECRET;
@@ -274,16 +278,26 @@ export async function requireStaffPermission(
   return auth;
 }
 
+/** Return the scoped agency ID if a STAFF user has an `AGENCY:<id>` permission row, else null. */
+export async function getAgencyScopeId(
+  pool: NonNullable<ReturnType<typeof getMysqlPool>>,
+  userId: string
+): Promise<string | null> {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    "SELECT module_key FROM staff_permissions WHERE user_id = ? AND module_key LIKE 'AGENCY:%' LIMIT 1",
+    [userId]
+  );
+  if (rows.length === 0) return null;
+  const agencyId = String(rows[0].module_key).slice("AGENCY:".length).trim();
+  return agencyId || null;
+}
+
 /** Return true if a STAFF user is scoped to an agency (`AGENCY:<id>` permission row). */
 export async function isAgencyScopedStaff(
   pool: NonNullable<ReturnType<typeof getMysqlPool>>,
   userId: string
 ): Promise<boolean> {
-  const [rows] = await pool.query<RowDataPacket[]>(
-    "SELECT 1 FROM staff_permissions WHERE user_id = ? AND module_key LIKE 'AGENCY:%' LIMIT 1",
-    [userId]
-  );
-  return rows.length > 0;
+  return (await getAgencyScopeId(pool, userId)) !== null;
 }
 
 /**

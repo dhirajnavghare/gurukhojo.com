@@ -49,11 +49,15 @@ export async function PUT(req: NextRequest) {
     }
   }
 
+  const trimmedName = full_name?.trim() || null;
   await pool.query(
     `INSERT INTO student_profiles (id, user_id, full_name, area_id)
      VALUES (?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE full_name = VALUES(full_name), area_id = VALUES(area_id)`,
-    [uuidv7(), auth.user.sub, full_name?.trim() || null, area_id || null]
+    [uuidv7(), auth.user.sub, trimmedName, area_id || null]
   );
+  if (trimmedName) {
+    await pool.query("UPDATE users SET full_name = ? WHERE id = ?", [trimmedName, auth.user.sub]);
+  }
   return NextResponse.json({ message: "Student profile saved." });
 }

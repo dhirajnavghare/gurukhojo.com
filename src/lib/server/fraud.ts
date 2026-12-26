@@ -26,7 +26,11 @@ export async function recordAbuseFlag(params: {
          flag_count = flag_count + 1,
          reason = VALUES(reason),
          is_blocked = GREATEST(is_blocked, VALUES(is_blocked)),
-         blocked_at = IF(VALUES(is_blocked) = 1 AND blocked_at IS NULL, NOW(3), blocked_at)`,
+         blocked_at = IF(
+           VALUES(is_blocked) = 1 AND (blocked_at IS NULL OR blocked_at < DATE_SUB(NOW(3), INTERVAL 24 HOUR)),
+           NOW(3),
+           blocked_at
+         )`,
       [
         entityId,
         params.entityType,

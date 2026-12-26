@@ -5,6 +5,7 @@ import { FileUp, Lock, Save, Send } from "lucide-react";
 import { fetchSearchData } from "@/lib/api";
 import { useRole } from "@/lib/role-context";
 import { StatusBadge } from "@/components/StatusBadge";
+import { PasswordSecurityCard } from "@/components/PasswordSecurityCard";
 import type { AreaPublic } from "@/lib/types";
 
 export default function TutorEditProfilePage() {
@@ -277,6 +278,11 @@ export default function TutorEditProfilePage() {
               value={proposedValue}
               onChange={(e) => setProposedValue(e.target.value)}
             />
+            {(fieldName === "subjects" || fieldName === "classes") && (
+              <p className="text-[11px] text-[var(--mid)] mt-1">
+                Include exact subject name, board, and class/level — Main Admin applies the verified catalog mapping upon approval.
+              </p>
+            )}
           </div>
         </div>
 
@@ -299,6 +305,8 @@ export default function TutorEditProfilePage() {
           <Send className="w-3.5 h-3.5" /> {submittingReq ? "Submitting…" : "Submit Update Request"}
         </button>
       </div>
+
+      <PasswordSecurityCard />
     </div>
   );
 }

@@ -101,7 +101,9 @@ function AuthPageContent() {
   const authDisabled = Boolean(caps && caps.auth_mode === "DISABLED" && !isPreview && !passwordEnabled);
   const showChannelToggle = Boolean(caps?.email_auth_enabled && caps?.sms_auth_enabled);
   const requireGuardian = caps?.require_guardian_for_minors ?? true;
-  const isMinor = requireGuardian && Number(declaredAge) < 18;
+  const isMinor =
+    requireGuardian &&
+    (declaredAge.trim() === "" || !Number.isFinite(Number(declaredAge)) || Number(declaredAge) < 18);
   const studentRegEnabled = caps
     ? isPreview || caps.auth_mode === "DISABLED" || caps.features.student_registration !== false
     : true;
@@ -157,12 +159,19 @@ function AuthPageContent() {
   const handleSendGuardianOtp = async () => {
     setError(null);
     const gTarget = channel === "EMAIL" ? guardianEmail.trim().toLowerCase() : guardianMobile.trim();
+    const primaryTarget = channel === "EMAIL" ? email.trim().toLowerCase() : mobile.trim();
     if (channel === "EMAIL" && !EMAIL_RE.test(gTarget)) {
       setError("Enter a valid parent/guardian email address.");
       return;
     }
     if (channel === "SMS" && !/^[6-9]\d{9}$/.test(gTarget)) {
       setError("Enter a valid 10-digit parent/guardian mobile number.");
+      return;
+    }
+    if (gTarget && gTarget === primaryTarget) {
+      setError(
+        `Parent/guardian ${channel === "EMAIL" ? "email address" : "mobile number"} must be different from the student's.`
+      );
       return;
     }
     setLoading(true);

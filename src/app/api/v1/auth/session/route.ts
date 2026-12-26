@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
   }
 
   const [users] = await pool.query<RowDataPacket[]>(
-    "SELECT id, role, account_status, full_name, email, mobile_verified, email_verified, (password_hash IS NOT NULL) AS password_configured FROM users WHERE id = ? LIMIT 1",
+    "SELECT id, role, account_status, full_name, email, mobile_verified, email_verified, (password_hash IS NOT NULL) AS password_configured FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1",
     [auth.user.sub]
   );
   if (users.length === 0) {

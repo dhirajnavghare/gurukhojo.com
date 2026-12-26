@@ -1,11 +1,11 @@
 import type { MetadataRoute } from "next";
-import { isProductionEnv } from "@/lib/env";
+import { getSiteUrl, isProductionEnv } from "@/lib/env";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   if (!isProductionEnv()) {
     return [];
   }
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://gurukhojo.com";
+  const siteUrl = getSiteUrl();
   const routes = [
     "",
     "/search",

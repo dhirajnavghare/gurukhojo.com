@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
-import { DEFAULT_GITHUB_URL, SITE_URL } from "@/lib/agent-markdown";
+import { getSiteUrl } from "@/lib/env";
+import { DEFAULT_GITHUB_URL } from "@/lib/agent-markdown";
 
 /**
  * SEP-1649 MCP Server Card published at /.well-known/mcp/server-card.json
  * Advertises the real, read-only public GuruKhojo MCP discovery endpoint at /api/mcp.
  */
 export function GET() {
-  const endpoint = `${SITE_URL}/api/mcp`;
+  const siteUrl = getSiteUrl();
+  const endpoint = `${siteUrl}/api/mcp`;
   const card = {
     schemaVersion: "1.0",
     name: "gurukhojo",
@@ -14,8 +16,8 @@ export function GET() {
     version: "1.0.0",
     description:
       "Read-only public tutor discovery service for Nagpur and Amravati, India. Exposes verified tutor catalog search and subject/area listings without exposing personal contact details.",
-    websiteUrl: SITE_URL,
-    documentationUrl: `${SITE_URL}/llms.txt`,
+    websiteUrl: siteUrl,
+    documentationUrl: `${siteUrl}/llms.txt`,
     repositoryUrl: DEFAULT_GITHUB_URL,
     endpoint,
     serverInfo: {
@@ -47,7 +49,7 @@ export function GET() {
       {
         name: "search_tutors",
         description:
-          "Search platform-reviewed local tutors by optional subject_id, level_id, area_id, mode (ONLINE/OFFLINE/BOTH), and limit (1-20). Returns zero personal phone/email/GPS fields.",
+          "Search platform-reviewed local tutors by optional category_id, board_id, subject_id, level_id, city_id, area_id, q (keyword/alias), mode (ONLINE/OFFLINE/BOTH), and limit (1-20). Returns zero personal phone/email/GPS fields.",
       },
       {
         name: "get_catalog",

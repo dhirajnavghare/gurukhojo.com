@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { HomeClient } from "@/components/HomeClient";
-import { getPublicContact, getSameAsLinks, SITE_URL } from "@/lib/agent-markdown";
+import { getSiteUrl } from "@/lib/env";
+import { getPublicContact, getSameAsLinks } from "@/lib/agent-markdown";
 
 export const metadata: Metadata = {
   title: "GuruKhojo — Local Tutor Discovery Platform",
@@ -16,13 +17,14 @@ export const metadata: Metadata = {
 };
 
 function buildStructuredData() {
+  const siteUrl = getSiteUrl();
   const { email, phone } = getPublicContact();
   const sameAs = getSameAsLinks();
 
   const contactPoint = {
     "@type": "ContactPoint",
     contactType: "customer support",
-    url: `${SITE_URL}/contact`,
+    url: `${siteUrl}/contact`,
     areaServed: "IN",
     availableLanguage: ["en-IN", "hi", "mr"],
     ...(email ? { email } : {}),
@@ -34,10 +36,10 @@ function buildStructuredData() {
     "@graph": [
       {
         "@type": "Organization",
-        "@id": `${SITE_URL}/#organization`,
+        "@id": `${siteUrl}/#organization`,
         name: "GuruKhojo",
-        url: SITE_URL,
-        logo: `${SITE_URL}/logo.png`,
+        url: siteUrl,
+        logo: `${siteUrl}/logo.png`,
         description:
           "Independent privacy-first local tutor discovery platform serving Nagpur and Amravati, Maharashtra, India.",
         areaServed: [
@@ -51,49 +53,49 @@ function buildStructuredData() {
       },
       {
         "@type": "WebSite",
-        "@id": `${SITE_URL}/#website`,
+        "@id": `${siteUrl}/#website`,
         name: "GuruKhojo",
-        url: SITE_URL,
-        publisher: { "@id": `${SITE_URL}/#organization` },
+        url: siteUrl,
+        publisher: { "@id": `${siteUrl}/#organization` },
         description:
           "Independent individual-operated local tutor discovery platform serving Nagpur and Amravati, Maharashtra, India.",
         inLanguage: "en-IN",
         potentialAction: {
           "@type": "SearchAction",
-          target: `${SITE_URL}/search?q={search_term_string}`,
+          target: `${siteUrl}/search?q={search_term_string}`,
           "query-input": "required name=search_term_string",
         },
       },
       {
         "@type": "Service",
-        "@id": `${SITE_URL}/#service`,
+        "@id": `${siteUrl}/#service`,
         name: "Local Tutor Discovery & Requirement Matching",
         serviceType: "Educational tutor directory and matching",
-        provider: { "@id": `${SITE_URL}/#organization` },
+        provider: { "@id": `${siteUrl}/#organization` },
         areaServed: [
           { "@type": "City", name: "Nagpur" },
           { "@type": "City", name: "Amravati" },
         ],
         description:
           "Anonymous tutor browsing and privacy-preserving requirement submission for CBSE, ICSE, and Maharashtra State Board learners.",
-        url: `${SITE_URL}/search`,
+        url: `${siteUrl}/search`,
       },
       {
         "@type": "ItemList",
-        "@id": `${SITE_URL}/#subjects`,
+        "@id": `${siteUrl}/#subjects`,
         name: "Core Tutoring Subjects",
         itemListElement: [
-          { "@type": "ListItem", position: 1, name: "Mathematics", url: `${SITE_URL}/search?q=Mathematics` },
-          { "@type": "ListItem", position: 2, name: "Science", url: `${SITE_URL}/search?q=Science` },
-          { "@type": "ListItem", position: 3, name: "English", url: `${SITE_URL}/search?q=English` },
-          { "@type": "ListItem", position: 4, name: "Physics", url: `${SITE_URL}/search?q=Physics` },
-          { "@type": "ListItem", position: 5, name: "Chemistry", url: `${SITE_URL}/search?q=Chemistry` },
-          { "@type": "ListItem", position: 6, name: "Biology", url: `${SITE_URL}/search?q=Biology` },
+          { "@type": "ListItem", position: 1, name: "Mathematics", url: `${siteUrl}/search?q=Mathematics` },
+          { "@type": "ListItem", position: 2, name: "Science", url: `${siteUrl}/search?q=Science` },
+          { "@type": "ListItem", position: 3, name: "English", url: `${siteUrl}/search?q=English` },
+          { "@type": "ListItem", position: 4, name: "Physics", url: `${siteUrl}/search?q=Physics` },
+          { "@type": "ListItem", position: 5, name: "Chemistry", url: `${siteUrl}/search?q=Chemistry` },
+          { "@type": "ListItem", position: 6, name: "Biology", url: `${siteUrl}/search?q=Biology` },
         ],
       },
       {
         "@type": "FAQPage",
-        "@id": `${SITE_URL}/#faq`,
+        "@id": `${siteUrl}/#faq`,
         mainEntity: [
           {
             "@type": "Question",
