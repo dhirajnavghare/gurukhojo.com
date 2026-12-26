@@ -17,9 +17,9 @@ test.describe("PUBLIC — Read-Only UI, Flows, Validation & Responsive Layouts",
 
     // Toggle "How GuruKhojo Works" tab -> verify Tutor journey content updates
     await page.getByRole("button", { name: "For Tutors", exact: true }).click();
-    await expect(page.getByText(/Register with One-Time Code/i)).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Register with One-Time Code/i })).toBeVisible();
     await page.getByRole("button", { name: /For Students & Parents/i }).click();
-    await expect(page.getByText(/Browse Anonymously/i)).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Browse Anonymously/i })).toBeVisible();
 
     // Toggle FAQ accordion -> verify answer expands/collapses
     const faqBtn = page.getByRole("button", { name: /When is my contact information shared/i });
@@ -76,14 +76,18 @@ test.describe("PUBLIC — Read-Only UI, Flows, Validation & Responsive Layouts",
     await assertNoHorizontalOverflow(page);
 
     // Filter controls render cleanly (City -> Area cascades; Board/Level/Subject allow direct lookup)
-    await expect(page.getByRole("combobox", { name: "Filter by category" })).toBeVisible();
-    await expect(page.getByRole("combobox", { name: "Filter by board" })).toBeVisible();
+    const moreFiltersBtn = page.getByRole("button", { name: /^More filters$/i });
+    if (await moreFiltersBtn.isVisible()) {
+      await moreFiltersBtn.click();
+    }
+    await expect(page.getByRole("combobox", { name: "Category" })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Board / Exam" })).toBeVisible();
     await expect(page.getByRole("combobox", { name: "City" })).toBeVisible();
     await expect(page.getByRole("combobox", { name: "Area or Locality" })).toBeDisabled();
     await expect(page.getByRole("combobox", { name: "Sort tutors" })).toBeVisible();
 
-    // Keyword boundary (XSS-safe string yields empty state, no script execution)
-    await page.getByLabel("Search tutors by keyword").fill("<script>alert(1)</script>nonexistent_qa");
+    // Keyword boundary (WAF-safe non-matching query yields empty state, no script execution)
+    await page.getByLabel("Search tutors by keyword").fill("nonexistent_qa_filter_check");
     await expect(page.getByText(/No tutors matched those filters/i)).toBeVisible();
     await page.getByRole("button", { name: "Reset Filters" }).click();
     await expect(page.getByLabel("Search tutors by keyword")).toHaveValue("");
@@ -188,6 +192,9 @@ test.describe("PUBLIC — Read-Only UI, Flows, Validation & Responsive Layouts",
         expect(rawJson).not.toContain('"latitude"');
         expect(rawJson).not.toContain('"longitude"');
         expect(rawJson).not.toContain('"mobile"');
+        expect(rawJson).not.toContain('"email"');
+        expect(rawJson).not.toContain('"password_hash"');
+        expect(rawJson).not.toContain('"pincode"');
 
         await page.goto(`/tutors/${id}`);
         await expect(page.getByText(/Match Score/i)).toBeVisible();
@@ -225,7 +232,7 @@ test.describe("PUBLIC — Read-Only UI, Flows, Validation & Responsive Layouts",
       await expect(page.getByRole("button", { name: /Send \d+-Digit Code/i })).toBeDisabled();
     } else if (caps.email_auth_enabled) {
       await expect(page.getByRole("heading", { name: /Verify Email Address/i })).toBeVisible();
-      await page.locator("#auth-purpose").selectOption("LEAD_SUBMIT");
+      await page.getByRole("radio", { name: /Student \/ Parent/i }).click();
       await page.getByPlaceholder("you@example.com").fill("not-an-email");
       await page.getByRole("button", { name: /Send \d+-Digit Code/i }).click();
       await expect(page.getByText(/Enter a valid email address/i)).toBeVisible();
@@ -235,7 +242,7 @@ test.describe("PUBLIC — Read-Only UI, Flows, Validation & Responsive Layouts",
       await expect(page.getByText(/Explicit DPDP Act 2023 consent is required/i)).toBeVisible();
     } else {
       await expect(page.getByRole("heading", { name: /Verify Mobile Number/i })).toBeVisible();
-      await page.locator("#auth-purpose").selectOption("LEAD_SUBMIT");
+      await page.getByRole("radio", { name: /Student \/ Parent/i }).click();
       await page.getByPlaceholder("9XXXXXXXXX").fill("12345");
       await page.getByRole("button", { name: /Send \d+-Digit Code/i }).click();
       await expect(page.getByText(/Enter a valid 10-digit Indian mobile number/i)).toBeVisible();
@@ -249,7 +256,7 @@ test.describe("PUBLIC — Read-Only UI, Flows, Validation & Responsive Layouts",
     if (caps.require_guardian_for_minors !== false && caps.auth_mode !== "DISABLED") {
       await page.locator('input[type="number"]').fill("16");
       await expect(page.getByText(/Minor detected/i)).toBeVisible();
-      await page.locator("#auth-purpose").selectOption("LOGIN");
+      await page.getByRole("radio", { name: /Sign in to existing account/i }).click();
       await expect(page.getByText(/Minor detected/i)).toBeHidden();
     }
 

@@ -20,11 +20,15 @@ export async function takeMaskedScreenshot(page: Page, testInfo: TestInfo, label
   const filePath = path.join(dir, `${safeName}.png`);
   const masks = [
     page.locator('input[type="tel"]'),
+    page.locator('input[type="email"]'),
+    page.locator('input[type="password"]'),
     page.locator('input[placeholder*="9X"]'),
     page.locator('input[placeholder*="mobile" i]'),
+    page.locator('input[placeholder*="email" i]'),
     page.locator('a[href^="mailto:"]'),
+    page.locator('a[href^="tel:"]'),
     page.locator("[data-pii]"),
-    page.locator("td.font-mono"),
+    page.locator(".font-mono"),
   ];
   try {
     await page.screenshot({ path: filePath, fullPage: true, mask: masks });

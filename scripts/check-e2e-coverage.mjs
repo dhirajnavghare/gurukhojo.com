@@ -45,9 +45,11 @@ for (const route of discovered) {
     continue;
   }
   const content = fs.readFileSync(specPath, "utf8");
-  const tag = `@route:${route}`;
-  if (!content.includes(tag)) {
-    gaps.push(`${route} (missing "${tag}" marker in ${entry.specFile})`);
+  const escaped = route.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Match exact @route:<path> token so /search never satisfies / or /tutor/wizard never satisfies /tutor.
+  const tagRe = new RegExp(`@route:${escaped}(?![a-zA-Z0-9_/\\-[\\]])`);
+  if (!tagRe.test(content)) {
+    gaps.push(`${route} (missing exact "@route:${route}" marker in ${entry.specFile})`);
   }
 }
 

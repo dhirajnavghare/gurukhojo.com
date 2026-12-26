@@ -59,14 +59,26 @@ export async function POST(
     });
   }
 
-  const [tp] = await pool.query<RowDataPacket[]>(
-    `SELECT tp.user_id, tp.is_verified, tp.profile_completeness, tp.availability_status,
-            tp.consecutive_ignores, tp.response_penalty_active,
-            u.account_status, u.mobile, u.email
-     FROM tutor_profiles tp JOIN users u ON u.id = tp.user_id
-     WHERE tp.id = ? AND tp.deleted_at IS NULL AND u.deleted_at IS NULL LIMIT 1`,
-    [id]
-  );
+  const conn = await pool.getConnection();
+  let tp: RowDataPacket[];
+  try {
+    await conn.beginTransaction();
+    const [locked] = await conn.query<RowDataPacket[]>(
+      `SELECT tp.user_id, tp.is_verified, tp.profile_completeness, tp.availability_status,
+              tp.consecutive_ignores, tp.response_penalty_active,
+              u.account_status, u.mobile, u.email
+       FROM tutor_profiles tp JOIN users u ON u.id = tp.user_id
+       WHERE tp.id = ? AND tp.deleted_at IS NULL AND u.deleted_at IS NULL LIMIT 1 FOR UPDATE`,
+      [id]
+    );
+    await conn.commit();
+    tp = locked;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
   if (tp.length === 0) return apiError("TUTOR_NOT_FOUND", "Tutor not found.", 404);
 
   if (action === "RESET_PENALTY") {

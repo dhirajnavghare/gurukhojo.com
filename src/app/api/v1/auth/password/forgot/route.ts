@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getSiteUrl } from "@/lib/env";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
@@ -76,17 +76,25 @@ export async function POST(req: NextRequest) {
 
   const baseUrl = getSiteUrl();
   const resetUrl = `${baseUrl}/auth?reset_token=${encodeURIComponent(rawToken)}`;
-  const sendRes = await withProviderRetry(() =>
-    smtpEmailProvider.send({
-      to: email,
-      subject: "Reset Your GuruKhojo Password",
-      message: `Use this link within 30 minutes to reset your GuruKhojo password:\n${resetUrl}\n\nIf you did not request this, ignore this email.`,
-    })
-  );
-  if (!sendRes.delivered) {
-    await pool.query("DELETE FROM password_reset_tokens WHERE id = ?", [id]);
-    console.error("[AUTH:PASSWORD_FORGOT_DELIVERY_FAILED] Failed to deliver reset email.");
-  }
+  // Dispatch reset email after returning so response timing does not leak account existence.
+  after(async () => {
+    try {
+      const sendRes = await withProviderRetry(() =>
+        smtpEmailProvider.send({
+          to: email,
+          subject: "Reset Your GuruKhojo Password",
+          message: `Use this link within 30 minutes to reset your GuruKhojo password:\n${resetUrl}\n\nIf you did not request this, ignore this email.`,
+        })
+      );
+      if (!sendRes.delivered) {
+        await pool.query("DELETE FROM password_reset_tokens WHERE id = ?", [id]).catch(() => {});
+        console.error("[AUTH:PASSWORD_FORGOT_DELIVERY_FAILED] Failed to deliver reset email.");
+      }
+    } catch {
+      await pool.query("DELETE FROM password_reset_tokens WHERE id = ?", [id]).catch(() => {});
+      console.error("[AUTH:PASSWORD_FORGOT_DELIVERY_FAILED] Reset email dispatch threw.");
+    }
+  });
 
   // Always return generic 200 to prevent account-existence timing/status oracle.
   return NextResponse.json({ message: GENERIC_OK });

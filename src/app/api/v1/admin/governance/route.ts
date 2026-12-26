@@ -85,8 +85,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ id }, { status: 201 });
   }
   if (resource === "toggle_city") {
-    if (typeof data.id !== "string" || !data.id) {
-      return apiError("VALIDATION_ERROR", "City id is required.", 400);
+    if (typeof data.id !== "string" || !data.id || typeof data.is_active !== "boolean") {
+      return apiError("VALIDATION_ERROR", "City id and boolean is_active are required.", 400);
     }
     const [upd] = await pool.query<ResultSetHeader>("UPDATE cities SET is_active = ? WHERE id = ?", [data.is_active ? 1 : 0, data.id]);
     if (upd.affectedRows === 0) return apiError("NOT_FOUND", "City not found.", 404);
@@ -96,10 +96,10 @@ export async function POST(req: NextRequest) {
       action: "CITY_TOGGLED",
       entityType: "cities",
       entityId: data.id,
-      newValue: { is_active: Boolean(data.is_active) },
+      newValue: { is_active: data.is_active },
       ipAddress: getClientIp(req),
     });
-    return NextResponse.json({ id: data.id, is_active: Boolean(data.is_active) });
+    return NextResponse.json({ id: data.id, is_active: data.is_active });
   }
   if (resource === "density_cap") {
     const pincode = String(data.pincode || "");
@@ -126,15 +126,20 @@ export async function POST(req: NextRequest) {
        ON DUPLICATE KEY UPDATE max_tutors = VALUES(max_tutors)`,
       [id, data.subject_id, data.level_id, pincode, maxTutors, auth.user.sub]
     );
+    const [savedCap] = await pool.query<RowDataPacket[]>(
+      "SELECT id FROM tutor_density_caps WHERE subject_id = ? AND level_id = ? AND pincode = ? LIMIT 1",
+      [data.subject_id, data.level_id, pincode]
+    );
+    const savedId = savedCap[0]?.id ? String(savedCap[0].id) : id;
     await writeAuditLog({
       actorId: auth.user.sub,
       action: "DENSITY_CAP_SET",
       entityType: "tutor_density_caps",
-      entityId: id,
+      entityId: savedId,
       newValue: { pincode, max_tutors: maxTutors },
       ipAddress: getClientIp(req),
     });
-    return NextResponse.json({ id }, { status: 201 });
+    return NextResponse.json({ id: savedId }, { status: 201 });
   }
   if (resource === "remove_density_cap") {
     if (typeof data.id !== "string" || !data.id) {

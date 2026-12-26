@@ -7,7 +7,7 @@ No VPS, Docker, root access, or systemd services required.
 
 ## 1. Required Node.js Version
 - **Recommended:** Node.js **22 LTS** (`>=22.18.0` required for `npm run test:unit` native TypeScript test execution; runtime floor `>=20.9.0` declared in `package.json` `engines.node`).
-- Hostinger supports Node.js 18/20/22/24 in hPanel; select **22** (or **20** if 22 is unavailable).
+- Hostinger supports Node.js 20/22/24 in hPanel; select **22** (or **20** if 22 is unavailable for runtime only — tests/CI require **22.18+**).
 
 ## 2. Repository & Branch Configuration
 - Connect your GitHub/GitLab repository in **hPanel → Websites → Add Website → Web App (Node.js)**.
@@ -44,9 +44,17 @@ Next.js automatically listens on Hostinger's assigned `$PORT`.
 | `MYSQL_DATABASE` | Yes | Hostinger DB name |
 | `MYSQL_SSL` | Optional | `true` / `false` if remote MySQL requires TLS |
 | `MYSQL_POOL_LIMIT` | Recommended | `5` (conservative for shared hosting limits) |
-| `JWT_SECRET` | Yes | Random 64-hex secret (`openssl rand -hex 32`) — app **throws** in prod if missing |
+| `JWT_SECRET` | Yes | Random 64-hex secret (`openssl rand -hex 32`, min 32 chars) — app **throws / returns 503** in prod if missing or `<32` chars |
+| `HASH_SECRET` | Optional | Separate random secret for keyed HMAC hashes (defaults to `JWT_SECRET` when omitted) |
 | `CRON_SECRET` | Yes | Random 64-hex secret (`openssl rand -hex 32`) |
+| `BUILD_SHA` | Optional | Commit SHA surfaced by `/api/v1/ready` for post-deploy checks |
+| `RUN_MIGRATIONS_ON_BUILD` | Optional | Set `false` if migrations run strictly outside Hostinger's build hook |
+| `RUN_SEED_ON_BUILD` | Optional | Set `false` if reference seeding runs strictly outside Hostinger's build hook |
+| `ALLOW_DESTRUCTIVE_MIGRATION` | Optional | Keep `false` unless running an explicitly approved destructive migration |
+| `TRUSTED_PROXY_HOPS` | Optional | Proxy hops from right of `X-Forwarded-For` when `x-real-ip`/`cf-connecting-ip` are absent (default `1`) |
 | `DOC_ENCRYPTION_KEY` | Recommended | Random 64-hex key for AES-256-GCM at-rest encryption of private uploaded documents |
+| `PRIVATE_UPLOAD_DIR` | Optional | Local private upload path outside `public_html` (default `.private-uploads/`) |
+| `BACKUP_DIR` / `BACKUP_PASSPHRASE` | Recommended | Used by `scripts/backup.sh` (keep `BACKUP_DIR` outside `public_html`) |
 | `NEXT_PUBLIC_CONTACT_EMAIL` | Yes | Monitored support/grievance email shown on `/contact` |
 | `NEXT_PUBLIC_CONTACT_PHONE` | Optional | Optional public phone shown in `/contact` and JSON-LD |
 | `NEXT_PUBLIC_SOCIAL_LINKS` | Optional | Comma-separated `https://` profile URLs emitted in JSON-LD `sameAs` |
@@ -55,8 +63,8 @@ Next.js automatically listens on Hostinger's assigned `$PORT`.
 | `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_MOBILE` | Optional | Auto-creates/promotes your initial `MAIN_ADMIN` on deploy when none exists yet (permanent no-op afterward; zero manual SQL) |
 | `BOOTSTRAP_ADMIN_NAME` | Optional | Display name for initial `MAIN_ADMIN` (falls back to `NEXT_PUBLIC_OPERATOR_NAME`, then `Main Admin`) |
 | `SMTP_HOST` / `SMTP_PORT` | Optional | Hostinger Email SMTP: `smtp.hostinger.com` / `465` (SSL) or `587` (TLS) |
-| `SMTP_USER` / `SMTP_PASSWORD` / `SMTP_FROM` | Optional | Hostinger Email mailbox credentials (5s timeout; logs safely when omitted) |
-| `MSG91_AUTH_KEY` / `MSG91_TEMPLATE_ID_OTP` | Optional | Real OTP/SMS delivery (5s hard timeout; logs safely when omitted) |
+| `SMTP_USER` / `SMTP_PASSWORD` / `SMTP_FROM` | Optional | Hostinger Email mailbox credentials (5s timeout; skipped `[EMAIL:SKIPPED]` when omitted) |
+| `MSG91_AUTH_KEY` / `MSG91_TEMPLATE_ID_*` | Optional | Real OTP/SMS delivery (`OTP`, `LEAD`, `VERIFICATION`, `ALERT`, `SYSTEM`; 5s timeout; skipped `[SMS:SKIPPED]` when omitted; auth fails closed `503` if both email & SMS are unset) |
 | `AWS_REGION` / `S3_BUCKET_STAGING` / `S3_BUCKET_PERMANENT` | Optional | Reserved for future private S3 document uploads |
 | `CLAMAV_HOST` / `CLAMAV_PORT` | Optional | External ClamAV scanner (skipped cleanly when omitted) |
 

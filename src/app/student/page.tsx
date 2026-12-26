@@ -2,10 +2,12 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Plus, Save, ShieldAlert, X } from "lucide-react";
+import { ChevronDown, Plus, Save, ShieldAlert, User, X } from "lucide-react";
 import { fetchSearchData } from "@/lib/api";
 import { AutocompleteSelect, type AutocompleteOption } from "@/components/AutocompleteSelect";
-import { leadStatusVariant, StatusBadge } from "@/components/StatusBadge";
+import { humanizeStatus, leadStatusVariant, StatusBadge } from "@/components/StatusBadge";
+import { PageHeader } from "@/components/PageHeader";
+import { EmptyState } from "@/components/EmptyState";
 import { RequirementModal } from "@/components/RequirementModal";
 import { PasswordSecurityCard } from "@/components/PasswordSecurityCard";
 import { useRole } from "@/lib/role-context";
@@ -55,6 +57,7 @@ export default function StudentPortalPage() {
   const [savingProfile, setSavingProfile] = useState(false);
   const [leads, setLeads] = useState<StudentLeadRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [prefsOpen, setPrefsOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [complaintTarget, setComplaintTarget] = useState<{ leadId: string; tutorId: string } | null>(null);
   const [complaintCategory, setComplaintCategory] = useState("NO_RESPONSE");
@@ -200,84 +203,117 @@ export default function StudentPortalPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-[var(--dark)]">Student Portal</h1>
-          <p className="text-sm text-[var(--mid)]">
-            Track your active tuition requirements across each lifecycle stage.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Link href="/search" className="gk-btn-outline text-xs">
-            Browse Tutors
-          </Link>
-          <button type="button" onClick={() => setReqOpen(true)} className="gk-btn-primary text-xs">
-            <Plus className="w-3.5 h-3.5" />
-            New Requirement
-          </button>
-        </div>
+      <PageHeader
+        title="My Tuition Requirements"
+        description="Track every submitted requirement from matching through demo class and enrolment."
+        breadcrumbs={[{ label: "Home", href: "/" }, { label: "My Requirements" }]}
+        actions={
+          <>
+            <Link href="/search" className="gk-btn-outline text-xs">
+              Browse Tutors
+            </Link>
+            <button type="button" onClick={() => setReqOpen(true)} className="gk-btn-primary text-xs">
+              <Plus className="w-3.5 h-3.5" />
+              New Requirement
+            </button>
+          </>
+        }
+      />
+
+      <div className="gk-card overflow-hidden">
+        <button
+          type="button"
+          aria-expanded={prefsOpen}
+          onClick={() => setPrefsOpen((v) => !v)}
+          className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-[var(--surface)] transition-colors cursor-pointer"
+        >
+          <span className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--dark)]">
+            <User className="w-4 h-4 text-[var(--brand)]" />
+            Saved Name &amp; Default Locality
+            {profileName && (
+              <span className="text-xs font-normal text-[var(--mid)]">
+                ({profileName})
+              </span>
+            )}
+          </span>
+          <ChevronDown className={`w-4 h-4 text-[var(--mid)] transition-transform ${prefsOpen ? "rotate-180" : ""}`} />
+        </button>
+        {prefsOpen && (
+          <form onSubmit={handleSaveProfile} className="px-4 pb-4 pt-2 border-t border-[var(--border)] bg-[var(--surface)] grid sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+            <div>
+              <label htmlFor="student-name" className="gk-label">Saved Name</label>
+              <input
+                id="student-name"
+                className="gk-input"
+                value={profileName ?? ""}
+                onChange={(e) => setProfileName(e.target.value)}
+                placeholder="Your full name"
+              />
+            </div>
+            <div>
+              <label htmlFor="student-city" className="gk-label">Saved City</label>
+              <AutocompleteSelect
+                id="student-city"
+                ariaLabel="Saved City"
+                value={profileCityId}
+                options={cityOptions}
+                placeholder="Select city..."
+                emptyText="No active cities"
+                onChange={(val) => {
+                  setProfileCityId(val);
+                  setProfileAreaId("");
+                }}
+              />
+            </div>
+            <div>
+              <label htmlFor="student-area" className="gk-label">Saved Area / Locality</label>
+              <AutocompleteSelect
+                id="student-area"
+                ariaLabel="Saved Area or Locality"
+                disabled={!profileCityId}
+                value={profileAreaId}
+                options={cityAreaOptions}
+                placeholder={profileCityId ? "Select area..." : "Select a city first"}
+                emptyText="No areas found in this city"
+                onChange={(val) => setProfileAreaId(val)}
+              />
+            </div>
+            <button type="submit" disabled={savingProfile} className="gk-btn-primary text-xs">
+              <Save className="w-3.5 h-3.5" /> {savingProfile ? "Saving…" : "Save Preferences"}
+            </button>
+          </form>
+        )}
       </div>
 
-      <form onSubmit={handleSaveProfile} className="gk-card p-4 bg-[var(--surface)] grid sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
-        <div>
-          <label htmlFor="student-name" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Saved Name</label>
-          <input
-            id="student-name"
-            className="gk-input"
-            value={profileName ?? ""}
-            onChange={(e) => setProfileName(e.target.value)}
-            placeholder="Your full name"
-          />
-        </div>
-        <div>
-          <label htmlFor="student-city" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Saved City</label>
-          <AutocompleteSelect
-            id="student-city"
-            ariaLabel="Saved City"
-            value={profileCityId}
-            options={cityOptions}
-            placeholder="Select city..."
-            emptyText="No active cities"
-            onChange={(val) => {
-              setProfileCityId(val);
-              setProfileAreaId("");
-            }}
-          />
-        </div>
-        <div>
-          <label htmlFor="student-area" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Saved Area / Locality</label>
-          <AutocompleteSelect
-            id="student-area"
-            ariaLabel="Saved Area or Locality"
-            disabled={!profileCityId}
-            value={profileAreaId}
-            options={cityAreaOptions}
-            placeholder={profileCityId ? "Select area..." : "Select a city first"}
-            emptyText="No areas found in this city"
-            onChange={(val) => setProfileAreaId(val)}
-          />
-        </div>
-        <button type="submit" disabled={savingProfile} className="gk-btn-outline text-xs">
-          <Save className="w-3.5 h-3.5" /> {savingProfile ? "Saving…" : "Save Profile"}
-        </button>
-      </form>
-
       {error && (
-        <div role="alert" className="rounded-xl bg-[var(--red-light)] border border-[var(--red)]/25 px-4 py-3 text-xs text-[var(--red)] font-medium">
+        <div role="alert" className="rounded-xl bg-[var(--red-light)] border border-[var(--red)]/25 px-4 py-3 text-sm text-[var(--red)] font-medium">
           {error}
         </div>
       )}
 
       {loading ? (
-        <div className="gk-card p-8 text-center text-xs text-[var(--mid)]">Loading your requirements…</div>
-      ) : leads.length === 0 ? (
-        <div className="gk-card p-8 text-center space-y-3">
-          <p className="text-sm font-semibold text-[var(--dark)]">No requirements submitted yet.</p>
-          <p className="text-xs text-[var(--mid)]">Browse tutors anonymously or post a new requirement to get matched.</p>
-          <button type="button" onClick={() => setReqOpen(true)} className="gk-btn-primary text-xs">
-            <Plus className="w-3.5 h-3.5" /> Post Your First Requirement
-          </button>
+        <div role="status" className="space-y-3">
+          <span className="sr-only">Loading your requirements…</span>
+          {[1, 2].map((i) => (
+            <div key={i} className="gk-card p-5 h-32 animate-pulse bg-[var(--surface2)]" />
+          ))}
         </div>
+      ) : leads.length === 0 ? (
+        <EmptyState
+          icon={<Plus className="w-5 h-5" />}
+          title="No requirements submitted yet"
+          description="Browse tutors freely or post your first tuition requirement to get matched with verified local educators."
+          action={
+            <>
+              <Link href="/search" className="gk-btn-outline">
+                Browse Tutors
+              </Link>
+              <button type="button" onClick={() => setReqOpen(true)} className="gk-btn-primary">
+                <Plus className="w-4 h-4" /> Post Your First Requirement
+              </button>
+            </>
+          }
+        />
       ) : (
         <div className="space-y-4">
           {leads.map((lead) => {
@@ -297,7 +333,7 @@ export default function StudentPortalPage() {
                         {lead.subject_name} · {lead.level_name}
                       </span>
                       <StatusBadge variant={leadStatusVariant(lead.status)}>
-                        {lead.status.replace(/_/g, " ")}
+                        {humanizeStatus(lead.status)}
                       </StatusBadge>
                     </div>
                     <div className="text-xs text-[var(--mid)] mt-1">
@@ -330,13 +366,13 @@ export default function StudentPortalPage() {
                         key={stage}
                         className={`rounded-md px-2 py-1.5 text-center text-[11px] font-semibold border ${
                           stage === lead.status
-                            ? "bg-[var(--brand)] text-white border-[var(--brand)]"
+                            ? "bg-[var(--brand-solid)] text-white border-[var(--brand-solid)]"
                             : done
                             ? "bg-[var(--green-light)] text-[var(--green)] border-[var(--green)]/20"
                             : "bg-[var(--surface)] text-[var(--muted)] border-[var(--border)]"
                         }`}
                       >
-                        {stage.replace(/_/g, " ")}
+                        {humanizeStatus(stage)}
                       </div>
                     );
                   })}

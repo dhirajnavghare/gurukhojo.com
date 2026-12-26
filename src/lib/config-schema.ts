@@ -642,6 +642,24 @@ export function validateSettingChange(
           affectedFeatures,
         };
       }
+      const escHours = Math.round(asNum(currentSettings.lead_escalation_hours, DEFAULT_ADAPTIVE_CONFIG.business.lead_escalation_hours));
+      if (normalized < escHours) {
+        return {
+          ok: false,
+          error: `lead_expiry_hours (${normalized}h) cannot be shorter than lead_escalation_hours (${escHours}h).`,
+          affectedFeatures,
+        };
+      }
+    }
+    if (key === "lead_escalation_hours") {
+      const expiryHours = Math.round(asNum(currentSettings.lead_expiry_hours, DEFAULT_ADAPTIVE_CONFIG.business.lead_expiry_hours));
+      if (normalized > expiryHours) {
+        return {
+          ok: false,
+          error: `lead_escalation_hours (${normalized}h) cannot exceed lead_expiry_hours (${expiryHours}h).`,
+          affectedFeatures,
+        };
+      }
     }
     return { ok: true, normalized, affectedFeatures };
   }

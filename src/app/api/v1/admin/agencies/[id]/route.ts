@@ -31,12 +31,15 @@ export async function POST(
   }
 
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT ap.id, ap.user_id, ap.agency_name, u.mobile, u.email
+    `SELECT ap.id, ap.user_id, ap.agency_name, u.mobile, u.email, u.account_status
      FROM agency_profiles ap JOIN users u ON u.id = ap.user_id
      WHERE ap.id = ? AND ap.deleted_at IS NULL LIMIT 1`,
     [id]
   );
   if (rows.length === 0) return apiError("NOT_FOUND", "Agency not found.", 404);
+  if (rows[0].account_status !== "PENDING") {
+    return apiError("CONFLICT", "Onboarding link can only be regenerated for PENDING agencies.", 409);
+  }
 
   const rawToken = crypto.randomBytes(24).toString("base64url");
   await pool.query(
@@ -46,14 +49,31 @@ export async function POST(
 
   const baseUrl = getSiteUrl();
   const setupUrl = `${baseUrl}/agency/onboarding?token=${encodeURIComponent(rawToken)}`;
+  // Never persist plaintext onboarding tokens in notifications.body.
   await notifyUserWithRetry(pool, {
     userId: rows[0].user_id,
     mobile: rows[0].mobile,
     email: rows[0].email,
     type: "SYSTEM",
-    title: "New Agency Onboarding Link",
-    body: `Your previous link was invalidated. Complete setup for "${rows[0].agency_name}" within 48h: ${setupUrl}`,
+    title: "New Agency Onboarding Link Issued",
+    body: `Your previous link for "${rows[0].agency_name}" was invalidated. Use the new 48-hour setup link sent to your registered email or mobile.`,
   });
+  const { detectEnvAvailability } = await import("@/lib/server/config-service");
+  const { sendEmail, sendSms } = await import("@/lib/server/integrations");
+  const envAvail = detectEnvAvailability();
+  if (rows[0].email && envAvail.emailSmtp) {
+    await sendEmail({
+      to: String(rows[0].email),
+      subject: "New GuruKhojo Agency Onboarding Link (48h)",
+      text: `Your previous onboarding link was invalidated. Complete setup for "${rows[0].agency_name}" within 48 hours:\n${setupUrl}`,
+    });
+  } else if (rows[0].mobile && envAvail.smsMsg91) {
+    await sendSms({
+      mobile: String(rows[0].mobile),
+      message: `GuruKhojo: New 48h setup link for ${rows[0].agency_name}: ${setupUrl}`,
+      templateId: process.env.MSG91_TEMPLATE_ID_SYSTEM,
+    });
+  }
 
   await writeAuditLog({
     actorId: auth.user.sub,

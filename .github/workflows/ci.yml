@@ -6,12 +6,17 @@ on:
   push:
     branches: [main, qa]
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -42,14 +47,15 @@ jobs:
 
       - name: Build production bundle
         env:
-          NEXT_PUBLIC_USE_MOCK_FALLBACK: "true"
+          NEXT_PUBLIC_USE_MOCK_FALLBACK: "false"
         run: npm run build
 
       - name: Live smoke tests
         env:
           JWT_SECRET: ci-only-secret-at-least-32-characters-long
           SMOKE_JWT_SECRET: ci-only-secret-at-least-32-characters-long
-          NEXT_PUBLIC_USE_MOCK_FALLBACK: "true"
+          NEXT_PUBLIC_USE_MOCK_FALLBACK: "false"
+          EXPECT_NO_DB: "true"
           # CI-only dummy provider env so adaptive auth validates payloads at 400 (no send ever occurs)
           SMTP_HOST: smtp.ci.invalid
           SMTP_USER: ci@example.invalid
@@ -76,6 +82,7 @@ jobs:
 
   mysql-integration:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       mysql:
         image: mysql:8.0
@@ -136,7 +143,7 @@ jobs:
               console.log('REFERENCE_SEED_IDEMPOTENT=OK (users=0, cities=3, areas=7, subjects=5)');
             })();
           "
-          npm run db:migrate:status
+          npm run db:migrate:status -- --strict
           node scripts/schema-verify.mjs --report=schema-report.json
 
       - name: Verify upgrade path (v001 -> latest) preserving legacy rows

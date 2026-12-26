@@ -22,12 +22,16 @@ export async function GET(
     return apiError("RATE_LIMIT_EXCEEDED", `Too many requests. Retry in ${rl.retryAfterSecs}s.`, 429);
   }
   const runtime = await getRuntimeConfig();
-  if (!runtime.capabilities.features.guest_browsing.effective) {
+  const guestBrowsing = runtime.capabilities.features.guest_browsing.effective;
+  if (!guestBrowsing) {
     const authUser = await getAuthUser(req);
     if (!authUser) {
       return apiError("FEATURE_DISABLED", "Anonymous guest browsing is currently disabled. Please sign in.", 403);
     }
   }
+  const cacheControlHeader = guestBrowsing
+    ? "public, s-maxage=60, stale-while-revalidate=120"
+    : "private, no-store";
   const { id } = await context.params;
   const pool = getMysqlPool();
   if (!pool) {
@@ -96,7 +100,7 @@ export async function GET(
     },
     {
       headers: {
-        "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120",
+        "Cache-Control": cacheControlHeader,
       },
     }
   );

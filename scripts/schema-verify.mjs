@@ -150,10 +150,11 @@ async function main() {
   });
 
   try {
-    // 1. Verify migration history
-    const [migRows] = await conn.query(
-      "SELECT version, filename, checksum FROM schema_migrations ORDER BY version"
+    // 1. Verify migration history (numeric version sort)
+    const [migRowsRaw] = await conn.query(
+      "SELECT version, filename, checksum FROM schema_migrations"
     );
+    const migRows = [...migRowsRaw].sort((a, b) => Number(a.version) - Number(b.version));
     const appliedMap = new Map(migRows.map((r) => [r.version, r]));
     report.current_version = migRows.length > 0 ? migRows[migRows.length - 1].version : "NONE";
 

@@ -237,7 +237,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="min-h-screen flex flex-col bg-[var(--surface)]">
         <a
           href="#main-content"
-          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:px-3 focus:py-2 focus:rounded-lg focus:bg-[var(--brand)] focus:text-white focus:text-xs focus:font-semibold"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:px-3 focus:py-2 focus:rounded-lg focus:bg-[var(--brand-solid)] focus:text-white focus:text-xs focus:font-semibold"
         >
           Skip to main content
         </a>
@@ -264,17 +264,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </Link>
 
             {/* Center desktop links */}
-            <nav className="hidden md:flex items-center gap-7" aria-label="Primary navigation">
+            <nav className="hidden lg:flex items-center gap-5" aria-label="Primary navigation">
               {PUBLIC_LINKS.map((link) => {
-                const active = pathname === link.href;
+                const active =
+                  link.href === "/search"
+                    ? pathname === "/search" || pathname.startsWith("/tutors/")
+                    : pathname === link.href;
                 return (
                   <Link
                     key={link.href}
                     href={link.href}
-                    className={`text-sm font-medium transition-colors ${
+                    aria-current={active ? "page" : undefined}
+                    className={`px-2.5 py-1.5 rounded-lg text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
                       active
-                        ? "text-[var(--brand)] font-semibold"
-                        : "text-[var(--dark3)] hover:text-[var(--brand)]"
+                        ? "text-[var(--brand)] bg-[var(--brand-pale)] font-semibold"
+                        : "text-[var(--dark3)] hover:text-[var(--brand)] hover:bg-[var(--surface)]"
                     }`}
                   >
                     {link.label}
@@ -331,7 +335,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
               <Link
                 href={role === "PUBLIC" ? "/auth" : meta.homePath}
-                className="px-4 py-1.5 rounded-full border border-[var(--brand)]/40 text-[var(--brand)] text-xs sm:text-sm font-semibold hover:bg-[var(--brand-pale)] transition-colors"
+                className="px-3.5 sm:px-4 py-1.5 rounded-full border border-[var(--brand)]/40 text-[var(--brand)] text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 hover:bg-[var(--brand-pale)] transition-colors"
               >
                 {role === "PUBLIC" ? "Sign In" : meta.label}
               </Link>
@@ -340,7 +344,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 type="button"
                 aria-expanded={mobileMenuOpen}
                 onClick={() => setMobileMenuOpen((v) => !v)}
-                className="md:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-[var(--surface2)] text-[var(--dark3)]"
+                className="lg:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-[var(--surface2)] text-[var(--dark3)] shrink-0"
                 aria-label="Toggle menu"
               >
                 {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -352,18 +356,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {mobileMenuOpen && (
             <nav
               aria-label="Mobile navigation"
-              className="md:hidden bg-[var(--white)] border-b border-[var(--border)] px-4 py-3 space-y-1 shadow-lg"
+              className="lg:hidden bg-[var(--white)] border-b border-[var(--border)] px-4 py-3 space-y-1 shadow-lg"
             >
-              {PUBLIC_LINKS.map((link) => (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="block px-3 py-2.5 rounded-lg text-sm font-medium text-[var(--dark3)] hover:bg-[var(--brand-pale)] hover:text-[var(--brand)]"
-                >
-                  {link.label}
-                </Link>
-              ))}
+              {PUBLIC_LINKS.map((link) => {
+                const active =
+                  link.href === "/search"
+                    ? pathname === "/search" || pathname.startsWith("/tutors/")
+                    : pathname === link.href;
+                return (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={`block px-3 py-3 rounded-lg text-sm font-medium transition-colors ${
+                      active
+                        ? "bg-[var(--brand-light)] text-[var(--brand)] font-semibold"
+                        : "text-[var(--dark3)] hover:bg-[var(--brand-pale)] hover:text-[var(--brand)]"
+                    }`}
+                  >
+                    {link.label}
+                  </Link>
+                );
+              })}
             </nav>
           )}
         </header>
@@ -407,7 +422,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     {process.env.NEXT_PUBLIC_CONTACT_PHONE && (
                       <div>
                         <a
-                          href={`tel:${process.env.NEXT_PUBLIC_CONTACT_PHONE}`}
+                          href={`tel:${process.env.NEXT_PUBLIC_CONTACT_PHONE.replace(/[^\d+]/g, "")}`}
                           className="hover:underline text-[#f5f2ee]"
                         >
                           {process.env.NEXT_PUBLIC_CONTACT_PHONE}
@@ -447,6 +462,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <li><Link href="/intellectual-property" className="hover:text-white transition-colors">IP &amp; Brand Notice</Link></li>
                   <li><Link href="/data-rights" className="hover:text-white transition-colors">Data Rights</Link></li>
                   <li><Link href="/contact" className="hover:text-white transition-colors">Contact &amp; Grievance</Link></li>
+                  <li>
+                    <a
+                      href="https://github.com/dhirajnavghare/gurukhojo.com"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="hover:text-white transition-colors"
+                    >
+                      Source Code (AGPL-3.0)
+                    </a>
+                  </li>
                 </ul>
               </div>
             </div>
@@ -468,7 +493,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div className="min-h-screen flex flex-col">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:px-3 focus:py-2 focus:rounded-lg focus:bg-[var(--brand)] focus:text-white focus:text-xs focus:font-semibold"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:px-3 focus:py-2 focus:rounded-lg focus:bg-[var(--brand-solid)] focus:text-white focus:text-xs focus:font-semibold"
       >
         Skip to main content
       </a>
@@ -514,7 +539,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </Link>
 
         {showRoleSwitcher ? (
-          <div className="relative">
+          <div ref={roleMenuRef} className="relative">
             <button
               type="button"
               aria-expanded={roleOpen}
@@ -608,7 +633,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               <Bell className="w-4 h-4" />
               {unread > 0 && (
-                <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-[var(--brand)] text-white text-[10px] font-bold flex items-center justify-center">
+                <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-[var(--brand-solid)] text-white text-[10px] font-bold flex items-center justify-center">
                   {unread}
                 </span>
               )}
@@ -691,8 +716,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
+                aria-current={active ? "page" : undefined}
                 onClick={() => setSidebarOpen(false)}
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors ${
+                className={`flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
                   active
                     ? "bg-[var(--brand-light)] text-[var(--brand)] font-semibold"
                     : "text-[var(--dark3)] hover:bg-[var(--surface2)]"
@@ -705,10 +731,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        <div className="p-3 mt-4 mx-3 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[11px] text-[var(--mid)] space-y-1">
-          <div className="font-semibold text-[var(--dark)]">Independent Platform</div>
-          <div>Maharashtra, India</div>
-          <div>No tracking or ad cookies</div>
+        <div className="p-3.5 mt-4 mx-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--mid)] space-y-1.5">
+          <div className="font-semibold text-[var(--dark)]">Need help?</div>
+          <div className="flex flex-wrap gap-x-3 gap-y-1">
+            <Link href="/contact" className="text-[var(--brand)] hover:underline font-medium">
+              Support
+            </Link>
+            <Link href="/privacy" className="hover:text-[var(--dark)] hover:underline">
+              Privacy
+            </Link>
+            <Link href="/data-rights" className="hover:text-[var(--dark)] hover:underline">
+              Data Rights
+            </Link>
+            <a
+              href="https://github.com/dhirajnavghare/gurukhojo.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-[var(--dark)] hover:underline"
+            >
+              Source
+            </a>
+          </div>
+          <div className="text-[11px]">Maharashtra, India · No ad cookies</div>
         </div>
       </aside>
 

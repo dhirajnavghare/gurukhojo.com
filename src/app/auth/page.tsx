@@ -3,7 +3,7 @@
 import React, { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { AlertCircle, CheckCircle2, Lock, Mail, ShieldCheck, Smartphone } from "lucide-react";
+import { AlertCircle, CheckCircle2, Eye, EyeOff, Lock, Mail, ShieldCheck, Smartphone } from "lucide-react";
 import { fetchCapabilities, requestOtp, verifyOtp, type PublicCapabilities } from "@/lib/api";
 import { ROLE_META, useRole } from "@/lib/role-context";
 import type { OtpPurpose, UserRole } from "@/lib/types";
@@ -36,6 +36,7 @@ function AuthPageContent() {
   const [mobile, setMobile] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [resetToken, setResetToken] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -150,6 +151,10 @@ function AuthPageContent() {
       setError("Explicit DPDP Act 2023 consent is required.");
       return;
     }
+    if (purpose === "REGISTRATION" && (declaredAge.trim() === "" || Number(declaredAge) < 18)) {
+      setError("Tutors must be at least 18 years old to register on GuruKhojo.");
+      return;
+    }
 
     setLoading(true);
     try {
@@ -200,6 +205,7 @@ function AuthPageContent() {
     setLoading(true);
     try {
       await requestOtp(gTarget, "PARENTAL_CONSENT", channel);
+      setResendCooldown(caps?.otp_resend_cooldown_secs ?? 45);
       showToast("Guardian verification code sent.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not send guardian code.");
@@ -216,6 +222,10 @@ function AuthPageContent() {
       return;
     }
     if (isMinor && !guardianOtp.trim() && purpose === "LEAD_SUBMIT") {
+      if (otp.trim().length !== otpLength) {
+        setError(`Enter your ${otpLength}-digit verification code before continuing to guardian consent.`);
+        return;
+      }
       setStep(3);
       return;
     }
@@ -246,17 +256,7 @@ function AuthPageContent() {
       setRole(mappedRole);
       if (mappedRole === "STUDENT") setStudentSessionMode("OTP_TEMP");
       showToast(`Signed in as ${ROLE_META[mappedRole]?.label ?? mappedRole}`);
-      const nextParam =
-        typeof window !== "undefined"
-          ? new URLSearchParams(window.location.search).get("next")
-          : null;
-      const safeNext =
-        nextParam &&
-        nextParam.startsWith("/") &&
-        !nextParam.startsWith("//") &&
-        !nextParam.includes("\\")
-          ? nextParam
-          : null;
+      const safeNext = parseSafeNext();
       router.push(safeNext ?? ROLE_META[mappedRole]?.homePath ?? "/");
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Invalid verification code.";
@@ -296,14 +296,7 @@ function AuthPageContent() {
       const mappedRole = data.role || "STUDENT";
       setRole(mappedRole);
       showToast(`Signed in as ${ROLE_META[mappedRole]?.label ?? mappedRole}`);
-      const nextParam =
-        typeof window !== "undefined"
-          ? new URLSearchParams(window.location.search).get("next")
-          : null;
-      const safeNext =
-        nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//") && !nextParam.includes("\\")
-          ? nextParam
-          : null;
+      const safeNext = parseSafeNext();
       router.push(safeNext ?? ROLE_META[mappedRole]?.homePath ?? "/");
     } catch {
       setError("Network error while signing in.");
@@ -422,7 +415,7 @@ function AuthPageContent() {
               setInfoMessage(null);
             }}
             className={`py-2 rounded-lg text-xs font-semibold cursor-pointer ${
-              authView === "OTP" ? "bg-[var(--brand)] text-white" : "text-[var(--dark3)]"
+              authView === "OTP" ? "bg-[var(--brand-solid)] text-white" : "text-[var(--dark3)]"
             }`}
           >
             One-Time Code
@@ -435,7 +428,7 @@ function AuthPageContent() {
               setInfoMessage(null);
             }}
             className={`py-2 rounded-lg text-xs font-semibold cursor-pointer ${
-              authView === "PASSWORD" ? "bg-[var(--brand)] text-white" : "text-[var(--dark3)]"
+              authView === "PASSWORD" ? "bg-[var(--brand-solid)] text-white" : "text-[var(--dark3)]"
             }`}
           >
             Password
@@ -460,7 +453,7 @@ function AuthPageContent() {
             <span
               className={`w-6 h-6 rounded-full flex items-center justify-center border text-[11px] font-bold ${
                 step === n
-                  ? "bg-[var(--brand)] text-white border-[var(--brand)]"
+                  ? "bg-[var(--brand-solid)] text-white border-[var(--brand-solid)]"
                   : step > n
                   ? "bg-[var(--green-light)] text-[var(--green)] border-[var(--green)]/30"
                   : "bg-[var(--white)] border-[var(--border)]"
@@ -511,10 +504,20 @@ function AuthPageContent() {
               />
             </div>
             <div>
-              <label htmlFor="auth-pwd-input" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Password</label>
+              <div className="flex items-center justify-between mb-1">
+                <label htmlFor="auth-pwd-input" className="text-xs font-semibold text-[var(--dark3)]">Password</label>
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--mid)] hover:text-[var(--brand)] cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  {showPassword ? "Hide" : "Show"}
+                </button>
+              </div>
               <input
                 id="auth-pwd-input"
-                type="password"
+                type={showPassword ? "text" : "password"}
                 autoComplete="current-password"
                 className="gk-input"
                 placeholder="Enter your password"
@@ -579,10 +582,20 @@ function AuthPageContent() {
         {authView === "RESET" && (
           <form onSubmit={handleResetPassword} noValidate className="space-y-4">
             <div>
-              <label htmlFor="auth-new-pwd" className="text-xs font-semibold text-[var(--dark3)] block mb-1">New Password</label>
+              <div className="flex items-center justify-between mb-1">
+                <label htmlFor="auth-new-pwd" className="text-xs font-semibold text-[var(--dark3)]">New Password</label>
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--mid)] hover:text-[var(--brand)] cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  {showPassword ? "Hide" : "Show"}
+                </button>
+              </div>
               <input
                 id="auth-new-pwd"
-                type="password"
+                type={showPassword ? "text" : "password"}
                 autoComplete="new-password"
                 className="gk-input"
                 placeholder="Min 10 chars, letters + number/symbol"
@@ -594,7 +607,7 @@ function AuthPageContent() {
               <label htmlFor="auth-confirm-pwd" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Confirm New Password</label>
               <input
                 id="auth-confirm-pwd"
-                type="password"
+                type={showPassword ? "text" : "password"}
                 autoComplete="new-password"
                 className="gk-input"
                 placeholder="Re-enter your new password"
@@ -628,7 +641,7 @@ function AuthPageContent() {
                   type="button"
                   onClick={() => setChannel("EMAIL")}
                   className={`py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
-                    channel === "EMAIL" ? "bg-[var(--brand)] text-white" : "text-[var(--dark3)]"
+                    channel === "EMAIL" ? "bg-[var(--brand-solid)] text-white" : "text-[var(--dark3)]"
                   }`}
                 >
                   <Mail className="w-3.5 h-3.5" /> Email
@@ -637,7 +650,7 @@ function AuthPageContent() {
                   type="button"
                   onClick={() => setChannel("SMS")}
                   className={`py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
-                    channel === "SMS" ? "bg-[var(--brand)] text-white" : "text-[var(--dark3)]"
+                    channel === "SMS" ? "bg-[var(--brand-solid)] text-white" : "text-[var(--dark3)]"
                   }`}
                 >
                   <Smartphone className="w-3.5 h-3.5" /> Mobile SMS
@@ -646,23 +659,71 @@ function AuthPageContent() {
             )}
 
             <div>
-              <label htmlFor="auth-purpose" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+              <span id="auth-purpose-label" className="gk-label">
                 What would you like to do?
-              </label>
-              <select
+              </span>
+              <div
                 id="auth-purpose"
-                className="gk-input"
-                value={purpose}
-                onChange={(e) => setPurpose(e.target.value as OtpPurpose)}
+                role="radiogroup"
+                aria-labelledby="auth-purpose-label"
+                className="grid gap-2"
               >
-                {studentRegEnabled && (
-                  <option value="LEAD_SUBMIT">Student / Parent — Find a Tutor</option>
-                )}
-                {tutorRegEnabled && (
-                  <option value="REGISTRATION">Tutor — Join GuruKhojo</option>
-                )}
-                <option value="LOGIN">Existing Account — Login</option>
-              </select>
+                {[
+                  {
+                    value: "LOGIN" as OtpPurpose,
+                    title: "Sign in to existing account",
+                    desc: "Students, tutors, agencies, and staff",
+                    show: true,
+                  },
+                  {
+                    value: "LEAD_SUBMIT" as OtpPurpose,
+                    title: "Student / Parent — Find a tutor",
+                    desc: "Post a verified tuition requirement",
+                    show: studentRegEnabled,
+                  },
+                  {
+                    value: "REGISTRATION" as OtpPurpose,
+                    title: "Tutor — Join GuruKhojo",
+                    desc: "Create your teaching profile for review",
+                    show: tutorRegEnabled,
+                  },
+                ]
+                  .filter((o) => o.show)
+                  .map((opt) => {
+                    const selected = purpose === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => {
+                          setPurpose(opt.value);
+                          setError(null);
+                        }}
+                        className={`w-full text-left rounded-xl border px-3.5 py-2.5 transition-colors cursor-pointer ${
+                          selected
+                            ? "bg-[var(--brand-pale)] border-[var(--brand)] ring-1 ring-[var(--brand)]/25"
+                            : "bg-[var(--white)] border-[var(--border)] hover:border-[var(--brand)]/60"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={`text-sm font-semibold ${selected ? "text-[var(--brand)]" : "text-[var(--dark)]"}`}>
+                            {opt.title}
+                          </span>
+                          <span
+                            className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                              selected ? "border-[var(--brand)]" : "border-[var(--border)]"
+                            }`}
+                          >
+                            {selected && <span className="w-2 h-2 rounded-full bg-[var(--brand)]" />}
+                          </span>
+                        </div>
+                        <div className="text-xs text-[var(--mid)] mt-0.5">{opt.desc}</div>
+                      </button>
+                    );
+                  })}
+              </div>
             </div>
 
             {channel === "EMAIL" ? (
@@ -950,6 +1011,22 @@ function AuthPageContent() {
       </div>
     </div>
   );
+}
+
+function parseSafeNext(): string | null {
+  if (typeof window === "undefined") return null;
+  const raw = new URLSearchParams(window.location.search).get("next");
+  if (!raw || /[\x00-\x1f\x7f\\]/.test(raw) || !raw.startsWith("/") || raw.startsWith("//")) {
+    return null;
+  }
+  try {
+    const parsed = new URL(raw, window.location.origin);
+    if (parsed.origin !== window.location.origin) return null;
+    if (parsed.pathname === "/auth") return null;
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return null;
+  }
 }
 
 export default function AuthPage() {

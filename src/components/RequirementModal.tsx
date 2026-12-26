@@ -184,15 +184,9 @@ export function RequirementModal({
           setAreaId(preferredArea.id);
         } else if (defaultCityId) {
           setCityId(defaultCityId);
-        } else if (data.areas.length > 0) {
-          setCityId((curr) => curr || data.areas[0].city_id);
-          setAreaId((curr) => curr || data.areas[0].id);
         }
         const opts = flattenSubjectOptions(data.categories);
         setSubjectOptions(opts);
-        if (!initialKey && opts.length > 0) {
-          setSelectedSubjectKey(`${opts[0].subject_id}|${opts[0].level_id}`);
-        }
       })
       .catch(() => {});
 
@@ -455,28 +449,53 @@ export function RequirementModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="req-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[1px] p-4"
     >
-      <div className="gk-card w-full max-w-lg max-h-[92vh] overflow-y-auto">
-        <div className="px-5 py-4 border-b border-[var(--border)] flex items-center justify-between">
-          <div>
+      <div className="gk-card gk-modal-panel w-full max-w-lg max-h-[92vh] overflow-y-auto">
+        <div className="px-5 py-4 border-b border-[var(--border)] flex items-start justify-between gap-3">
+          <div className="space-y-0.5">
             <h2 id="req-modal-title" className="text-base font-bold text-[var(--dark)]">
               Post Tuition Requirement (Auto-Matched)
             </h2>
-            <p className="text-xs text-[var(--mid)]">
+            <p className="text-xs text-[var(--mid)] leading-relaxed">
               {preselectedTutorName
                 ? `Auto-matched across eligible local tutors (starting with ${preselectedTutorName}'s subject & area). Contact stays hidden until acceptance.`
-                : "Verified submission · Contact stays hidden until a matched tutor accepts"}
+                : "Takes about 1 minute · Contact stays hidden until a matched tutor accepts"}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg hover:bg-[var(--surface2)] cursor-pointer"
+            className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg hover:bg-[var(--surface2)] cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
+        </div>
+
+        {/* 3-step visual progress bar */}
+        <div className="px-5 pt-3.5 flex items-center gap-2 text-xs font-semibold">
+          {[
+            { id: "FORM", label: "1. Details" },
+            { id: "OTP", label: "2. Verify" },
+            { id: "DONE", label: "3. Sent" },
+          ].map((s, idx) => {
+            const active = step === s.id;
+            const passed =
+              (step === "OTP" && idx === 0) || (step === "DONE" && idx <= 1);
+            return (
+              <div key={s.id} className="flex-1 flex flex-col gap-1">
+                <span className={active ? "text-[var(--brand)]" : passed ? "text-[var(--green)]" : "text-[var(--muted)]"}>
+                  {s.label}
+                </span>
+                <div
+                  className={`h-1.5 rounded-full transition-colors ${
+                    active ? "bg-[var(--brand)]" : passed ? "bg-[var(--green)]" : "bg-[var(--surface2)]"
+                  }`}
+                />
+              </div>
+            );
+          })}
         </div>
 
         <div className="p-5">
@@ -507,7 +526,7 @@ export function RequirementModal({
                       setError(null);
                     }}
                     className={`py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
-                      channel === "EMAIL" ? "bg-[var(--brand)] text-white" : "text-[var(--dark3)]"
+                      channel === "EMAIL" ? "bg-[var(--brand-solid)] text-white" : "text-[var(--dark3)]"
                     }`}
                   >
                     <Mail className="w-3.5 h-3.5" /> Verify via Email
@@ -519,7 +538,7 @@ export function RequirementModal({
                       setError(null);
                     }}
                     className={`py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
-                      channel === "SMS" ? "bg-[var(--brand)] text-white" : "text-[var(--dark3)]"
+                      channel === "SMS" ? "bg-[var(--brand-solid)] text-white" : "text-[var(--dark3)]"
                     }`}
                   >
                     <Smartphone className="w-3.5 h-3.5" /> Verify via SMS

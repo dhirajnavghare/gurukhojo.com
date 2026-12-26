@@ -116,36 +116,68 @@ async function main() {
     assert.equal(json.backend, "mysql");
   });
 
-  await check("GET /api/v1/search/data omits latitude/longitude", async () => {
-    const res = await fetch(`${BASE}/api/v1/search/data`);
-    assert.equal(res.status, 200);
-    const text = await res.text();
-    assert.equal(text.includes('"latitude"'), false);
-    assert.equal(text.includes('"longitude"'), false);
-  });
+  const expectNoDb = process.env.EXPECT_NO_DB === "true";
 
-  await check("GET /api/v1/search/tutors returns descending composite_score", async () => {
-    const res = await fetch(`${BASE}/api/v1/search/tutors`);
-    assert.equal(res.status, 200);
-    const json = await res.json();
-    assert.ok(Array.isArray(json.tutors));
-    for (let i = 1; i < json.tutors.length; i++) {
-      assert.ok(json.tutors[i - 1].composite_score >= json.tutors[i].composite_score);
-    }
-  });
+  if (expectNoDb) {
+    await check("GET /api/v1/search/data fails closed without DB -> 503", async () => {
+      const res = await fetch(`${BASE}/api/v1/search/data`);
+      assert.equal(res.status, 503);
+      const json = await res.json();
+      assert.equal(json.error_code, "SERVICE_UNAVAILABLE");
+    });
 
-  await check("GET /api/v1/search/tutors/unknown-id -> 404", async () => {
-    const res = await fetch(`${BASE}/api/v1/search/tutors/nonexistent-tutor-xyz`);
-    assert.equal(res.status, 404);
-  });
+    await check("GET /api/v1/search/tutors fails closed without DB -> 503", async () => {
+      const res = await fetch(`${BASE}/api/v1/search/tutors`);
+      assert.equal(res.status, 503);
+      const json = await res.json();
+      assert.equal(json.error_code, "SERVICE_UNAVAILABLE");
+    });
 
-  // 5. XSS safety check on query params
-  await check("XSS probe on search query never reflects raw script tag", async () => {
-    const res = await fetch(`${BASE}/api/v1/search/tutors?subject_id=%3Cscript%3Ealert(1)%3C/script%3E`);
-    assert.equal(res.status, 200);
-    const body = await res.text();
-    assert.equal(body.includes("<script>"), false);
-  });
+    await check("GET /api/v1/search/tutors/unknown-id fails closed without DB -> 503", async () => {
+      const res = await fetch(`${BASE}/api/v1/search/tutors/nonexistent-tutor-xyz`);
+      assert.equal(res.status, 503);
+      const json = await res.json();
+      assert.equal(json.error_code, "SERVICE_UNAVAILABLE");
+    });
+
+    await check("XSS probe on search query fails closed and never reflects raw script tag", async () => {
+      const res = await fetch(`${BASE}/api/v1/search/tutors?subject_id=%3Cscript%3Ealert(1)%3C/script%3E`);
+      assert.equal(res.status, 503);
+      const body = await res.text();
+      assert.equal(body.includes("<script>"), false);
+    });
+  } else {
+    await check("GET /api/v1/search/data omits latitude/longitude", async () => {
+      const res = await fetch(`${BASE}/api/v1/search/data`);
+      assert.equal(res.status, 200);
+      const text = await res.text();
+      assert.equal(text.includes('"latitude"'), false);
+      assert.equal(text.includes('"longitude"'), false);
+    });
+
+    await check("GET /api/v1/search/tutors returns descending composite_score", async () => {
+      const res = await fetch(`${BASE}/api/v1/search/tutors`);
+      assert.equal(res.status, 200);
+      const json = await res.json();
+      assert.ok(Array.isArray(json.tutors));
+      for (let i = 1; i < json.tutors.length; i++) {
+        assert.ok(json.tutors[i - 1].composite_score >= json.tutors[i].composite_score);
+      }
+    });
+
+    await check("GET /api/v1/search/tutors/unknown-id -> 404", async () => {
+      const res = await fetch(`${BASE}/api/v1/search/tutors/nonexistent-tutor-xyz`);
+      assert.equal(res.status, 404);
+    });
+
+    // 5. XSS safety check on query params
+    await check("XSS probe on search query never reflects raw script tag", async () => {
+      const res = await fetch(`${BASE}/api/v1/search/tutors?subject_id=%3Cscript%3Ealert(1)%3C/script%3E`);
+      assert.equal(res.status, 200);
+      const body = await res.text();
+      assert.equal(body.includes("<script>"), false);
+    });
+  }
 
   // 6. Auth/RBAC enforcement (all protected endpoints MUST return 401)
   const protectedGets = [
@@ -258,6 +290,18 @@ async function main() {
     ["POST", "/api/v1/tutor/leads/l-1/flag"],
     ["POST", "/api/v1/complaints"],
     ["POST", "/api/v1/privacy/grievances"],
+    ["DELETE", "/api/v1/admin/agencies/ag-1"],
+    ["PUT", "/api/v1/admin/agencies"],
+    ["DELETE", "/api/v1/admin/blacklist"],
+    ["PATCH", "/api/v1/admin/feedback"],
+    ["POST", "/api/v1/admin/governance"],
+    ["POST", "/api/v1/admin/leads"],
+    ["PUT", "/api/v1/admin/staff"],
+    ["PUT", "/api/v1/agency/tutors"],
+    ["PATCH", "/api/v1/notifications"],
+    ["PUT", "/api/v1/students/profile"],
+    ["POST", "/api/v1/tutor/documents"],
+    ["PUT", "/api/v1/tutor/profile"],
   ]) {
     await check(`${method} ${endpoint} rejects cross-origin -> 403`, async () => {
       const res = await fetch(`${BASE}${endpoint}`, {
@@ -460,12 +504,14 @@ async function main() {
   await check("SEO: inner pages have unique canonicals and no duplicated brand title", async () => {
     const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(BASE);
     const canonicalOrigin = (process.env.CANONICAL_ORIGIN || (isLocal ? "https://gurukhojo.com" : BASE)).replace(/\/$/, "");
-    for (const route of ["/about", "/privacy", "/terms", "/disclaimer", "/search", "/auth", "/data-rights", "/contact"]) {
+    for (const route of ["/", "/about", "/privacy", "/terms", "/disclaimer", "/acceptable-use", "/intellectual-property", "/search", "/auth", "/data-rights", "/contact"]) {
       const html = await (await fetch(`${BASE}${route}`)).text();
       assert.equal(html.includes("GuruKhojo | GuruKhojo"), false, `Duplicate brand in title on ${route}`);
+      const expectedCanonical = route === "/" ? `${canonicalOrigin}` : `${canonicalOrigin}${route}`;
       assert.ok(
-        html.includes(`rel="canonical" href="${canonicalOrigin}${route}"`),
-        `Expected canonical ${canonicalOrigin}${route} for ${route}`
+        html.includes(`rel="canonical" href="${expectedCanonical}"`) ||
+          (route === "/" && html.includes(`rel="canonical" href="${canonicalOrigin}/"`)),
+        `Expected canonical ${expectedCanonical} for ${route}`
       );
     }
   });

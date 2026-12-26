@@ -90,6 +90,7 @@ export async function POST(req: NextRequest) {
     contact_mobile,
     contact_email,
     consent_accepted,
+    declared_age,
   } = body ?? {};
 
   if (!consent_accepted) {
@@ -203,13 +204,22 @@ export async function POST(req: NextRequest) {
       await conn.query("SELECT id FROM users WHERE id = ? FOR UPDATE", [authUser.sub]);
     }
 
-    // 1. Blacklist enforcement (when mobile provided)
-    if (verifiedMobile) {
+    // 1. Blacklist enforcement (check submitted mobile AND account mobile even when email-only lead)
+    const mobilesToCheck = new Set<string>();
+    if (verifiedMobile) mobilesToCheck.add(verifiedMobile);
+    if (authUser?.sub && authUser.role !== "MAIN_ADMIN") {
+      const [um] = await conn.query<RowDataPacket[]>(
+        "SELECT mobile FROM users WHERE id = ? AND mobile IS NOT NULL LIMIT 1",
+        [authUser.sub]
+      );
+      if (um[0]?.mobile) mobilesToCheck.add(String(um[0].mobile));
+    }
+    if (mobilesToCheck.size > 0) {
       const [bl] = await conn.query<RowDataPacket[]>(
         `SELECT id FROM student_blacklist
-         WHERE mobile = ? AND (is_permanent = 1 OR expires_at IS NULL OR expires_at > NOW(3))
+         WHERE mobile IN (?) AND (is_permanent = 1 OR expires_at IS NULL OR expires_at > NOW(3))
          LIMIT 1`,
-        [verifiedMobile]
+        [Array.from(mobilesToCheck)]
       );
       if (bl.length > 0) {
         await conn.rollback();
@@ -217,18 +227,71 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 2. Configurable hourly rate limit per mobile or email
-    const [rate] = verifiedMobile
-      ? await conn.query<RowDataPacket[]>(
-          `SELECT COUNT(*) AS cnt FROM student_requirements
-           WHERE contact_mobile = ? AND created_at >= DATE_SUB(NOW(3), INTERVAL 1 HOUR)`,
-          [verifiedMobile]
-        )
-      : await conn.query<RowDataPacket[]>(
-          `SELECT COUNT(*) AS cnt FROM student_requirements
-           WHERE contact_email = ? AND created_at >= DATE_SUB(NOW(3), INTERVAL 1 HOUR)`,
-          [verifiedEmail]
+    // 1b. Enforce abuse_flags block across mobile and email identifiers
+    const abuseVals = [verifiedMobile, verifiedEmail, ...Array.from(mobilesToCheck)].filter(
+      (v): v is string => Boolean(v)
+    );
+    if (abuseVals.length > 0) {
+      const [ab] = await conn.query<RowDataPacket[]>(
+        `SELECT id FROM abuse_flags
+         WHERE entity_type = 'mobile' AND entity_value IN (?)
+           AND is_blocked = 1 AND blocked_at >= DATE_SUB(NOW(3), INTERVAL 24 HOUR)
+         LIMIT 1`,
+        [abuseVals]
+      );
+      if (ab.length > 0) {
+        await conn.rollback();
+        return apiError("ABUSE_BLOCKED", "Lead submission is temporarily blocked pending review.", 403);
+      }
+    }
+
+    // 1c. Enforce minor guardian consent check if declared_age < 18 or missing on non-admin account
+    const parsedAge =
+      declared_age !== undefined && declared_age !== null && String(declared_age).trim() !== ""
+        ? Number(declared_age)
+        : null;
+    const isMinorReq =
+      runtime.capabilities.requireGuardianForMinors &&
+      parsedAge !== null &&
+      Number.isFinite(parsedAge) &&
+      parsedAge < 18;
+    if (authUser && authUser.role !== "MAIN_ADMIN" && isMinorReq) {
+      const [pConsent] = await conn.query<RowDataPacket[]>(
+        `SELECT id FROM consent_logs
+         WHERE user_id = ? AND parental_consent = 1
+         ORDER BY created_at DESC LIMIT 1`,
+        [authUser.sub]
+      );
+      if (pConsent.length === 0) {
+        await conn.rollback();
+        return apiError(
+          "PARENTAL_CONSENT_REQUIRED",
+          "Verified parent/guardian consent is required before a minor can submit a requirement.",
+          403
         );
+      }
+    }
+
+    // 2. Configurable hourly rate limit across user_id, contact_mobile, AND contact_email
+    const conds: string[] = [];
+    const params: unknown[] = [];
+    if (authUser?.sub && authUser.role !== "MAIN_ADMIN") {
+      conds.push("user_id = ?");
+      params.push(authUser.sub);
+    }
+    if (verifiedMobile) {
+      conds.push("contact_mobile = ?");
+      params.push(verifiedMobile);
+    }
+    if (verifiedEmail) {
+      conds.push("contact_email = ?");
+      params.push(verifiedEmail);
+    }
+    const [rate] = await conn.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS cnt FROM student_requirements
+       WHERE (${conds.join(" OR ")}) AND created_at >= DATE_SUB(NOW(3), INTERVAL 1 HOUR)`,
+      params
+    );
     if (Number(rate[0]?.cnt ?? 0) >= hourlyLimit) {
       await conn.rollback();
       await recordAbuseFlag({
@@ -260,24 +323,15 @@ export async function POST(req: NextRequest) {
     const reqLng = Number(areaRows[0].longitude);
     const reqPin = String(areaRows[0].pincode);
 
-    // 3. Duplicate lead detection: same contact + subject within 1 km centroid in 24h
-    const [prior] = verifiedMobile
-      ? await conn.query<RowDataPacket[]>(
-          `SELECT sr.area_id, COALESCE(sr.latitude, a.latitude) AS lat, COALESCE(sr.longitude, a.longitude) AS lng
-           FROM student_requirements sr
-           JOIN areas a ON a.id = sr.area_id
-           WHERE sr.contact_mobile = ? AND sr.subject_id = ?
-             AND sr.created_at >= DATE_SUB(NOW(3), INTERVAL 24 HOUR)`,
-          [verifiedMobile, subject_id]
-        )
-      : await conn.query<RowDataPacket[]>(
-          `SELECT sr.area_id, COALESCE(sr.latitude, a.latitude) AS lat, COALESCE(sr.longitude, a.longitude) AS lng
-           FROM student_requirements sr
-           JOIN areas a ON a.id = sr.area_id
-           WHERE sr.contact_email = ? AND sr.subject_id = ?
-             AND sr.created_at >= DATE_SUB(NOW(3), INTERVAL 24 HOUR)`,
-          [verifiedEmail, subject_id]
-        );
+    // 3. Duplicate lead detection: same user/mobile/email + subject within 1 km centroid in 24h
+    const [prior] = await conn.query<RowDataPacket[]>(
+      `SELECT sr.area_id, COALESCE(sr.latitude, a.latitude) AS lat, COALESCE(sr.longitude, a.longitude) AS lng
+       FROM student_requirements sr
+       JOIN areas a ON a.id = sr.area_id
+       WHERE (${conds.map((c) => `sr.${c}`).join(" OR ")}) AND sr.subject_id = ?
+         AND sr.created_at >= DATE_SUB(NOW(3), INTERVAL 24 HOUR)`,
+      [...params, subject_id]
+    );
     for (const p of prior) {
       if (p.area_id === area_id || haversineKm(reqLat, reqLng, Number(p.lat), Number(p.lng)) <= 1.0) {
         isDuplicate = true;
@@ -333,6 +387,13 @@ export async function POST(req: NextRequest) {
       "INSERT INTO leads (id, requirement_id, status, processing_state, admin_notes) VALUES (?, ?, 'UNASSIGNED', 'PENDING', ?)",
       [leadId, requirementId, reviewNotes || null]
     );
+    if (authUser?.sub) {
+      await conn.query(
+        `INSERT INTO consent_logs (id, user_id, consent_version, purpose, ip_address, parental_consent)
+         VALUES (?, ?, 'v30.2', 'LEAD_SUBMIT', ?, ?)`,
+        [uuidv7(), authUser.sub, getClientIp(req), isMinorReq ? 1 : 0]
+      );
+    }
     await conn.commit();
   } catch (err) {
     await conn.rollback();

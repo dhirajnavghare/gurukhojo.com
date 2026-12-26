@@ -46,29 +46,25 @@ export async function GET(
   let sessionJti: string | null = null;
   const signedJti = sp.get("jti");
   if (signedUid || signedExp || signedSig || signedJti) {
-    if (!signedUid || !signedExp || !signedSig) {
+    if (!signedUid || !signedExp || !signedSig || !signedJti) {
       return apiError("FORBIDDEN", "Invalid signed document URL.", 403);
     }
     const expMs = Number(signedExp);
     if (!Number.isFinite(expMs) || expMs <= Date.now() || expMs > Date.now() + 10 * 60_000) {
       return apiError("FORBIDDEN", "Signed document URL has expired.", 403);
     }
-    const expectedSig = signedJti
-      ? hmacKeyedHash(`doc-dl:${id}:${signedUid}:${signedExp}:${signedJti}`)
-      : hmacKeyedHash(`doc-dl:${id}:${signedUid}:${signedExp}`);
+    const expectedSig = hmacKeyedHash(`doc-dl:${id}:${signedUid}:${signedExp}:${signedJti}`);
     if (!safeEqual(signedSig, expectedSig)) {
       return apiError("FORBIDDEN", "Invalid signed document URL signature.", 403);
     }
-    if (signedJti) {
-      const [sRows] = await pool.query<RowDataPacket[]>(
-        `SELECT id FROM sessions
-         WHERE token_hash = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > NOW(3)
-         LIMIT 1`,
-        [hmacKeyedHash(`session-jti:${signedJti}`), signedUid]
-      );
-      if (sRows.length === 0) {
-        return apiError("FORBIDDEN", "Session expired or revoked.", 403);
-      }
+    const [sRows] = await pool.query<RowDataPacket[]>(
+      `SELECT id FROM sessions
+       WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > NOW(3)
+       LIMIT 1`,
+      [signedJti, signedUid]
+    );
+    if (sRows.length === 0) {
+      return apiError("FORBIDDEN", "Session expired or revoked.", 403);
     }
     const [uRows] = await pool.query<RowDataPacket[]>(
       "SELECT id, role, account_status, deleted_at FROM users WHERE id = ? LIMIT 1",
@@ -123,14 +119,13 @@ export async function GET(
   }
 
   if (sp.get("mode") === "url") {
+    if (!sessionJti) {
+      return apiError("UNAUTHORIZED", "Active session identifier required to issue a signed URL.", 401);
+    }
     const exp = Date.now() + SIGNED_URL_TTL_SECONDS * 1000;
-    const jtiPart = sessionJti || "";
-    const sig = jtiPart
-      ? hmacKeyedHash(`doc-dl:${id}:${actorId}:${exp}:${jtiPart}`)
-      : hmacKeyedHash(`doc-dl:${id}:${actorId}:${exp}`);
-    const jtiQs = jtiPart ? `&jti=${encodeURIComponent(jtiPart)}` : "";
+    const sig = hmacKeyedHash(`doc-dl:${id}:${actorId}:${exp}:${sessionJti}`);
     return NextResponse.json({
-      url: `/api/v1/tutor/documents/${encodeURIComponent(id)}/download?uid=${encodeURIComponent(actorId)}&exp=${exp}${jtiQs}&sig=${sig}`,
+      url: `/api/v1/tutor/documents/${encodeURIComponent(id)}/download?uid=${encodeURIComponent(actorId)}&exp=${exp}&jti=${encodeURIComponent(sessionJti)}&sig=${sig}`,
       expires_at: new Date(exp).toISOString(),
       expires_in_seconds: SIGNED_URL_TTL_SECONDS,
     });

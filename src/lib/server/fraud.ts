@@ -14,10 +14,13 @@ export async function recordAbuseFlag(params: {
   entityValue: string;
   reason: string;
   block?: boolean;
+  blockWindowHours?: number;
   conn?: PoolConnection;
 }): Promise<void> {
   const target = params.conn ?? getMysqlPool();
   if (!target) return;
+  const windowHours =
+    params.blockWindowHours ?? (params.entityType === "mobile" ? 1 : 24);
   try {
     const entityId = uuidv7();
     await target.query(
@@ -28,7 +31,7 @@ export async function recordAbuseFlag(params: {
          reason = VALUES(reason),
          is_blocked = GREATEST(is_blocked, VALUES(is_blocked)),
          blocked_at = IF(
-           VALUES(is_blocked) = 1 AND (blocked_at IS NULL OR blocked_at < DATE_SUB(NOW(3), INTERVAL 24 HOUR)),
+           VALUES(is_blocked) = 1 AND (blocked_at IS NULL OR blocked_at < DATE_SUB(NOW(3), INTERVAL ? HOUR)),
            NOW(3),
            blocked_at
          )`,
@@ -40,6 +43,7 @@ export async function recordAbuseFlag(params: {
         params.reason,
         params.block ? 1 : 0,
         params.block ? 1 : 0,
+        windowHours,
       ]
     );
   } catch {

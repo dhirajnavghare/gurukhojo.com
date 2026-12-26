@@ -82,6 +82,10 @@ export async function POST(
   }
 
   const lead = rows[0];
+  // Neutralize control tags in free-text note so tutors cannot spoof [ESCALATED] / [FRAUD_REVIEW] markers.
+  const sanitizedNote = cleanNote
+    .replace(/\[(?:ESCALATED|DUPLICATE_FLAGGED|FRAUD_REVIEW|AGENCY_ESCALATED|ABUSE_FLAGGED[^\]]*)\]/gi, "()")
+    .trim();
   // Only reset processing_state on UNASSIGNED/ASSIGNED leads; never corrupt ACCEPTED/CONVERTED/CLOSED states.
   await pool.query(
     `UPDATE leads
@@ -89,7 +93,7 @@ export async function POST(
          processing_state = IF(status IN ('UNASSIGNED','ASSIGNED'), 'PENDING', processing_state),
          processing_lock = IF(status IN ('UNASSIGNED','ASSIGNED'), NULL, processing_lock)
      WHERE id = ?`,
-    [category, cleanNote, cleanNote, leadId]
+    [category, sanitizedNote, sanitizedNote, leadId]
   );
   await pool.query(
     "INSERT INTO lead_events (id, lead_id, event_type, actor_id, payload) VALUES (?, ?, 'ABUSE_FLAGGED', ?, ?)",

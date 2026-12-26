@@ -1,6 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import { CheckCircle2, MapPin, ShieldCheck, Users } from "lucide-react";
+import { PageHeader } from "@/components/PageHeader";
 
 export const metadata = {
   title: "About",
@@ -18,12 +19,11 @@ export const metadata = {
 export default function AboutPage() {
   return (
     <div className="max-w-3xl space-y-6">
-      <div className="space-y-2">
-        <h1 className="text-3xl font-bold text-[var(--dark)]">About GuruKhojo</h1>
-        <p className="text-sm sm:text-base text-[var(--mid)] leading-relaxed">
-          GuruKhojo is an independent, privacy-first tutor discovery platform built to help families in Nagpur and Amravati find trustworthy local tutors without sharing their phone numbers publicly.
-        </p>
-      </div>
+      <PageHeader
+        title="About GuruKhojo"
+        description="GuruKhojo is an independent, privacy-first tutor discovery platform built to help families in Nagpur and Amravati find trustworthy local tutors without sharing their phone numbers publicly."
+        breadcrumbs={[{ label: "Home", href: "/" }, { label: "About" }]}
+      />
 
       <div className="grid sm:grid-cols-2 gap-4">
         <div className="gk-card p-5 space-y-2">
@@ -72,12 +72,12 @@ export default function AboutPage() {
         <p className="leading-relaxed">
           GuruKhojo is operated independently in India as an intermediary discovery platform. For grievance redressal, privacy requests, or legal disclosures, please visit:
         </p>
-        <div className="flex flex-wrap gap-3 text-xs font-semibold">
-          <Link href="/search" className="gk-btn-primary">Find Tutors</Link>
-          <Link href="/contact" className="gk-btn-outline">Contact &amp; Grievance</Link>
-          <Link href="/privacy" className="gk-btn-outline">Privacy Policy</Link>
-          <Link href="/terms" className="gk-btn-outline">Terms of Use</Link>
-          <Link href="/data-rights" className="gk-btn-outline">Data &amp; Privacy Rights</Link>
+        <div className="flex flex-wrap gap-2 text-xs font-semibold">
+          <Link href="/search" className="gk-btn-primary px-3.5 text-xs">Find Tutors</Link>
+          <Link href="/contact" className="gk-btn-outline px-3.5 text-xs">Contact &amp; Grievance</Link>
+          <Link href="/privacy" className="gk-btn-outline px-3.5 text-xs">Privacy Policy</Link>
+          <Link href="/terms" className="gk-btn-outline px-3.5 text-xs">Terms of Use</Link>
+          <Link href="/data-rights" className="gk-btn-outline px-3.5 text-xs">Data &amp; Privacy Rights</Link>
         </div>
       </div>
     </div>

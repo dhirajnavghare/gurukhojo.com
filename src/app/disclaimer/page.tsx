@@ -1,4 +1,5 @@
 import React from "react";
+import { PageHeader } from "@/components/PageHeader";
 
 export const metadata = {
   title: "Disclaimer",
@@ -14,14 +15,13 @@ export const metadata = {
 export default function DisclaimerPage() {
   return (
     <div className="max-w-4xl space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-[var(--dark)]">Disclaimer</h1>
-        <p className="text-xs text-[var(--mid)] mt-1">
-          Important limitations about platform listings, verification, payments, and preview data.
-        </p>
-      </div>
+      <PageHeader
+        title="Disclaimer"
+        description="Important limitations about platform listings, verification, payments, and preview data."
+        breadcrumbs={[{ label: "Home", href: "/" }, { label: "Disclaimer" }]}
+      />
 
-      <div className="gk-card p-6 space-y-4 text-xs text-[var(--dark3)] leading-relaxed">
+      <div className="gk-card p-6 space-y-4 text-sm text-[var(--dark3)] leading-relaxed">
         <section className="space-y-1.5">
           <h2 className="text-sm font-bold text-[var(--dark)]">1. Preview / Sample Data Notice</h2>
           <p>

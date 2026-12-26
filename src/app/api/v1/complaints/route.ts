@@ -44,8 +44,8 @@ export async function POST(req: NextRequest) {
   if (!cleanTutorId || !cleanDesc || cleanDesc.length > 2000) {
     return apiError("VALIDATION_ERROR", "against_tutor_id and description (1-2000 chars) are required.", 400);
   }
-  if (auth.user.role === "STUDENT" && !cleanLeadId) {
-    return apiError("VALIDATION_ERROR", "lead_id is required to file a student complaint.", 400);
+  if ((auth.user.role === "STUDENT" || auth.user.role === "TUTOR") && !cleanLeadId) {
+    return apiError("VALIDATION_ERROR", "lead_id is required to file a complaint.", 400);
   }
   const cleanCategory = typeof category === "string" && VALID_CATEGORIES.has(category) ? category : "OTHER";
   const pool = getMysqlPool();
@@ -101,6 +101,18 @@ export async function POST(req: NextRequest) {
     );
     if (asgnRows.length === 0) {
       return apiError("FORBIDDEN", "Referenced lead was not assigned to your account.", 403);
+    }
+  }
+
+  if (cleanLeadId) {
+    const [dup] = await pool.query<RowDataPacket[]>(
+      `SELECT id FROM complaints
+       WHERE filed_by = ? AND lead_id = ? AND against_tutor_id = ? AND deleted_at IS NULL
+       LIMIT 1`,
+      [auth.user.sub, cleanLeadId, cleanTutorId]
+    );
+    if (dup.length > 0) {
+      return apiError("CONFLICT", "You have already filed a complaint for this lead and tutor.", 409);
     }
   }
 

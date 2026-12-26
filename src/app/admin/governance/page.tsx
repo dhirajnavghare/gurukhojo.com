@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Check, Plus, X } from "lucide-react";
 import { fetchSearchData } from "@/lib/api";
 import { StatusBadge } from "@/components/StatusBadge";
+import { PageHeader } from "@/components/PageHeader";
 import { useRole } from "@/lib/role-context";
 import type { SubjectHierarchyFull } from "@/lib/types";
 
@@ -419,32 +420,28 @@ export default function AdminGovernancePage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-[var(--dark)]">
-          Governance: Subjects, Locations &amp; Caps
-        </h1>
-        <p className="text-sm text-[var(--mid)]">
-          Centralized Main Admin controls. Changes invalidate the in-memory search cache immediately.
-        </p>
-      </div>
+      <PageHeader
+        title="Subjects, Locations & Caps"
+        description="Manage the 4-tier subject hierarchy, city launch toggles, serviceable areas, and density caps. Updates clear search cache immediately."
+        breadcrumbs={[
+          { label: "Admin Dashboard", href: "/admin" },
+          { label: "Subjects & Locations" },
+        ]}
+      />
 
       {error && (
-        <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
+        <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-sm text-[var(--red)] font-medium">
           {error}
         </div>
       )}
 
-      <div className="flex flex-wrap gap-2">
+      <div className="gk-tab-bar">
         {tabs.map((t) => (
           <button
             key={t.key}
             type="button"
             onClick={() => setTab(t.key)}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold border cursor-pointer ${
-              tab === t.key
-                ? "bg-[var(--brand)] text-white border-[var(--brand)]"
-                : "bg-[var(--white)] text-[var(--dark3)] border-[var(--border)]"
-            }`}
+            className={`gk-tab ${tab === t.key ? "gk-tab-active" : ""}`}
           >
             {t.label}
           </button>

@@ -58,4 +58,4 @@ Open `http://localhost:3000`. Without `MYSQL_*` configured, local preview data i
 - Exportable tutor comparison cards and accessibility audits (Playwright + axe)
 
 ## License & Brand Note
-Code is currently licensed under [LICENSE](LICENSE) (The Unlicense). Note: "GuruKhojo" is operated as an unregistered brand by an independent individual in Maharashtra, India; no registered trademark (`®`) claim is made. See `/intellectual-property` for details.
+Source code is licensed under [LICENSE](LICENSE) (GNU Affero General Public License v3.0, SPDX: `AGPL-3.0-only`). Hosted modified deployments must provide users access to the corresponding source code per AGPL-3.0 §13. The "GuruKhojo" name, logo, and user data are excluded from the software license; "GuruKhojo" is operated as an unregistered brand by an independent individual in Maharashtra, India, and no registered trademark (`®`) claim is made. See `/intellectual-property` for third-party software, font, and dataset attributions (including `MIT`, `MIT-0`, `ISC`, `CC-BY-4.0`, and `SIL OFL 1.1`).

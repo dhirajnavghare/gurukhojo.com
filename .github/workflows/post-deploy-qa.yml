@@ -108,7 +108,7 @@ jobs:
             echo "## Staging QA failed before generating reports" >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Upload masked Playwright report & traces
+      - name: Upload masked Playwright reports & screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -119,7 +119,6 @@ jobs:
             qa-results/ledger.json
             qa-results/html-report/
             qa-results/screenshots/
-            qa-results/test-output/
           retention-days: 14
 
       - name: Optional webhook alert on failure (no automatic rollback)
@@ -198,7 +197,7 @@ jobs:
             cat qa-results/report.md >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Upload masked Playwright report & traces
+      - name: Upload masked Playwright reports & screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -209,7 +208,6 @@ jobs:
             qa-results/ledger.json
             qa-results/html-report/
             qa-results/screenshots/
-            qa-results/test-output/
           retention-days: 14
 
       - name: Optional webhook alert on failure (no automatic rollback)

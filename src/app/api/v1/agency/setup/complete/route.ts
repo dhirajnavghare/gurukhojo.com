@@ -42,45 +42,59 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ message: "Agency setup complete (demo)", status: "ACTIVE" });
   }
 
-  // Blueprint §13.8 Step 2: validate 48-hour setup link token if issued
-  const [agRows] = await pool.query<RowDataPacket[]>(
-    `SELECT ap.id, ap.setup_token_hash, ap.setup_expires_at, u.account_status,
-            IF(ap.setup_expires_at IS NULL OR ap.setup_expires_at <= NOW(3), 1, 0) AS is_expired
-     FROM agency_profiles ap
-     JOIN users u ON u.id = ap.user_id
-     WHERE ap.user_id = ? AND ap.deleted_at IS NULL LIMIT 1`,
-    [auth.user.sub]
-  );
-  if (agRows.length === 0) return apiError("NOT_FOUND", "Agency profile not found.", 404);
-  if (agRows[0].account_status !== "PENDING") {
-    return apiError(
-      "CONFLICT",
-      "Only PENDING agencies can complete initial onboarding.",
-      409
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    // Blueprint §13.8 Step 2: lock & validate 48-hour setup link token atomically
+    const [agRows] = await conn.query<RowDataPacket[]>(
+      `SELECT ap.id, ap.setup_token_hash, ap.setup_expires_at, u.account_status,
+              IF(ap.setup_expires_at IS NULL OR ap.setup_expires_at <= NOW(3), 1, 0) AS is_expired
+       FROM agency_profiles ap
+       JOIN users u ON u.id = ap.user_id
+       WHERE ap.user_id = ? AND ap.deleted_at IS NULL LIMIT 1 FOR UPDATE`,
+      [auth.user.sub]
     );
-  }
-  if (cleanCityId) {
-    const [cityRows] = await pool.query<RowDataPacket[]>(
-      "SELECT id FROM cities WHERE id = ? AND is_active = 1 LIMIT 1",
-      [cleanCityId]
-    );
-    if (cityRows.length === 0) {
-      return apiError("VALIDATION_ERROR", "Selected city does not exist or is inactive.", 400);
+    if (agRows.length === 0) {
+      await conn.rollback();
+      return apiError("NOT_FOUND", "Agency profile not found.", 404);
     }
-  }
-  if (agRows[0].setup_token_hash) {
+    if (agRows[0].account_status !== "PENDING") {
+      await conn.rollback();
+      return apiError(
+        "CONFLICT",
+        "Only PENDING agencies can complete initial onboarding.",
+        409
+      );
+    }
+    if (cleanCityId) {
+      const [cityRows] = await conn.query<RowDataPacket[]>(
+        "SELECT id FROM cities WHERE id = ? AND is_active = 1 LIMIT 1",
+        [cleanCityId]
+      );
+      if (cityRows.length === 0) {
+        await conn.rollback();
+        return apiError("VALIDATION_ERROR", "Selected city does not exist or is inactive.", 400);
+      }
+    }
+    if (!agRows[0].setup_token_hash) {
+      await conn.rollback();
+      return apiError(
+        "AGENCY_SETUP_LINK_EXPIRED",
+        "No active onboarding link is present. Ask Main Admin to issue a new 48-hour setup link.",
+        410
+      );
+    }
     const expired = Number(agRows[0].is_expired) === 1;
     if (expired || !cleanToken || !safeEqual(sha256Hex(cleanToken), String(agRows[0].setup_token_hash))) {
+      await conn.rollback();
       return apiError(
         "AGENCY_SETUP_LINK_EXPIRED",
         "48-hour setup link is invalid or expired. Ask Main Admin to regenerate it.",
         410
       );
     }
-  }
 
-  try {
-    await pool.query(
+    await conn.query(
       `UPDATE agency_profiles
        SET agency_name = ?, contact_person = COALESCE(?, contact_person),
            address = COALESCE(?, address),
@@ -96,21 +110,33 @@ export async function POST(req: NextRequest) {
         auth.user.sub,
       ]
     );
+    const [usrUpd] = await conn.query<import("mysql2/promise").ResultSetHeader>(
+      "UPDATE users SET account_status = 'ACTIVE' WHERE id = ? AND account_status = 'PENDING'",
+      [auth.user.sub]
+    );
+    if (usrUpd.affectedRows !== 1) {
+      await conn.rollback();
+      return apiError("CONFLICT", "Account status changed during onboarding. Please refresh.", 409);
+    }
+    await conn.commit();
+
+    await writeAuditLog({
+      actorId: auth.user.sub,
+      action: "AGENCY_SETUP_COMPLETED",
+      entityType: "agency_profiles",
+      entityId: String(agRows[0].id),
+      newValue: { agency_name: cleanAgencyName, city_id: cleanCityId, status: "ACTIVE" },
+      ipAddress: getClientIp(req),
+    });
+    return NextResponse.json({ id: agRows[0].id, status: "ACTIVE", message: "Agency setup complete." });
   } catch (err) {
+    await conn.rollback();
     if ((err as { code?: string }).code === "ER_DUP_ENTRY") {
       return apiError("CONFLICT", "An agency with this name already exists.", 409);
     }
     console.error("[AGENCY:SETUP_ERROR]", err instanceof Error ? err.message : err);
     return apiError("INTERNAL_ERROR", "Unable to complete agency setup.", 500);
+  } finally {
+    conn.release();
   }
-  await pool.query("UPDATE users SET account_status = 'ACTIVE' WHERE id = ?", [auth.user.sub]);
-  await writeAuditLog({
-    actorId: auth.user.sub,
-    action: "AGENCY_SETUP_COMPLETED",
-    entityType: "agency_profiles",
-    entityId: String(agRows[0].id),
-    newValue: { agency_name: cleanAgencyName, city_id: cleanCityId, status: "ACTIVE" },
-    ipAddress: getClientIp(req),
-  });
-  return NextResponse.json({ id: agRows[0].id, status: "ACTIVE", message: "Agency setup complete." });
 }

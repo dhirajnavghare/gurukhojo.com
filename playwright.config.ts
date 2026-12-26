@@ -24,10 +24,10 @@ export default defineConfig({
   ],
   use: {
     baseURL: BASE_URL,
-    // Keep auto screenshots off so unmasked PII is never captured; fixtures take masked screenshots on failure
+    // Keep screenshots/traces off in CI so unmasked session cookies and PII are never uploaded.
     screenshot: "off",
     video: "off",
-    trace: "retain-on-failure",
+    trace: IS_CI ? "off" : "retain-on-failure",
     actionTimeout: 15_000,
     navigationTimeout: 25_000,
     ignoreHTTPSErrors: false,

@@ -39,3 +39,4 @@ BASE_URL=http://localhost:3000 npm run test:smoke
 - Keep PRs focused and small.
 - Describe *what* changed, *why*, and how you verified it.
 - Include screenshots for UI changes (both desktop/mobile and light/dark mode if applicable).
+- By submitting a pull request, you agree that your contribution is licensed under the repository's GNU AGPL-3.0-only license (`LICENSE`).

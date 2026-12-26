@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, FileUp, ShieldCheck } from "lucide-react";
+import { CheckCircle2, FileUp, Search, ShieldCheck } from "lucide-react";
 import { fetchSearchData } from "@/lib/api";
 import { useRole } from "@/lib/role-context";
-import { StatusBadge } from "@/components/StatusBadge";
+import { humanizeStatus, StatusBadge } from "@/components/StatusBadge";
+import { PageHeader } from "@/components/PageHeader";
 import type {
   AreaPublic,
   ClassType,
@@ -114,6 +115,8 @@ export default function TutorWizardPage() {
   const [teachingMode, setTeachingMode] = useState<TeachingMode>("BOTH");
   const [classType, setClassType] = useState<ClassType>("SINGLE");
   const [selectedAreas, setSelectedAreas] = useState<string[]>([]);
+  const [subjectFilter, setSubjectFilter] = useState("");
+  const [areaFilter, setAreaFilter] = useState("");
 
   // Step 4
   const [docs, setDocs] = useState<TutorDocRow[]>([]);
@@ -280,19 +283,27 @@ export default function TutorWizardPage() {
         return;
       }
       if (docType === "OTHER" && body?.s3_key) {
-        setPhotoKey(body.s3_key);
+        const parsedExp =
+          yearsExp.trim() !== "" && Number.isInteger(Number(yearsExp))
+            ? Number(yearsExp)
+            : undefined;
         const saveRes = await fetch("/api/v1/tutor/profile", {
           method: "PUT",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             bio: bio.trim() || undefined,
-            years_experience: Number(yearsExp),
+            ...(parsedExp !== undefined ? { years_experience: parsedExp } : {}),
             photo_s3_key: body.s3_key,
           }),
         });
         const saveBody = await saveRes.json().catch(() => null);
-        if (saveRes.ok && typeof saveBody?.profile_completeness === "number") {
+        if (!saveRes.ok) {
+          setError(saveBody?.message || "Photo uploaded, but saving it to your profile failed. Please retry.");
+          return;
+        }
+        setPhotoKey(body.s3_key);
+        if (typeof saveBody?.profile_completeness === "number") {
           setServerCompleteness(saveBody.profile_completeness);
         }
         showToast("Profile photo uploaded and saved.");
@@ -392,23 +403,30 @@ export default function TutorWizardPage() {
 
   return (
     <div className="max-w-4xl space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-[var(--dark)]">
-            4-Step Tutor Profile Wizard
-          </h1>
-          <p className="text-sm text-[var(--mid)]">
-            Completeness weights: Personal (25%) · Academic (30%) · Logistics (20%) · Documents (25%).
-          </p>
-        </div>
-        <div className="gk-card px-4 py-2 text-center">
-          <div className="text-xl font-extrabold text-[var(--brand)]">
-            {serverCompleteness ?? computedCompleteness}%
+      <PageHeader
+        title="4-Step Tutor Profile Wizard"
+        description="Complete all 4 steps to submit your profile for review. Weights: Personal 25% · Academic 30% · Logistics 20% · Documents 25%."
+        breadcrumbs={[
+          { label: "Tutor Dashboard", href: "/tutor" },
+          { label: "Profile Wizard" },
+        ]}
+        actions={
+          <div className="gk-card px-4 py-2 text-center min-w-[100px]">
+            <div className="text-xl font-extrabold text-[var(--brand)] tabular-nums">
+              {serverCompleteness ?? computedCompleteness}%
+            </div>
+            <div className="text-[11px] font-semibold text-[var(--mid)]">
+              Complete
+            </div>
           </div>
-          <div className="text-[10px] font-semibold uppercase text-[var(--mid)]">
-            Completeness
-          </div>
-        </div>
+        }
+      />
+
+      <div className="w-full h-2 rounded-full bg-[var(--border)] overflow-hidden" aria-hidden="true">
+        <div
+          className="h-full rounded-full bg-[var(--brand)] transition-all duration-300"
+          style={{ width: `${Math.min(100, Math.max(0, serverCompleteness ?? computedCompleteness))}%` }}
+        />
       </div>
 
       {error && (
@@ -554,33 +572,50 @@ export default function TutorWizardPage() {
                 </select>
               </div>
               <div>
-                <label className="text-xs font-semibold text-[var(--dark3)] block mb-2">
-                  Select Subjects (Max 20 · {selectedSubjectKeys.length} selected)
-                </label>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <label htmlFor="wizard-subj-filter" className="text-xs font-semibold text-[var(--dark3)]">
+                    Select Subjects (Max 20 · {selectedSubjectKeys.length} selected)
+                  </label>
+                  <div className="relative w-full sm:w-56">
+                    <Search className="w-3.5 h-3.5 text-[var(--muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="wizard-subj-filter"
+                      className="gk-input gk-input-sm pl-8"
+                      placeholder="Filter subjects…"
+                      value={subjectFilter}
+                      onChange={(e) => setSubjectFilter(e.target.value)}
+                    />
+                  </div>
+                </div>
                 {subjectOptions.length === 0 ? (
                   <div className="text-xs text-[var(--mid)]">
                     No active subjects available in database yet.
                   </div>
                 ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {subjectOptions.map((opt) => {
-                      const key = `${opt.subject_id}|${opt.level_id}`;
-                      const active = selectedSubjectKeys.includes(key);
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => toggleSubject(key)}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
-                            active
-                              ? "bg-[var(--brand)] text-white border-[var(--brand)]"
-                              : "bg-[var(--white)] text-[var(--dark3)] border-[var(--border)]"
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
+                  <div className="flex flex-wrap gap-2 max-h-60 overflow-y-auto pr-1">
+                    {subjectOptions
+                      .filter((opt) =>
+                        !subjectFilter.trim() ||
+                        opt.label.toLowerCase().includes(subjectFilter.trim().toLowerCase())
+                      )
+                      .map((opt) => {
+                        const key = `${opt.subject_id}|${opt.level_id}`;
+                        const active = selectedSubjectKeys.includes(key);
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => toggleSubject(key)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                              active
+                                ? "bg-[var(--brand-solid)] text-white border-[var(--brand-solid)]"
+                                : "bg-[var(--white)] text-[var(--dark3)] border-[var(--border)] hover:border-[var(--brand)]"
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
                   </div>
                 )}
               </div>
@@ -671,32 +706,49 @@ export default function TutorWizardPage() {
                 </div>
               </div>
               <div>
-                <label className="text-xs font-semibold text-[var(--dark3)] block mb-2">
-                  Service Areas (Max 5 · Single-city constraint · {selectedAreas.length}/5)
-                </label>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <label htmlFor="wizard-area-filter" className="text-xs font-semibold text-[var(--dark3)]">
+                    Service Areas (Max 5 · Single-city constraint · {selectedAreas.length}/5)
+                  </label>
+                  <div className="relative w-full sm:w-56">
+                    <Search className="w-3.5 h-3.5 text-[var(--muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="wizard-area-filter"
+                      className="gk-input gk-input-sm pl-8"
+                      placeholder="Filter areas or city…"
+                      value={areaFilter}
+                      onChange={(e) => setAreaFilter(e.target.value)}
+                    />
+                  </div>
+                </div>
                 {areas.length === 0 ? (
                   <div className="text-xs text-[var(--mid)]">
                     No active localities available yet.
                   </div>
                 ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {areas.map((area) => {
-                      const active = selectedAreas.includes(area.id);
-                      return (
-                        <button
-                          key={area.id}
-                          type="button"
-                          onClick={() => toggleArea(area.id)}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
-                            active
-                              ? "bg-[var(--brand-light)] text-[var(--brand)] border-[var(--brand)]"
-                              : "bg-[var(--white)] text-[var(--dark3)] border-[var(--border)]"
-                          }`}
-                        >
-                          {area.name} ({area.city_name})
-                        </button>
-                      );
-                    })}
+                  <div className="flex flex-wrap gap-2 max-h-60 overflow-y-auto pr-1">
+                    {areas
+                      .filter((area) => {
+                        const q = areaFilter.trim().toLowerCase();
+                        return !q || area.name.toLowerCase().includes(q) || (area.city_name || "").toLowerCase().includes(q);
+                      })
+                      .map((area) => {
+                        const active = selectedAreas.includes(area.id);
+                        return (
+                          <button
+                            key={area.id}
+                            type="button"
+                            onClick={() => toggleArea(area.id)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                              active
+                                ? "bg-[var(--brand-light)] text-[var(--brand)] border-[var(--brand)]"
+                                : "bg-[var(--white)] text-[var(--dark3)] border-[var(--border)] hover:border-[var(--brand)]"
+                            }`}
+                          >
+                            {area.name} ({area.city_name})
+                          </button>
+                        );
+                      })}
                   </div>
                 )}
               </div>
@@ -859,7 +911,7 @@ export default function TutorWizardPage() {
                         <strong>{doc.doc_type}</strong> · {doc.original_name}
                       </span>
                       <StatusBadge variant={doc.status === "MANUAL_REDACTION_REQUIRED" ? "amber" : "green"}>
-                        {doc.status}
+                        {humanizeStatus(doc.status)}
                       </StatusBadge>
                     </div>
                   ))}

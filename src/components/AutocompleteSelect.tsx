@@ -18,6 +18,7 @@ interface AutocompleteSelectProps {
   emptyText?: string;
   disabled?: boolean;
   allowCustom?: boolean;
+  clearable?: boolean;
   ariaLabel?: string;
   className?: string;
 }
@@ -36,6 +37,7 @@ export function AutocompleteSelect({
   emptyText = "No matching options",
   disabled = false,
   allowCustom = false,
+  clearable = true,
   ariaLabel,
   className = "",
 }: AutocompleteSelectProps) {
@@ -203,7 +205,7 @@ export function AutocompleteSelect({
         disabled={disabled}
         value={displayText}
         placeholder={placeholder}
-        className={`gk-input ${hasValue && !disabled ? "pr-14" : "pr-9"} text-ellipsis`}
+        className={`gk-input ${clearable && hasValue && !disabled ? "pr-14" : "pr-9"} text-ellipsis`}
         onFocus={() => {
           if (disabled) return;
           setOpen(true);
@@ -245,7 +247,7 @@ export function AutocompleteSelect({
       />
 
       <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
-        {hasValue && !disabled && (
+        {clearable && hasValue && !disabled && (
           <button
             type="button"
             aria-label={`Clear ${ariaLabel || "selection"}`}
