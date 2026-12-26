@@ -258,6 +258,10 @@ test.describe("PUBLIC — Read-Only UI, Flows, Validation & Responsive Layouts",
       await expect(page.getByText(/Minor detected/i)).toBeVisible();
       await page.getByRole("radio", { name: /Sign in to existing account/i }).click();
       await expect(page.getByText(/Minor detected/i)).toBeHidden();
+      await expect(page.locator("#auth-full-name")).toBeHidden();
+      await expect(page.locator("#auth-age")).toBeHidden();
+      await expect(page.locator('input[type="checkbox"]')).toBeHidden();
+      await expect(page.getByText(/By signing in, you agree to our/i)).toBeVisible();
     }
 
     expect(otpSent).toBe(false);
