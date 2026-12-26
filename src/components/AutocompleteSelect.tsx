@@ -42,6 +42,7 @@ export function AutocompleteSelect({
   const listboxId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const selectedOption = useMemo(
     () => options.find((opt) => opt.value === value) ?? null,
@@ -76,6 +77,12 @@ export function AutocompleteSelect({
   }, [open, activeIndex, listboxId]);
 
   useEffect(() => {
+    return () => {
+      if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!open) return;
     const handleOutside = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
@@ -97,9 +104,7 @@ export function AutocompleteSelect({
     setActiveIndex(-1);
   };
 
-  const handleClear = (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
+  const handleClear = () => {
     onChange("");
     setQuery("");
     setTyping(false);
@@ -110,8 +115,7 @@ export function AutocompleteSelect({
     }
   };
 
-  const toggleDropdown = (e: React.MouseEvent) => {
-    e.preventDefault();
+  const toggleDropdown = () => {
     if (disabled) return;
     if (open) {
       setOpen(false);
@@ -224,7 +228,8 @@ export function AutocompleteSelect({
         }}
         onBlur={() => {
           // Small fallback when focus moves via Tab instead of mousedown
-          setTimeout(() => {
+          if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+          blurTimerRef.current = setTimeout(() => {
             if (
               containerRef.current &&
               !containerRef.current.contains(document.activeElement)
@@ -243,9 +248,9 @@ export function AutocompleteSelect({
         {hasValue && !disabled && (
           <button
             type="button"
-            tabIndex={-1}
             aria-label={`Clear ${ariaLabel || "selection"}`}
-            onMouseDown={handleClear}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={handleClear}
             className="w-6 h-6 rounded-md inline-flex items-center justify-center text-[var(--muted)] hover:text-[var(--dark)] hover:bg-[var(--surface2)] cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
@@ -253,10 +258,10 @@ export function AutocompleteSelect({
         )}
         <button
           type="button"
-          tabIndex={-1}
           disabled={disabled}
           aria-label={`Toggle ${ariaLabel || "options"}`}
-          onMouseDown={toggleDropdown}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={toggleDropdown}
           className="w-6 h-6 rounded-md inline-flex items-center justify-center text-[var(--mid)] hover:text-[var(--dark)] disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
         >
           <ChevronDown
@@ -269,6 +274,7 @@ export function AutocompleteSelect({
         <ul
           id={listboxId}
           role="listbox"
+          aria-label={ariaLabel || placeholder}
           className="absolute left-0 right-0 mt-1.5 z-40 max-h-60 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--white)] py-1 shadow-lg"
         >
           {filteredOptions.length === 0 ? (

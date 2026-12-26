@@ -1,27 +1,24 @@
 import { NextResponse } from "next/server";
 import { getMysqlPool, isMysqlConfigured } from "@/lib/db";
 import { getAppEnv } from "@/lib/env";
-import { cacheStats } from "@/lib/server/cache";
-import { isSmtpConfigured } from "@/lib/server/integrations";
-import { getApiLatencyStats, getDbLatencyStats, recordDbLatency } from "@/lib/server/metrics";
+import { recordDbLatency } from "@/lib/server/metrics";
 
 /**
  * GET /api/v1/ready — Readiness probe (Blueprint §18.5).
- * Returns 200 only when MySQL responds; 503 when DB is unconfigured or unreachable.
+ * Returns minimal non-sensitive status (200 only when MySQL responds; 503 otherwise).
+ * Provider config flags & metrics live exclusively on authenticated /api/v1/admin/kpi.
  */
 export async function GET() {
   const configured = isMysqlConfigured();
   const env = getAppEnv();
+  const buildSha = process.env.BUILD_SHA?.trim() || null;
   if (!configured) {
     return NextResponse.json(
       {
         status: "degraded",
         env,
         db: "unconfigured",
-        smtp_configured: isSmtpConfigured(),
-        sms_configured: Boolean(process.env.MSG91_AUTH_KEY),
-        clamav_configured: Boolean(process.env.CLAMAV_HOST),
-        cache: cacheStats(),
+        ...(buildSha ? { build_sha: buildSha } : {}),
       },
       { status: 503 }
     );
@@ -37,14 +34,7 @@ export async function GET() {
       env,
       db: "ok",
       db_ping_ms: dbPingMs,
-      smtp_configured: isSmtpConfigured(),
-      sms_configured: Boolean(process.env.MSG91_AUTH_KEY),
-      clamav_configured: Boolean(process.env.CLAMAV_HOST),
-      cache: cacheStats(),
-      latency: {
-        search_api: getApiLatencyStats(),
-        db: getDbLatencyStats(),
-      },
+      ...(buildSha ? { build_sha: buildSha } : {}),
     });
   } catch (err) {
     console.error("[READY:MYSQL_ERROR]", err instanceof Error ? err.message : err);

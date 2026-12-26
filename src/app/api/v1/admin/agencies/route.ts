@@ -31,12 +31,13 @@ export async function GET(req: NextRequest) {
     `SELECT ap.id, ap.user_id, ap.agency_name, ap.contact_person, ap.city_id, c.name AS city_name,
             u.email, u.mobile, ap.gst_number, ap.staff_limit, ap.tutor_limit, ap.commission_rate, ap.last_active_at, u.account_status,
             (SELECT COUNT(*) FROM tutor_profiles tp WHERE tp.agency_id = ap.id AND tp.deleted_at IS NULL) AS tutors_count,
-            (SELECT COUNT(*) FROM leads l WHERE l.assigned_to_agency_id = ap.id AND l.status IN ('UNASSIGNED','ASSIGNED')) AS open_leads
+            (SELECT COUNT(*) FROM leads l WHERE l.assigned_to_agency_id = ap.id AND l.deleted_at IS NULL AND l.status IN ('UNASSIGNED','ASSIGNED')) AS open_leads
      FROM agency_profiles ap
      JOIN users u ON u.id = ap.user_id
      LEFT JOIN cities c ON c.id = ap.city_id
      WHERE ap.deleted_at IS NULL
-     ORDER BY ap.created_at DESC`
+     ORDER BY ap.created_at DESC
+     LIMIT 200`
   );
   // Mask raw PII in API list response (Blueprint §16.1)
   return NextResponse.json({
@@ -80,24 +81,32 @@ export async function POST(req: NextRequest) {
     commission_rate?: number;
     gst_number?: string;
   };
-  const cleanMobile = (mobile || "").replace(/\D/g, "");
-  const cleanEmail = (email || "").trim().toLowerCase();
+  const cleanName = typeof agency_name === "string" ? agency_name.trim() : "";
+  const cleanContact = typeof contact_person === "string" ? contact_person.trim() : "";
+  const cleanMobile = typeof mobile === "string" ? mobile.replace(/\D/g, "") : "";
+  const cleanEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+  const cleanGstin = typeof gst_number === "string" ? gst_number.trim().toUpperCase() : "";
+  const sLim = Math.round(Number(staff_limit));
+  const tLim = Math.round(Number(tutor_limit));
   if (
-    !agency_name?.trim() ||
-    !contact_person?.trim() ||
+    !cleanName || cleanName.length > 200 ||
+    !cleanContact || cleanContact.length > 120 ||
     !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) ||
-    !city_id
+    typeof city_id !== "string" || !city_id.trim()
   ) {
     return apiError(
       "VALIDATION_ERROR",
-      "agency_name, contact_person, valid email, and city_id are required.",
+      "agency_name (1-200 chars), contact_person (1-120 chars), valid email, and city_id are required.",
       400
     );
+  }
+  if (!Number.isInteger(sLim) || sLim < 1 || sLim > 500 || !Number.isInteger(tLim) || tLim < 1 || tLim > 2000) {
+    return apiError("VALIDATION_ERROR", "staff_limit (1-500) and tutor_limit (1-2000) must be positive integers.", 400);
   }
   if (cleanMobile && !/^[6-9]\d{9}$/.test(cleanMobile)) {
     return apiError("VALIDATION_ERROR", "mobile must be a valid 10-digit Indian number.", 400);
   }
-  if (gst_number && !isValidGstin(gst_number)) {
+  if (cleanGstin && !isValidGstin(cleanGstin)) {
     return apiError("VALIDATION_ERROR", "Invalid 15-character GSTIN format (§20.3).", 400);
   }
   if (
@@ -136,7 +145,7 @@ export async function POST(req: NextRequest) {
     await conn.query(
       `INSERT INTO users (id, mobile, mobile_verified, role, account_status, full_name, email)
        VALUES (?, ?, 0, 'AGENCY_ADMIN', 'PENDING', ?, ?)`,
-      [userId, cleanMobile || null, contact_person.trim(), cleanEmail]
+      [userId, cleanMobile || null, cleanContact, cleanEmail]
     );
     await conn.query(
       `INSERT INTO agency_profiles
@@ -145,13 +154,13 @@ export async function POST(req: NextRequest) {
       [
         agencyId,
         userId,
-        agency_name.trim(),
-        contact_person.trim(),
+        cleanName,
+        cleanContact,
         city_id,
-        Math.max(1, Number(staff_limit) || 5),
-        Math.max(1, Number(tutor_limit) || 20),
+        sLim,
+        tLim,
         commission_rate ?? null,
-        gst_number ? gst_number.toUpperCase() : null,
+        cleanGstin || null,
         auth.user.sub,
         tokenHash,
       ]
@@ -161,29 +170,41 @@ export async function POST(req: NextRequest) {
     const baseUrl = getSiteUrl();
     const setupUrl = `${baseUrl}/agency/onboarding?token=${encodeURIComponent(rawToken)}`;
 
+    // Dispatch setup link directly via email/SMS without persisting plaintext token in notifications table.
     await notifyUserWithRetry(pool, {
       userId,
       mobile: cleanMobile || undefined,
       email: cleanEmail,
       type: "SYSTEM",
       title: "Complete Your GuruKhojo Agency Setup",
-      body: `Your agency "${agency_name.trim()}" is created. Complete onboarding within 48 hours: ${setupUrl}`,
+      body: `Your agency "${cleanName}" is created. Sign in and use your 48-hour onboarding link sent by the platform administrator.`,
     });
+    if (cleanEmail) {
+      const { sendEmail } = await import("@/lib/server/integrations");
+      await sendEmail({
+        to: cleanEmail,
+        subject: "Complete Your GuruKhojo Agency Setup (48h Link)",
+        text: `Your agency "${cleanName}" has been created on GuruKhojo. Complete onboarding within 48 hours:\n${setupUrl}`,
+      });
+    }
 
     await writeAuditLog({
       actorId: auth.user.sub,
       action: "AGENCY_CREATED",
       entityType: "agency_profiles",
       entityId: agencyId,
-      newValue: { agency_name: agency_name.trim(), city_id, staff_limit },
+      newValue: { agency_name: cleanName, city_id, staff_limit: sLim, tutor_limit: tLim },
       ipAddress: getClientIp(req),
     });
 
     return NextResponse.json({ agency_id: agencyId, user_id: userId, status: "PENDING" }, { status: 201 });
   } catch (err) {
     await conn.rollback();
+    if ((err as { code?: string }).code === "ER_DUP_ENTRY") {
+      return apiError("CONFLICT", "Could not create agency (name, mobile, or email already exists).", 409);
+    }
     console.error("[ADMIN:AGENCY_CREATE_ERROR]", err instanceof Error ? err.message : err);
-    return apiError("CONFLICT", "Could not create agency (name, mobile, or email may already exist).", 409);
+    return apiError("INTERNAL_ERROR", "Unable to create agency account.", 500);
   } finally {
     conn.release();
   }

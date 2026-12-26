@@ -58,7 +58,7 @@ export async function GET(
   const [areas] = await pool.query<RowDataPacket[]>(
     `SELECT a.name FROM tutor_service_areas tsa
      JOIN areas a ON a.id = tsa.area_id
-     WHERE tsa.tutor_id = ? ORDER BY a.name`,
+     WHERE tsa.tutor_id = ? AND a.is_active = 1 ORDER BY a.name`,
     [id]
   );
   const [subjects] = await pool.query<RowDataPacket[]>(
@@ -66,7 +66,7 @@ export async function GET(
      FROM tutor_subjects ts
      JOIN subjects s ON s.id = ts.subject_id
      JOIN levels l ON l.id = ts.level_id
-     WHERE ts.tutor_id = ? ORDER BY s.name`,
+     WHERE ts.tutor_id = ? AND s.deleted_at IS NULL AND l.deleted_at IS NULL ORDER BY s.name`,
     [id]
   );
 

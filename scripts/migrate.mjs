@@ -33,12 +33,18 @@ const getOpt = (prefix) => {
 };
 
 const STATUS_ONLY = flags.has("--status");
+const STRICT = flags.has("--strict");
 const DRY_RUN = flags.has("--dry-run");
 const INCLUDE_SEED = flags.has("--seed");
 const IF_CONFIGURED = flags.has("--if-configured");
 const MAX_VERSION = getOpt("--only-version=");
 const REPORT_PATH = getOpt("--report=");
 const ALLOW_DESTRUCTIVE = process.env.ALLOW_DESTRUCTIVE_MIGRATION === "true";
+
+if (MAX_VERSION !== null && !/^\d{3,}$/.test(MAX_VERSION)) {
+  console.error(`[MIGRATION FAILED] Invalid --only-version="${MAX_VERSION}" (expected digits like 001).`);
+  process.exit(1);
+}
 
 function writeReport(report) {
   if (!REPORT_PATH) return;
@@ -157,8 +163,11 @@ async function main() {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
 
-    const [appliedRows] = await conn.query(
-      "SELECT version, filename, checksum, applied_at FROM schema_migrations ORDER BY version"
+    const [appliedRowsRaw] = await conn.query(
+      "SELECT version, filename, checksum, applied_at FROM schema_migrations"
+    );
+    const appliedRows = [...appliedRowsRaw].sort(
+      (a, b) => Number(a.version) - Number(b.version)
     );
     const appliedMap = new Map(appliedRows.map((r) => [r.version, r]));
     const repoVersions = new Set(migrations.map((m) => m.version));
@@ -174,10 +183,12 @@ async function main() {
 
     if (STATUS_ONLY) {
       console.log(`Migration status (current=${report.previous_version}, expected=${expectedVersion}):`);
+      let hasDrift = false;
       for (const m of migrations) {
         const prev = appliedMap.get(m.version);
         if (prev) {
           const drift = prev.checksum !== m.checksum ? " [CHECKSUM DRIFT!]" : "";
+          if (drift) hasDrift = true;
           console.log(`  [APPLIED] ${m.filename} (${prev.applied_at})${drift}`);
           report.skipped.push(m.filename);
         } else {
@@ -192,6 +203,11 @@ async function main() {
       }
       report.status = report.pending.length === 0 ? "UP_TO_DATE" : "PENDING";
       writeReport(report);
+      if (STRICT && (hasDrift || report.pending.length > 0 || report.unknown_applied_versions.length > 0)) {
+        throw new Error(
+          `Migration status strict check failed (pending=${report.pending.length}, drift=${hasDrift}, unknown=${report.unknown_applied_versions.length}).`
+        );
+      }
       return;
     }
 

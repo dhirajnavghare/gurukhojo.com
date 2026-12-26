@@ -34,7 +34,8 @@ export async function GET(req: NextRequest) {
     `SELECT u.id, u.full_name, u.mobile, u.email, u.account_status, u.last_login_at
      FROM users u
      WHERE u.role = 'STAFF' AND u.deleted_at IS NULL
-     ORDER BY u.created_at DESC`
+     ORDER BY u.created_at DESC
+     LIMIT 200`
   );
   const [perms] = await pool.query<RowDataPacket[]>(
     "SELECT user_id, module_key FROM staff_permissions"
@@ -68,12 +69,13 @@ export async function POST(req: NextRequest) {
     email?: string;
     modules?: string[];
   };
-  const cleanMobile = (mobile || "").replace(/\D/g, "");
-  const cleanEmail = (email || "").trim().toLowerCase();
+  const cleanName = typeof full_name === "string" ? full_name.trim() : "";
+  const cleanMobile = typeof mobile === "string" ? mobile.replace(/\D/g, "") : "";
+  const cleanEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
   const hasMobile = Boolean(cleanMobile);
   const hasEmail = Boolean(cleanEmail);
-  if (!full_name?.trim() || (!hasMobile && !hasEmail)) {
-    return apiError("VALIDATION_ERROR", "full_name and at least one of email or 10-digit mobile are required.", 400);
+  if (!cleanName || cleanName.length > 120 || (!hasMobile && !hasEmail)) {
+    return apiError("VALIDATION_ERROR", "full_name (1-120 chars) and at least one of email or 10-digit mobile are required.", 400);
   }
   if (hasMobile && !/^[6-9]\d{9}$/.test(cleanMobile)) {
     return apiError("VALIDATION_ERROR", "mobile must be a valid 10-digit Indian number.", 400);
@@ -81,7 +83,10 @@ export async function POST(req: NextRequest) {
   if (hasEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
     return apiError("VALIDATION_ERROR", "email must be a valid email address.", 400);
   }
-  const filteredModules = Array.from(new Set(modules.filter((m) => VALID_MODULES.has(m))));
+  if (!Array.isArray(modules)) {
+    return apiError("VALIDATION_ERROR", "modules must be an array.", 400);
+  }
+  const filteredModules = Array.from(new Set(modules.filter((m) => typeof m === "string" && VALID_MODULES.has(m))));
   if (filteredModules.length === 0) {
     return apiError("VALIDATION_ERROR", "At least one valid module permission is required.", 400);
   }
@@ -99,7 +104,7 @@ export async function POST(req: NextRequest) {
     await conn.query(
       `INSERT INTO users (id, mobile, mobile_verified, email, email_verified, role, account_status, full_name)
        VALUES (?, ?, 0, ?, 0, 'STAFF', 'ACTIVE', ?)`,
-      [id, hasMobile ? cleanMobile : null, hasEmail ? cleanEmail : null, full_name.trim()]
+      [id, hasMobile ? cleanMobile : null, hasEmail ? cleanEmail : null, cleanName]
     );
     for (const mod of filteredModules) {
       await conn.query(
@@ -116,11 +121,14 @@ export async function POST(req: NextRequest) {
       newValue: { modules: filteredModules },
       ipAddress: getClientIp(req),
     });
-    return NextResponse.json({ id, full_name: full_name.trim(), modules: filteredModules }, { status: 201 });
+    return NextResponse.json({ id, full_name: cleanName, modules: filteredModules }, { status: 201 });
   } catch (err) {
     await conn.rollback();
+    if ((err as { code?: string }).code === "ER_DUP_ENTRY") {
+      return apiError("CONFLICT", "An account with this email or mobile already exists.", 409);
+    }
     console.error("[ADMIN:STAFF_CREATE_ERROR]", err instanceof Error ? err.message : err);
-    return apiError("CONFLICT", "Could not create staff account (email or mobile may already exist).", 409);
+    return apiError("INTERNAL_ERROR", "Unable to create staff account.", 500);
   } finally {
     conn.release();
   }
@@ -153,29 +161,44 @@ export async function PUT(req: NextRequest) {
     return apiError("NOT_FOUND", "Staff account not found.", 404);
   }
 
-  if (Array.isArray(modules)) {
-    const filtered = Array.from(new Set(modules.filter((m) => VALID_MODULES.has(m))));
-    // Preserve AGENCY:<id> tenant scope rows when updating platform module rights.
-    await pool.query("DELETE FROM staff_permissions WHERE user_id = ? AND module_key NOT LIKE 'AGENCY:%'", [user_id]);
-    for (const mod of filtered) {
-      await pool.query("INSERT INTO staff_permissions (id, user_id, module_key) VALUES (?, ?, ?)", [
-        uuidv7(),
-        user_id,
-        mod,
-      ]);
-    }
+  if (account_status !== undefined && account_status !== "ACTIVE" && account_status !== "SUSPENDED") {
+    return apiError("VALIDATION_ERROR", "account_status must be ACTIVE or SUSPENDED.", 400);
   }
-  if (account_status === "ACTIVE" || account_status === "SUSPENDED") {
-    const [upd] = await pool.query<ResultSetHeader>(
-      "UPDATE users SET account_status = ? WHERE id = ? AND role = 'STAFF'",
-      [account_status, user_id]
-    );
-    if (upd.affectedRows === 0) {
-      return apiError("NOT_FOUND", "Staff account not found.", 404);
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    if (Array.isArray(modules)) {
+      const filtered = Array.from(new Set(modules.filter((m) => typeof m === "string" && VALID_MODULES.has(m))));
+      // Preserve AGENCY:<id> tenant scope rows when updating platform module rights.
+      await conn.query("DELETE FROM staff_permissions WHERE user_id = ? AND module_key NOT LIKE 'AGENCY:%'", [user_id]);
+      for (const mod of filtered) {
+        await conn.query("INSERT INTO staff_permissions (id, user_id, module_key) VALUES (?, ?, ?)", [
+          uuidv7(),
+          user_id,
+          mod,
+        ]);
+      }
     }
-    if (account_status === "SUSPENDED") {
-      await pool.query("UPDATE sessions SET revoked_at = NOW(3) WHERE user_id = ? AND revoked_at IS NULL", [user_id]);
+    if (account_status === "ACTIVE" || account_status === "SUSPENDED") {
+      const [upd] = await conn.query<ResultSetHeader>(
+        "UPDATE users SET account_status = ? WHERE id = ? AND role = 'STAFF'",
+        [account_status, user_id]
+      );
+      if (upd.affectedRows === 0) {
+        await conn.rollback();
+        return apiError("NOT_FOUND", "Staff account not found.", 404);
+      }
+      if (account_status === "SUSPENDED") {
+        await conn.query("UPDATE sessions SET revoked_at = NOW(3) WHERE user_id = ? AND revoked_at IS NULL", [user_id]);
+      }
     }
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback();
+    console.error("[ADMIN:STAFF_UPDATE_ERROR]", err instanceof Error ? err.message : err);
+    return apiError("INTERNAL_ERROR", "Unable to update staff account.", 500);
+  } finally {
+    conn.release();
   }
   await writeAuditLog({
     actorId: auth.user.sub,

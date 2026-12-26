@@ -70,6 +70,12 @@ export async function PATCH(
   if (updRes.affectedRows !== 1) {
     return apiError("CONFLICT", "Lead status changed concurrently. Please refresh and try again.", 409);
   }
+  if (status === "CLOSED") {
+    await pool.query(
+      "UPDATE lead_assignments SET status = 'TIMEOUT' WHERE lead_id = ? AND status = 'ASSIGNED'",
+      [id]
+    );
+  }
   await pool.query(
     "INSERT INTO lead_events (id, lead_id, event_type, actor_id, payload) VALUES (?, ?, ?, ?, ?)",
     [uuidv7(), id, status, auth.user.sub, JSON.stringify({ from: rows[0].status, close_reason: close_reason ?? null })]

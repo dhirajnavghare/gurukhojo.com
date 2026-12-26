@@ -146,11 +146,11 @@ test.describe("STAGING ONLY — Approved Reversible Writes with Guaranteed Resto
       await expect(page.getByText(/06:15 – 06:45/)).toBeVisible();
 
       // Delete the QA slot via UI & verify persistence on reload
-      const delRow = page.locator("div").filter({ hasText: "06:15 – 06:45" }).last();
+      const delRow = page.getByTestId("busy-slot-row").filter({ hasText: "06:15 – 06:45" }).first();
       const delResp = page.waitForResponse(
         (r) => r.url().includes("/api/v1/tutor/busy-slots") && r.request().method() === "PUT"
       );
-      await delRow.locator("..").getByRole("button", { name: "Delete busy slot" }).first().click();
+      await delRow.getByRole("button", { name: "Delete busy slot" }).click();
       expect((await delResp).status()).toBe(200);
 
       await page.reload();
@@ -265,7 +265,8 @@ test.describe("STAGING ONLY — Approved Reversible Writes with Guaranteed Resto
       expect((await putPromise).status()).toBe(200);
 
       await page.reload();
-      await expect(page.locator("body")).toContainText(originalDirect ? "AGENCY QUEUE" : "DIRECT");
+      const updatedRow = page.locator("tr").filter({ hasText: originalDirect ? "AGENCY QUEUE" : "DIRECT" });
+      await expect(updatedRow.first()).toBeVisible();
     } finally {
       const restore = await page.request.put("/api/v1/agency/tutors", {
         data: { tutor_id: qaTutor.id, direct_access: originalDirect },

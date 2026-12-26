@@ -38,11 +38,13 @@ function AuthPageContent() {
   const [password, setPassword] = useState("");
   const [resetToken, setResetToken] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [fullName, setFullName] = useState("");
   const [declaredAge, setDeclaredAge] = useState("20");
   const [consent, setConsent] = useState(false);
   const [otp, setOtp] = useState("");
+  const [secondaryOtp, setSecondaryOtp] = useState("");
   const [guardianMobile, setGuardianMobile] = useState("");
   const [guardianEmail, setGuardianEmail] = useState("");
   const [guardianOtp, setGuardianOtp] = useState("");
@@ -98,7 +100,9 @@ function AuthPageContent() {
 
   const otpLength = caps?.otp_length ?? 6;
   const passwordEnabled = Boolean(caps?.password_auth_enabled);
-  const authDisabled = Boolean(caps && caps.auth_mode === "DISABLED" && !isPreview && !passwordEnabled);
+  const requiresBothChannels = caps?.auth_mode === "BOTH";
+  const otpAuthDisabled = Boolean(caps && caps.auth_mode === "DISABLED" && !isPreview);
+  const authDisabled = otpAuthDisabled && !passwordEnabled;
   const showChannelToggle = Boolean(caps?.email_auth_enabled && caps?.sms_auth_enabled);
   const requireGuardian = caps?.require_guardian_for_minors ?? true;
   const isMinor =
@@ -117,8 +121,8 @@ function AuthPageContent() {
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (authDisabled) {
-      setError(caps?.auth_unavailable_reason || "Verification is temporarily unavailable.");
+    if (authDisabled || otpAuthDisabled) {
+      setError(caps?.auth_unavailable_reason || "One-time code verification is temporarily unavailable.");
       return;
     }
     const target = channel === "EMAIL" ? email.trim().toLowerCase() : mobile.trim();
@@ -130,6 +134,18 @@ function AuthPageContent() {
       setError("Enter a valid 10-digit Indian mobile number.");
       return;
     }
+    if (requiresBothChannels) {
+      const altChannel: "EMAIL" | "SMS" = channel === "EMAIL" ? "SMS" : "EMAIL";
+      const altTarget = altChannel === "EMAIL" ? email.trim().toLowerCase() : mobile.trim();
+      if (altChannel === "EMAIL" && !EMAIL_RE.test(altTarget)) {
+        setError("Both email and mobile verification are required — enter a valid email address.");
+        return;
+      }
+      if (altChannel === "SMS" && !/^[6-9]\d{9}$/.test(altTarget)) {
+        setError("Both email and mobile verification are required — enter a valid 10-digit Indian mobile number.");
+        return;
+      }
+    }
     if ((purpose === "LEAD_SUBMIT" || purpose === "REGISTRATION") && !consent) {
       setError("Explicit DPDP Act 2023 consent is required.");
       return;
@@ -138,6 +154,13 @@ function AuthPageContent() {
     setLoading(true);
     try {
       const res = await requestOtp(target, purpose, channel);
+      if (requiresBothChannels && !isPreview) {
+        const altChannel: "EMAIL" | "SMS" = channel === "EMAIL" ? "SMS" : "EMAIL";
+        const altTarget = altChannel === "EMAIL" ? email.trim().toLowerCase() : mobile.trim();
+        if (altTarget) {
+          await requestOtp(altTarget, purpose, altChannel);
+        }
+      }
       setCountdown(res.ttl_seconds ?? caps?.otp_ttl_seconds ?? 300);
       setResendCooldown(res.resend_cooldown_secs ?? caps?.otp_resend_cooldown_secs ?? 45);
       setAttemptsLeft(3);
@@ -202,6 +225,13 @@ function AuthPageContent() {
         ...(channel === "EMAIL"
           ? { email: email.trim().toLowerCase(), channel: "EMAIL" as const }
           : { mobile: mobile.trim(), channel: "SMS" as const }),
+        ...(requiresBothChannels
+          ? {
+              email: email.trim().toLowerCase(),
+              mobile: mobile.trim(),
+              secondary_otp_code: secondaryOtp.trim(),
+            }
+          : {}),
         otp_code: otp.trim(),
         purpose,
         consent_accepted: consent,
@@ -322,6 +352,10 @@ function AuthPageContent() {
       setError("Password must be at least 10 characters with letters and a number or symbol.");
       return;
     }
+    if (newPassword !== confirmPassword) {
+      setError("Passwords do not match.");
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetch("/api/v1/auth/password/reset", {
@@ -337,6 +371,7 @@ function AuthPageContent() {
       }
       setInfoMessage(data.message || "Password reset complete. Please sign in.");
       setNewPassword("");
+      setConfirmPassword("");
       setAuthView("PASSWORD");
     } catch {
       setError("Network error resetting password.");
@@ -555,9 +590,33 @@ function AuthPageContent() {
                 onChange={(e) => setNewPassword(e.target.value)}
               />
             </div>
+            <div>
+              <label htmlFor="auth-confirm-pwd" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Confirm New Password</label>
+              <input
+                id="auth-confirm-pwd"
+                type="password"
+                autoComplete="new-password"
+                className="gk-input"
+                placeholder="Re-enter your new password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+              />
+            </div>
             <button type="submit" disabled={loading} className="gk-btn-primary w-full py-2.5 disabled:opacity-50">
               {loading ? "Saving…" : "Reset Password"}
             </button>
+            <div className="text-center">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthView("PASSWORD");
+                  setError(null);
+                }}
+                className="text-xs font-semibold text-[var(--brand)] cursor-pointer"
+              >
+                Back to Password Sign-In
+              </button>
+            </div>
           </form>
         )}
 
@@ -608,11 +667,13 @@ function AuthPageContent() {
 
             {channel === "EMAIL" ? (
               <div>
-                <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                <label htmlFor="auth-email" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
                   Email Address
                 </label>
                 <input
+                  id="auth-email"
                   type="email"
+                  autoComplete="email"
                   className="gk-input"
                   placeholder="you@example.com"
                   value={email}
@@ -621,7 +682,7 @@ function AuthPageContent() {
               </div>
             ) : (
               <div>
-                <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                <label htmlFor="auth-mobile" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
                   Mobile Number (+91)
                 </label>
                 <div className="flex gap-2">
@@ -629,6 +690,8 @@ function AuthPageContent() {
                     +91
                   </span>
                   <input
+                    id="auth-mobile"
+                    inputMode="numeric"
                     className="gk-input font-mono"
                     placeholder="9XXXXXXXXX"
                     maxLength={10}
@@ -639,12 +702,47 @@ function AuthPageContent() {
               </div>
             )}
 
+            {requiresBothChannels && (
+              channel === "EMAIL" ? (
+                <div>
+                  <label htmlFor="auth-mobile-secondary" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                    Mobile Number (+91, Required for Dual Verification)
+                  </label>
+                  <input
+                    id="auth-mobile-secondary"
+                    inputMode="numeric"
+                    className="gk-input font-mono"
+                    placeholder="9XXXXXXXXX"
+                    maxLength={10}
+                    value={mobile}
+                    onChange={(e) => setMobile(e.target.value.replace(/\D/g, ""))}
+                  />
+                </div>
+              ) : (
+                <div>
+                  <label htmlFor="auth-email-secondary" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                    Email Address (Required for Dual Verification)
+                  </label>
+                  <input
+                    id="auth-email-secondary"
+                    type="email"
+                    autoComplete="email"
+                    className="gk-input"
+                    placeholder="you@example.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </div>
+              )
+            )}
+
             <div className="grid sm:grid-cols-2 gap-3">
               <div>
-                <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                <label htmlFor="auth-full-name" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
                   Full Name (Optional)
                 </label>
                 <input
+                  id="auth-full-name"
                   className="gk-input"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
@@ -652,10 +750,11 @@ function AuthPageContent() {
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                <label htmlFor="auth-age" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
                   Declared Age
                 </label>
                 <input
+                  id="auth-age"
                   className="gk-input"
                   type="number"
                   min={5}
@@ -666,7 +765,7 @@ function AuthPageContent() {
               </div>
             </div>
 
-            {isMinor && (
+            {isMinor && purpose === "LEAD_SUBMIT" && (
               <div className="rounded-lg bg-[var(--amber-light)] border border-[var(--amber)]/30 p-3 text-xs text-[var(--dark3)]">
                 <strong className="text-[var(--amber)]">Minor detected (&lt; 18):</strong>{" "}
                 Step 3 will require parent/guardian consent verification.
@@ -695,7 +794,7 @@ function AuthPageContent() {
 
             <button
               type="submit"
-              disabled={loading || authDisabled}
+              disabled={loading || otpAuthDisabled}
               className="gk-btn-primary w-full py-2.5 disabled:opacity-50"
             >
               {channel === "EMAIL" ? <Mail className="w-4 h-4" /> : <Smartphone className="w-4 h-4" />}
@@ -716,10 +815,13 @@ function AuthPageContent() {
               </div>
             </div>
             <div>
-              <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
-                Enter {otpLength}-Digit Code
+              <label htmlFor="auth-otp-code" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                Enter {otpLength}-Digit Code ({channel === "EMAIL" ? "Email" : "SMS"})
               </label>
               <input
+                id="auth-otp-code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
                 className="gk-input text-center text-xl font-mono tracking-[0.45em]"
                 maxLength={otpLength}
                 value={otp}
@@ -727,6 +829,23 @@ function AuthPageContent() {
                 placeholder={"0".repeat(otpLength)}
               />
             </div>
+            {requiresBothChannels && (
+              <div>
+                <label htmlFor="auth-otp-secondary" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                  Enter {otpLength}-Digit Code ({channel === "EMAIL" ? "Mobile SMS" : "Email"})
+                </label>
+                <input
+                  id="auth-otp-secondary"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  className="gk-input text-center text-xl font-mono tracking-[0.45em]"
+                  maxLength={otpLength}
+                  value={secondaryOtp}
+                  onChange={(e) => setSecondaryOtp(e.target.value.replace(/\D/g, ""))}
+                  placeholder={"0".repeat(otpLength)}
+                />
+              </div>
+            )}
             <div className="flex items-center justify-between text-xs text-[var(--mid)]">
               <button
                 type="button"
@@ -793,17 +912,30 @@ function AuthPageContent() {
               </div>
             </div>
             <div>
-              <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+              <label htmlFor="auth-guardian-otp" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
                 Guardian {otpLength}-Digit Code
                 {isPreview ? ` (preview: ${"12345678".slice(0, otpLength)})` : ""}
               </label>
               <input
+                id="auth-guardian-otp"
+                inputMode="numeric"
+                autoComplete="one-time-code"
                 className="gk-input text-center font-mono tracking-[0.4em]"
                 maxLength={otpLength}
                 value={guardianOtp}
                 onChange={(e) => setGuardianOtp(e.target.value.replace(/\D/g, ""))}
                 placeholder={"0".repeat(otpLength)}
               />
+            </div>
+            <div className="flex items-center justify-between text-xs text-[var(--mid)]">
+              <button
+                type="button"
+                disabled={resendCooldown > 0 || loading}
+                onClick={handleSendGuardianOtp}
+                className="font-semibold text-[var(--brand)] disabled:text-[var(--muted)] cursor-pointer"
+              >
+                {resendCooldown > 0 ? `Resend guardian code in ${resendCooldown}s` : "Resend guardian code"}
+              </button>
             </div>
             <div className="flex gap-2">
               <button type="button" onClick={() => setStep(2)} className="gk-btn-outline flex-1">

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
 import { apiError, getClientIp, isDemoModeAllowed } from "@/lib/server/auth";
+import { requireFeatureEnabled } from "@/lib/server/config-service";
 import { checkRateLimit } from "@/lib/server/rate-limit";
 
 /**
@@ -16,8 +17,16 @@ export async function GET(req: NextRequest) {
     return apiError("RATE_LIMIT_EXCEEDED", `Too many requests. Retry in ${rl.retryAfterSecs}s.`, 429);
   }
 
-  const lat = Number(req.nextUrl.searchParams.get("lat"));
-  const lng = Number(req.nextUrl.searchParams.get("lng"));
+  const geoBlock = await requireFeatureEnabled("geographic_search");
+  if (geoBlock && !isDemoModeAllowed()) return geoBlock;
+
+  const rawLat = req.nextUrl.searchParams.get("lat");
+  const rawLng = req.nextUrl.searchParams.get("lng");
+  if (!rawLat?.trim() || !rawLng?.trim()) {
+    return apiError("VALIDATION_ERROR", "Valid numeric lat and lng query parameters are required.", 400);
+  }
+  const lat = Number(rawLat);
+  const lng = Number(rawLng);
   if (
     !Number.isFinite(lat) ||
     !Number.isFinite(lng) ||

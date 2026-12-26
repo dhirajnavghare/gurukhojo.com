@@ -133,16 +133,7 @@ export async function GET() {
         "X-Cache": "MISS",
       },
     });
-  } catch (err) {
-    return NextResponse.json(
-      {
-        error_code: "INTERNAL_ERROR",
-        message: "Failed to load search metadata from MySQL",
-        timestamp: new Date().toISOString(),
-        request_id: `req_${Date.now()}`,
-        detail: process.env.NODE_ENV === "development" && err instanceof Error ? err.message : undefined,
-      },
-      { status: 500 }
-    );
+  } catch {
+    return apiError("INTERNAL_ERROR", "Failed to load search metadata from database.", 500);
   }
 }

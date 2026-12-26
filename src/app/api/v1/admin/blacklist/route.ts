@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
   }
 
   const [rows] = await pool.query<RowDataPacket[]>(
-    "SELECT id, mobile, reason, created_at FROM student_blacklist ORDER BY created_at DESC"
+    "SELECT id, mobile, reason, created_at FROM student_blacklist ORDER BY created_at DESC LIMIT 200"
   );
   return NextResponse.json({ blacklist: rows });
 }
@@ -68,20 +68,21 @@ export async function DELETE(req: NextRequest) {
   const auth = await requireAuth(req, ["MAIN_ADMIN"]);
   if ("error" in auth) return auth.error;
   const mobile = (req.nextUrl.searchParams.get("mobile") || "").replace(/\D/g, "");
+  if (!/^[6-9]\d{9}$/.test(mobile)) {
+    return apiError("VALIDATION_ERROR", "Valid 10-digit mobile query parameter is required.", 400);
+  }
   const pool = getMysqlPool();
   if (!pool) {
     if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
     return NextResponse.json({ removed: mobile });
   }
-  if (mobile) {
-    await pool.query("DELETE FROM student_blacklist WHERE mobile = ?", [mobile]);
-    await writeAuditLog({
-      actorId: auth.user.sub,
-      action: "STUDENT_UNBLACKLISTED",
-      entityType: "student_blacklist",
-      newValue: { mobile_last4: mobile.slice(-4) },
-      ipAddress: getClientIp(req),
-    });
-  }
+  await pool.query("DELETE FROM student_blacklist WHERE mobile = ?", [mobile]);
+  await writeAuditLog({
+    actorId: auth.user.sub,
+    action: "STUDENT_UNBLACKLISTED",
+    entityType: "student_blacklist",
+    newValue: { mobile_last4: mobile.slice(-4) },
+    ipAddress: getClientIp(req),
+  });
   return NextResponse.json({ removed: mobile });
 }

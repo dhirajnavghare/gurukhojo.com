@@ -10,14 +10,21 @@ import {
   requireStaffPermission,
   writeAuditLog,
 } from "@/lib/server/auth";
-import { buildPermanentDocKey, movePrivateObject } from "@/lib/server/storage";
+import {
+  buildPermanentDocKey,
+  deletePrivateObject,
+  movePrivateObject,
+  savePrivateObject,
+} from "@/lib/server/storage";
 import { notifyUserWithRetry, recomputeTutorCompleteness } from "@/lib/server/governance";
-import { redactAadhaarDigits } from "@/lib/server/integrations";
+import { redactAadhaarDigits, scanBufferWithClamAV } from "@/lib/server/integrations";
+import { detectMagicBytes } from "@/lib/server/matching-utils";
 
 /**
  * POST /api/v1/staff/documents/[id]
- * Scoped to DOC_VERIFICATION permission (§13.6). Supports 10-min stale lock takeover (§8.2)
- * and moves redacted files from staging to permanent private storage on `redact`/`approve`.
+ * Scoped to DOC_VERIFICATION permission (§13.6). Supports 10-min stale lock takeover (§8.2).
+ * Accepts multipart/form-data with `redacted_file` to replace raw staging bytes with a genuinely
+ * redacted file before promotion, deleting the unredacted staging copy only after commit.
  */
 export async function POST(
   req: NextRequest,
@@ -29,15 +36,53 @@ export async function POST(
   const auth = await requireStaffPermission(req, "DOC_VERIFICATION");
   if ("error" in auth) return auth.error;
   const { id } = await context.params;
-  const { action, rejection_note, redaction_applied } = (await req.json().catch(() => ({}))) as {
-    action?: "lock" | "approve" | "redact" | "reject";
-    rejection_note?: string;
-    redaction_applied?: boolean;
-  };
+
+  const contentType = req.headers.get("content-type") || "";
+  let action: "lock" | "approve" | "redact" | "reject" | undefined;
+  let rejection_note: string | undefined;
+  let redaction_applied = false;
+  let external_redaction_confirmed = false;
+  let redactedBuffer: Buffer | null = null;
+  let redactedMime: string | null = null;
+
+  if (contentType.includes("multipart/form-data")) {
+    const formData = await req.formData().catch(() => null);
+    if (!formData) return apiError("VALIDATION_ERROR", "Invalid multipart form data.", 400);
+    const rawAction = String(formData.get("action") || "redact");
+    if (rawAction !== "redact" && rawAction !== "approve") {
+      return apiError("VALIDATION_ERROR", "Multipart action must be redact or approve.", 400);
+    }
+    action = rawAction;
+    redaction_applied = true;
+    const file = formData.get("redacted_file");
+    if (!(file instanceof File)) {
+      return apiError("VALIDATION_ERROR", "redacted_file is required for multipart redaction.", 400);
+    }
+    if (file.size <= 0 || file.size > 10 * 1024 * 1024) {
+      return apiError("VALIDATION_ERROR", "Redacted file must be between 1 byte and 10 MB.", 400);
+    }
+    redactedBuffer = Buffer.from(await file.arrayBuffer());
+    redactedMime = detectMagicBytes(redactedBuffer);
+    if (!redactedMime) {
+      return apiError("VALIDATION_ERROR", "Redacted file must be a valid JPEG, PNG, or PDF.", 400);
+    }
+  } else {
+    const json = (await req.json().catch(() => ({}))) as {
+      action?: "lock" | "approve" | "redact" | "reject";
+      rejection_note?: string;
+      redaction_applied?: boolean;
+      external_redaction_confirmed?: boolean;
+    };
+    action = json.action;
+    rejection_note = json.rejection_note;
+    redaction_applied = Boolean(json.redaction_applied);
+    external_redaction_confirmed = Boolean(json.external_redaction_confirmed);
+  }
+
   const pool = getMysqlPool();
   if (!pool) {
     if (!isDemoModeAllowed()) return apiError("SERVICE_UNAVAILABLE", "Database is not configured.", 503);
-    return NextResponse.json({ id, action });
+    return NextResponse.json({ id, action, redacted_bytes_saved: Boolean(redactedBuffer) });
   }
 
   const isAdmin = auth.user.role === "MAIN_ADMIN";
@@ -65,7 +110,21 @@ export async function POST(
     return NextResponse.json({ id, locked_by: auth.user.sub });
   }
   if (action === "approve" || action === "redact") {
-    // Atomically verify & claim the lock BEFORE moving any file on disk
+    if (action === "redact" && !redactedBuffer && !external_redaction_confirmed) {
+      return apiError(
+        "VALIDATION_ERROR",
+        "Upload the flattened redacted_file (multipart/form-data) so raw ID digits are actually replaced before promotion.",
+        400
+      );
+    }
+    if (redactedBuffer) {
+      const scan = await scanBufferWithClamAV(redactedBuffer);
+      if (!scan.clean) {
+        return apiError("DOCUMENT_VIRUS_DETECTED", "Redacted upload rejected by virus scan.", 422);
+      }
+    }
+
+    // Atomically verify & claim the lock BEFORE modifying any file on disk
     const [claimRes] = await pool.query<ResultSetHeader>(
       `UPDATE tutor_documents
        SET redaction_locked_by = ?, redaction_locked_at = NOW(3)
@@ -83,28 +142,64 @@ export async function POST(
     if (docRows.length === 0) return apiError("NOT_FOUND", "Document not found.", 404);
     const currentKey = String(docRows[0].s3_key);
     const permanentKey = buildPermanentDocKey(currentKey);
-    const moved = await movePrivateObject(currentKey, permanentKey);
+    let savedRedacted = false;
+    let moved = false;
 
+    if (redactedBuffer) {
+      await savePrivateObject(permanentKey, redactedBuffer);
+      savedRedacted = true;
+    } else {
+      moved = await movePrivateObject(currentKey, permanentKey);
+    }
+
+    const nextKey = savedRedacted || moved ? permanentKey : currentKey;
     const [res] = await pool.query<ResultSetHeader>(
       `UPDATE tutor_documents
-       SET status = 'PENDING', s3_key = ?, redaction_locked_by = NULL, redaction_locked_at = NULL,
-           reviewed_by = ?, reviewed_at = NOW(3)
+       SET status = 'PENDING',
+           s3_key = ?,
+           mime_type = COALESCE(?, mime_type),
+           file_size_bytes = COALESCE(?, file_size_bytes),
+           redaction_locked_by = NULL,
+           redaction_locked_at = NULL,
+           reviewed_by = ?,
+           reviewed_at = NOW(3)
        WHERE id = ? AND redaction_locked_by = ?`,
-      [moved ? permanentKey : currentKey, auth.user.sub, id, auth.user.sub]
+      [
+        nextKey,
+        redactedMime,
+        redactedBuffer ? redactedBuffer.length : null,
+        auth.user.sub,
+        id,
+        auth.user.sub,
+      ]
     );
     if (res.affectedRows === 0) {
-      if (moved) await movePrivateObject(permanentKey, currentKey);
+      if (savedRedacted) await deletePrivateObject(permanentKey);
+      else if (moved) await movePrivateObject(permanentKey, currentKey);
       return apiError("CONFLICT", "Document lock lost during promotion. Please retry.", 409);
+    }
+    // Only delete unredacted staging copy AFTER the DB now references the new redacted permanent object!
+    if (savedRedacted && currentKey !== permanentKey) {
+      await deletePrivateObject(currentKey);
     }
     await writeAuditLog({
       actorId: auth.user.sub,
       action: action === "redact" ? "DOC_MANUAL_REDACTED" : "DOC_MANUAL_REDACTION_APPROVED",
       entityType: "tutor_documents",
       entityId: id,
-      newValue: { redaction_applied: Boolean(redaction_applied), promoted_to_permanent: moved },
+      newValue: {
+        redaction_applied: Boolean(redaction_applied || savedRedacted),
+        redacted_bytes_replaced: savedRedacted,
+        promoted_to_permanent: savedRedacted || moved,
+      },
       ipAddress: getClientIp(req),
     });
-    return NextResponse.json({ id, status: "PENDING", promoted_to_permanent: moved });
+    return NextResponse.json({
+      id,
+      status: "PENDING",
+      redacted_bytes_replaced: savedRedacted,
+      promoted_to_permanent: savedRedacted || moved,
+    });
   }
   if (action === "reject") {
     if (rejection_note !== undefined && (typeof rejection_note !== "string" || rejection_note.length > 500)) {

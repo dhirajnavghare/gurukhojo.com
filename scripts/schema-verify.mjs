@@ -100,6 +100,7 @@ async function main() {
     missing_views: [],
     missing_triggers: [],
     missing_indexes: [],
+    missing_foreign_keys: [],
     extra_tables: [],
     static_errors: staticErrors,
     status: "PENDING",
@@ -209,9 +210,9 @@ async function main() {
       }
     }
 
-    // 4. Inspect actual indexes
+    // 4. Inspect actual indexes + uniqueness
     const [idxRows] = await conn.query(
-      "SELECT DISTINCT TABLE_NAME, INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE()"
+      "SELECT DISTINCT TABLE_NAME, INDEX_NAME, NON_UNIQUE FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE()"
     );
     const actualIdx = new Set(
       idxRows.map((r) => `${String(r.TABLE_NAME).toLowerCase()}.${String(r.INDEX_NAME).toLowerCase()}`)
@@ -221,6 +222,25 @@ async function main() {
       for (const idxName of spec.indexes) {
         if (!actualIdx.has(`${tblName}.${idxName}`)) {
           report.missing_indexes.push(`${tblName}.${idxName}`);
+        }
+      }
+    }
+
+    // 4b. Inspect actual foreign keys
+    const [fkRows] = await conn.query(
+      `SELECT TABLE_NAME, GROUP_CONCAT(COLUMN_NAME ORDER BY ORDINAL_POSITION SEPARATOR ',') AS cols
+       FROM information_schema.KEY_COLUMN_USAGE
+       WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME IS NOT NULL
+       GROUP BY TABLE_NAME, CONSTRAINT_NAME`
+    );
+    const actualFks = new Set(
+      fkRows.map((r) => `${String(r.TABLE_NAME).toLowerCase()}.${String(r.cols).toLowerCase()}`)
+    );
+    for (const [tblName, spec] of schema.tables.entries()) {
+      if (!actualTables.has(tblName)) continue;
+      for (const fkCols of spec.fks) {
+        if (!actualFks.has(`${tblName}.${fkCols}`)) {
+          report.missing_foreign_keys.push(`${tblName}(${fkCols})`);
         }
       }
     }
@@ -243,7 +263,8 @@ async function main() {
       report.nullability_mismatches.length +
       report.missing_views.length +
       report.missing_triggers.length +
-      report.missing_indexes.length;
+      report.missing_indexes.length +
+      report.missing_foreign_keys.length;
 
     report.status = totalFailures === 0 ? "PASS" : "FAILED";
     writeReport(report);
@@ -265,6 +286,7 @@ async function main() {
         ["missing_views", report.missing_views],
         ["missing_triggers", report.missing_triggers],
         ["missing_indexes", report.missing_indexes],
+        ["missing_foreign_keys", report.missing_foreign_keys],
       ]
         .filter(([, arr]) => arr.length > 0)
         .map(([k, arr]) => `${k}: ${arr.join(", ")}`)

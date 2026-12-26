@@ -13,7 +13,7 @@ import { requireFeatureEnabled } from "@/lib/server/config-service";
 import { notifyUserWithRetry, recomputeTutorCompleteness } from "@/lib/server/governance";
 import { buildPrivateDocKey, scanBufferWithClamAV } from "@/lib/server/integrations";
 import { detectMagicBytes } from "@/lib/server/matching-utils";
-import { savePrivateObject } from "@/lib/server/storage";
+import { savePrivateObject, deletePrivateObject } from "@/lib/server/storage";
 
 const ALLOWED_DOC_TYPES = new Set([
   "AADHAAR",
@@ -44,7 +44,9 @@ export async function GET(req: NextRequest) {
     `SELECT td.id, td.doc_type, td.subject_id, td.original_name, td.status, td.virus_scan_ok, td.ocr_confidence, td.created_at
      FROM tutor_documents td
      JOIN tutor_profiles tp ON tp.id = td.tutor_id
-     WHERE tp.user_id = ? ORDER BY td.created_at DESC`,
+     WHERE tp.user_id = ? AND tp.deleted_at IS NULL
+     ORDER BY td.created_at DESC
+     LIMIT 50`,
     [auth.user.sub]
   );
   return NextResponse.json({ documents: rows });
@@ -158,16 +160,14 @@ export async function POST(req: NextRequest) {
   }
 
   const [tp] = await pool.query<RowDataPacket[]>(
-    "SELECT id, is_verified FROM tutor_profiles WHERE user_id = ? LIMIT 1",
+    "SELECT id, is_verified FROM tutor_profiles WHERE user_id = ? AND deleted_at IS NULL LIMIT 1",
     [auth.user.sub]
   );
   if (tp.length === 0) return apiError("TUTOR_NOT_FOUND", "Tutor profile not found.", 404);
-  const tutorId = tp[0].id;
-  // Lock Educational Documents post-approval unless Main Admin approved an Update Request within 7 days
-  if (
-    Boolean(tp[0].is_verified) &&
-    (docType === "DEGREE_CERTIFICATE" || docType === "MARKSHEET")
-  ) {
+  const tutorId = String(tp[0].id);
+  // Lock verification documents (edu, subject qualifications, gov IDs) post-approval
+  // unless Main Admin approved an Update Request within 7 days.
+  if (Boolean(tp[0].is_verified) && docType !== "OTHER") {
     const [unlockRows] = await pool.query<RowDataPacket[]>(
       `SELECT id FROM profile_change_requests
        WHERE tutor_id = ? AND field_name = 'educational_documents'
@@ -178,7 +178,7 @@ export async function POST(req: NextRequest) {
     if (unlockRows.length === 0) {
       return apiError(
         "LOCKED_FIELD_CHANGE_REQUIRES_REQUEST",
-        "Educational documents are locked after approval. Submit an Update Request to modify them.",
+        "Verification documents are locked after approval. Submit an Update Request to modify them.",
         403
       );
     }
@@ -191,14 +191,6 @@ export async function POST(req: NextRequest) {
     if (subjRows.length === 0) {
       return apiError("VALIDATION_ERROR", "Selected subject_id is not listed under your taught subjects.", 400);
     }
-  }
-
-  const [[cnt]] = await pool.query<RowDataPacket[]>(
-    "SELECT COUNT(*) AS cnt FROM tutor_documents WHERE tutor_id = ? AND status <> 'REJECTED'",
-    [tutorId]
-  );
-  if (Number(cnt.cnt) >= 10) {
-    return apiError("VALIDATION_ERROR", "Max 10 active documents per tutor allowed (§2.4).", 422);
   }
 
   const scan = await scanBufferWithClamAV(fileBuffer ?? Buffer.from("staging-check"));
@@ -230,10 +222,6 @@ export async function POST(req: NextRequest) {
 
   const docId = uuidv7();
   const s3Key = buildPrivateDocKey(tutorId, originalName);
-  if (fileBuffer) {
-    await savePrivateObject(s3Key, fileBuffer);
-  }
-
   // Only mark virus_scan_ok = 1 when ClamAV actually scanned and passed (never when skipped!).
   const virusScanOk = scan.scanner === "clamav" && scan.clean ? 1 : 0;
   // Blueprint §8.2 OCR Failure Fallback: without an automated OCR masking daemon,
@@ -244,33 +232,75 @@ export async function POST(req: NextRequest) {
     ? "VIRUS_SCAN_OK"
     : "PENDING";
 
-  await pool.query(
-    `INSERT INTO tutor_documents
-       (id, tutor_id, doc_type, subject_id, s3_key, original_name, file_size_bytes, mime_type, virus_scan_ok, ocr_confidence, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
-    [
-      docId,
-      tutorId,
-      docType,
-      docType === "SUBJECT_QUALIFICATION" ? subjectId : null,
-      s3Key,
-      originalName.slice(0, 255),
-      fileSizeBytes ?? null,
-      mimeType ?? null,
-      virusScanOk,
-      initialStatus,
-    ]
-  );
-  const profileCompleteness = await recomputeTutorCompleteness(pool, tutorId);
-  return NextResponse.json(
-    {
-      document_id: docId,
-      s3_key: s3Key,
-      subject_id: docType === "SUBJECT_QUALIFICATION" ? subjectId : null,
-      status: initialStatus,
-      profile_completeness: profileCompleteness,
-      scan,
-    },
-    { status: 201 }
-  );
+  let savedToDisk = false;
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    // Serialize doc-cap enforcement on tutor_profiles row to prevent concurrent uploads bypassing the 10-doc limit.
+    await conn.query("SELECT id FROM tutor_profiles WHERE id = ? FOR UPDATE", [tutorId]);
+    if (docType !== "OTHER") {
+      const [[cnt]] = await conn.query<RowDataPacket[]>(
+        "SELECT COUNT(*) AS cnt FROM tutor_documents WHERE tutor_id = ? AND doc_type <> 'OTHER' AND status <> 'REJECTED'",
+        [tutorId]
+      );
+      if (Number(cnt.cnt) >= 10) {
+        await conn.rollback();
+        return apiError("VALIDATION_ERROR", "Max 10 active verification documents per tutor allowed (§2.4).", 422);
+      }
+    }
+
+    if (fileBuffer) {
+      await savePrivateObject(s3Key, fileBuffer);
+      savedToDisk = true;
+    }
+
+    // Supersede previous profile photo (`OTHER`) rows cleanly so photo replacements don't clutter verification docs.
+    if (docType === "OTHER") {
+      await conn.query(
+        "UPDATE tutor_documents SET status = 'REJECTED' WHERE tutor_id = ? AND doc_type = 'OTHER' AND status <> 'REJECTED'",
+        [tutorId]
+      );
+    }
+
+    await conn.query(
+      `INSERT INTO tutor_documents
+         (id, tutor_id, doc_type, subject_id, s3_key, original_name, file_size_bytes, mime_type, virus_scan_ok, ocr_confidence, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+      [
+        docId,
+        tutorId,
+        docType,
+        docType === "SUBJECT_QUALIFICATION" ? subjectId : null,
+        s3Key,
+        originalName.slice(0, 255),
+        fileSizeBytes ?? null,
+        mimeType ?? null,
+        virusScanOk,
+        initialStatus,
+      ]
+    );
+    const profileCompleteness = await recomputeTutorCompleteness(conn, tutorId);
+    await conn.commit();
+
+    return NextResponse.json(
+      {
+        document_id: docId,
+        s3_key: s3Key,
+        subject_id: docType === "SUBJECT_QUALIFICATION" ? subjectId : null,
+        status: initialStatus,
+        profile_completeness: profileCompleteness,
+        scan,
+      },
+      { status: 201 }
+    );
+  } catch (err) {
+    await conn.rollback();
+    if (savedToDisk) {
+      await deletePrivateObject(s3Key).catch(() => {});
+    }
+    console.error("[TUTOR:DOC_UPLOAD_ERROR]", err instanceof Error ? err.message : err);
+    return apiError("INTERNAL_ERROR", "Unable to store document. Please try again.", 500);
+  } finally {
+    conn.release();
+  }
 }

@@ -57,14 +57,14 @@ export async function POST(req: NextRequest) {
   }
 
   const [rows] = await pool.query<RowDataPacket[]>(
-    "SELECT id, email, password_hash FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1",
+    "SELECT id, email, email_verified, password_hash FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1",
     [auth.user.sub]
   );
   if (rows.length === 0) return apiError("NOT_FOUND", "User not found.", 404);
-  if (!rows[0].email) {
+  if (!rows[0].email || Number(rows[0].email_verified) !== 1) {
     return apiError(
       "VALIDATION_ERROR",
-      "An email address is required on your account before enabling password sign-in.",
+      "A verified email address is required on your account before enabling password sign-in.",
       400
     );
   }

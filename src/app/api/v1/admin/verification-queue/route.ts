@@ -31,7 +31,8 @@ export async function GET(req: NextRequest) {
      JOIN users u ON u.id = tp.user_id
      LEFT JOIN cities c ON c.id = tp.city_id
      WHERE u.account_status IN ('UNDER_REVIEW','PENDING') AND tp.deleted_at IS NULL AND u.deleted_at IS NULL
-     ORDER BY u.updated_at ASC`
+     ORDER BY u.updated_at ASC
+     LIMIT 100`
   );
 
   if (rows.length === 0) {
@@ -97,11 +98,22 @@ export async function GET(req: NextRequest) {
     const tid = String(r.id);
     const docs = docListMap.get(tid) ?? [];
     const pendingRedaction = docs.filter((d) => d.status === "MANUAL_REDACTION_REQUIRED").length;
+    const pendingUnscanned = docs.filter((d) => d.status === "PENDING").length;
+    const ocrStatus =
+      docs.length === 0
+        ? "NO_DOCS"
+        : pendingRedaction > 0
+        ? "MANUAL_REDACTION_REQUIRED"
+        : pendingUnscanned > 0
+        ? "PENDING"
+        : docs.every((d) => d.status === "APPROVED")
+        ? "APPROVED"
+        : "VIRUS_SCAN_OK";
     return {
       ...r,
       documents_count: docs.length,
       documents: docs,
-      ocr_status: pendingRedaction > 0 ? "MANUAL_REDACTION_REQUIRED" : "VIRUS_SCAN_OK",
+      ocr_status: ocrStatus,
       subjects: subjMap.get(tid) ?? [],
       service_areas: areaMap.get(tid) ?? [],
     };

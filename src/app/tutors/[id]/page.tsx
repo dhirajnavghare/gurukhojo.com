@@ -19,17 +19,25 @@ export default function TutorProfilePage() {
   const params = useParams<{ id: string }>();
   const [tutor, setTutor] = useState<TutorCard | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [reqOpen, setReqOpen] = useState(false);
 
   useEffect(() => {
     if (!params?.id) return;
     let active = true;
+    setLoading(true);
+    setLoadError(null);
     fetchTutorProfile(params.id)
       .then(({ tutor: data }) => {
         if (active) setTutor(data);
       })
-      .catch(() => {
-        if (active) setTutor(null);
+      .catch((err: unknown) => {
+        if (!active) return;
+        setTutor(null);
+        const status = (err as { status?: number })?.status;
+        if (status !== 404) {
+          setLoadError("Unable to load this tutor profile right now. Please try again.");
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -51,10 +59,10 @@ export default function TutorProfilePage() {
     return (
       <div className="gk-card p-10 text-center space-y-3">
         <h1 className="text-lg font-bold text-[var(--dark)]">
-          Tutor Profile Not Found
+          {loadError ? "Unable to Load Tutor Profile" : "Tutor Profile Not Found"}
         </h1>
         <p className="text-xs text-[var(--mid)]">
-          Only verified and active tutors are visible on public profile URLs.
+          {loadError || "Only verified and active tutors are visible on public profile URLs."}
         </p>
         <Link href="/search" className="gk-btn-primary text-xs">
           Back to Search
@@ -108,7 +116,7 @@ export default function TutorProfilePage() {
             className="gk-btn-primary text-xs"
           >
             <Send className="w-3.5 h-3.5" />
-            Request This Tutor
+            Post Matching Requirement
           </button>
         </div>
 
@@ -196,6 +204,7 @@ export default function TutorProfilePage() {
         preselectedTutorName={tutor.full_name}
         defaultSubjectId={tutor.subjects[0]?.subject_id || ""}
         defaultLevelId={tutor.subjects[0]?.level_id || ""}
+        defaultMode={tutor.teaching_mode}
       />
     </div>
   );

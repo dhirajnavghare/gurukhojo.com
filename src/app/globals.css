@@ -8,8 +8,8 @@
   --dark: #1c1917;
   --dark2: #292524;
   --dark3: #44403c;
-  --mid: #78716c;
-  --muted: #a8a29e;
+  --mid: #5e5853;
+  --muted: #6f6862;
   --border: #e7e0d8;
   --surface: #fdfaf7;
   --surface2: #f5f0eb;
@@ -36,8 +36,8 @@
   --dark: #f5f2ee;
   --dark2: #e7e2dc;
   --dark3: #d6cfc7;
-  --mid: #a8a29e;
-  --muted: #78716c;
+  --mid: #b5aea8;
+  --muted: #9a938d;
   --border: #2f2a26;
   --surface: #1d1a17;
   --surface2: #141210;
@@ -69,6 +69,20 @@
   background-color: var(--surface);
   color: var(--dark3);
   border-color: var(--border);
+}
+
+[data-theme="dark"] .gk-btn-primary {
+  background-color: #b84400;
+  color: #ffffff;
+}
+
+[data-theme="dark"] .gk-btn-primary:hover:not(:disabled) {
+  background-color: #952f00;
+}
+
+[data-theme="dark"] .gk-input:focus {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px rgba(226, 109, 47, 0.28);
 }
 
 [data-theme="dark"] .gk-input {
@@ -112,7 +126,7 @@ body {
   background: var(--surface2);
   color: var(--dark);
   min-height: 100vh;
-  overflow-x: hidden;
+  overflow-x: clip;
   -webkit-font-smoothing: antialiased;
 }
 

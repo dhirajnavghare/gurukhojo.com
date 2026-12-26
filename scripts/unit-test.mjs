@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { stripTrailingComment } from "./migration-utils.mjs";
 
 // Core pure helpers imported directly from TypeScript source (Node 22+ strip-types)
 // plus inline checks for environment-independent logic.
@@ -86,20 +87,6 @@ function verifyTestJwt(token, secret) {
   );
   if (!claims.exp || claims.exp < Math.floor(Date.now() / 1000)) return null;
   return claims;
-}
-
-function stripTrailingComment(line) {
-  let inSingle = false;
-  let inDouble = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (ch === "'" && !inDouble && line[i - 1] !== "\\") inSingle = !inSingle;
-    else if (ch === '"' && !inSingle && line[i - 1] !== "\\") inDouble = !inDouble;
-    else if (!inSingle && !inDouble && ch === "-" && line[i + 1] === "-") {
-      return line.slice(0, i);
-    }
-  }
-  return line;
 }
 
 // ── Unit Tests ───────────────────────────────────────────────────────────────
@@ -238,6 +225,7 @@ test("Static repo hygiene: zero TODO/FIXME, zero `any`, zero dangerouslySetInner
     assert.equal(/dangerouslySetInnerHTML/.test(text), false, `Unsafe HTML in ${file}`);
     assert.equal(/\beval\s*\(/.test(text), false, `eval() in ${file}`);
     assert.equal(/:\s*any\b/.test(text), false, `TS any in ${file}`);
+    assert.equal(/\b(TODO|FIXME|HACK|XXX)\b/.test(text), false, `Leftover marker comment in ${file}`);
   }
 });
 

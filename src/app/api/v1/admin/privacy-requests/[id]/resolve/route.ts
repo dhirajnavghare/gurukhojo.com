@@ -52,10 +52,15 @@ export async function POST(
       return apiError("NOT_FOUND", "Privacy request not found.", 404);
     }
     const pr = reqRows[0];
+    if (pr.status === "COMPLETED" || pr.status === "REJECTED") {
+      await conn.rollback();
+      return apiError("CONFLICT", `Privacy request is already ${pr.status}.`, 409);
+    }
     let deletedDocs = 0;
     const keysToDelete: string[] = [];
     let erasedTutorId: string | null = null;
     let shouldInvalidateSearch = false;
+    let auditPayload: { userId: string; role: string; mobileHashPrefix: string } | null = null;
 
     if (status === "COMPLETED" && pr.request_type === "ERASURE" && pr.user_id) {
       const [uRows] = await conn.query<RowDataPacket[]>(
@@ -84,10 +89,14 @@ export async function POST(
               keysToDelete.push(String(doc.s3_key));
               deletedDocs += 1;
             }
+            await conn.query("DELETE FROM tutor_documents WHERE tutor_id = ?", [tutorId]);
+            await conn.query("DELETE FROM tutor_subjects WHERE tutor_id = ?", [tutorId]);
+            await conn.query("DELETE FROM tutor_service_areas WHERE tutor_id = ?", [tutorId]);
+            await conn.query("DELETE FROM tutor_busy_slots WHERE tutor_id = ?", [tutorId]);
             await conn.query(
               `UPDATE tutor_profiles
                SET bio = NULL, photo_s3_key = NULL, years_experience = NULL,
-                   is_verified = 0, agency_id = NULL, deleted_at = NOW(3)
+                   stream = NULL, is_verified = 0, agency_id = NULL, deleted_at = NOW(3)
                WHERE id = ?`,
               [tutorId]
             );
@@ -116,12 +125,30 @@ export async function POST(
               "UPDATE leads SET assigned_to_agency_id = NULL, agency_routed_at = NULL WHERE assigned_to_agency_id = ? AND status IN ('UNASSIGNED','ASSIGNED')",
               [agencyId]
             );
-            await conn.query("UPDATE agency_profiles SET deleted_at = NOW(3) WHERE id = ?", [agencyId]);
+            await conn.query(
+              `UPDATE agency_profiles
+               SET agency_name = CONCAT('DELETED_', LEFT(id, 8)),
+                   contact_person = 'REDACTED', address = NULL, gst_number = NULL,
+                   setup_token_hash = NULL, setup_expires_at = NULL, deleted_at = NOW(3)
+               WHERE id = ?`,
+              [agencyId]
+            );
+            const [agStaff] = await conn.query<RowDataPacket[]>(
+              "SELECT DISTINCT user_id FROM staff_permissions WHERE module_key = ?",
+              [`AGENCY:${agencyId}`]
+            );
+            if (agStaff.length > 0) {
+              const staffIds = agStaff.map((s) => String(s.user_id));
+              await conn.query("UPDATE users SET account_status = 'SUSPENDED' WHERE id IN (?) AND role = 'STAFF' AND deleted_at IS NULL", [staffIds]);
+              await conn.query("UPDATE sessions SET revoked_at = NOW(3) WHERE user_id IN (?) AND revoked_at IS NULL", [staffIds]);
+              await conn.query("DELETE FROM staff_permissions WHERE module_key = ?", [`AGENCY:${agencyId}`]);
+            }
           }
         } else if (u.role === "STAFF") {
           await conn.query("DELETE FROM staff_permissions WHERE user_id = ?", [u.id]);
         }
 
+        await conn.query("DELETE FROM notifications WHERE user_id = ?", [u.id]);
         await conn.query(
           `UPDATE users
            SET full_name = NULL, email = NULL, mobile = NULL,
@@ -130,27 +157,37 @@ export async function POST(
            WHERE id = ?`,
           [u.id]
         );
-
-        await writeAuditLog({
-          actorId: auth.user.sub,
-          action: u.role === "TUTOR" ? "TUTOR_PII_DELETED" : "STUDENT_PII_DELETED",
-          entityType: "users",
-          entityId: u.id,
-          newValue: { privacy_request_id: id, mobile_hash_prefix: mobileHash.slice(0, 12), deleted_docs: deletedDocs },
-          ipAddress: getClientIp(req),
-        });
+        auditPayload = {
+          userId: String(u.id),
+          role: String(u.role),
+          mobileHashPrefix: mobileHash.slice(0, 12),
+        };
       }
     }
 
     await conn.query("UPDATE privacy_requests SET status = ? WHERE id = ?", [status, id]);
     await conn.commit();
 
-    // Perform irreversible storage deletions, cache invalidation, and notifications only after commit
+    // Perform irreversible storage deletions, cache invalidation, audit log, and notifications strictly after commit
     for (const s3Key of keysToDelete) {
       await deletePrivateObject(s3Key);
     }
     if (shouldInvalidateSearch) {
       cacheInvalidatePrefix("search:tutors:");
+    }
+    if (auditPayload) {
+      await writeAuditLog({
+        actorId: auth.user.sub,
+        action: `${auditPayload.role}_PII_DELETED`,
+        entityType: "users",
+        entityId: auditPayload.userId,
+        newValue: {
+          privacy_request_id: id,
+          mobile_hash_prefix: auditPayload.mobileHashPrefix,
+          deleted_docs: deletedDocs,
+        },
+        ipAddress: getClientIp(req),
+      });
     }
     if (erasedTutorId) {
       await notifyMainAdmins(

@@ -132,6 +132,7 @@ export default function AdminTrustSafetyPage() {
   const [tuAgencyId, setTuAgencyId] = useState("");
   const [tuDirectAccess, setTuDirectAccess] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
@@ -216,6 +217,7 @@ export default function AdminTrustSafetyPage() {
     status: "WARNING_ISSUED" | "RESOLVED_NO_ACTION" | "SUSPENDED"
   ) => {
     setError(null);
+    setBusyId(id);
     const verified = Boolean(complaintVerified[id]);
     const note = (complaintNotes[id] || "").trim();
     try {
@@ -246,6 +248,8 @@ export default function AdminTrustSafetyPage() {
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Network error.");
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -587,7 +591,7 @@ export default function AdminTrustSafetyPage() {
       </div>
 
       {error && (
-        <div className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
+        <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
           {error}
         </div>
       )}
@@ -685,6 +689,7 @@ export default function AdminTrustSafetyPage() {
                     <div className="flex flex-wrap gap-2 pt-1">
                       <button
                         type="button"
+                        disabled={busyId === c.id}
                         onClick={() => resolveComplaint(c.id, "WARNING_ISSUED")}
                         className="gk-btn-primary gk-btn-sm"
                       >
@@ -692,6 +697,7 @@ export default function AdminTrustSafetyPage() {
                       </button>
                       <button
                         type="button"
+                        disabled={busyId === c.id}
                         onClick={() => resolveComplaint(c.id, "SUSPENDED")}
                         className="gk-btn-outline gk-btn-sm border-[var(--red)]/30 text-[var(--red)]"
                       >
@@ -699,6 +705,7 @@ export default function AdminTrustSafetyPage() {
                       </button>
                       <button
                         type="button"
+                        disabled={busyId === c.id}
                         onClick={() => resolveComplaint(c.id, "RESOLVED_NO_ACTION")}
                         className="gk-btn-outline gk-btn-sm"
                       >

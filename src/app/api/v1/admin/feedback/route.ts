@@ -10,6 +10,8 @@ import {
   writeAuditLog,
 } from "@/lib/server/auth";
 
+import { redactAadhaarDigits } from "@/lib/server/integrations";
+
 const VALID_STATUSES = new Set(["OPEN", "REVIEWED", "RESOLVED"]);
 
 export async function GET(req: NextRequest) {
@@ -37,7 +39,7 @@ export async function PATCH(req: NextRequest) {
     status?: string;
     admin_reply?: string;
   };
-  if (!id || !status || !VALID_STATUSES.has(status)) {
+  if (typeof id !== "string" || !id.trim() || !status || !VALID_STATUSES.has(status)) {
     return apiError("VALIDATION_ERROR", "Valid id and status (OPEN/REVIEWED/RESOLVED) required.", 400);
   }
   if (admin_reply !== undefined && (typeof admin_reply !== "string" || admin_reply.length > 1000)) {
@@ -49,7 +51,7 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ id: id || uuidv7(), status });
   }
   const hasReply = admin_reply !== undefined;
-  const cleanReply = hasReply ? admin_reply.trim() || null : null;
+  const cleanReply = hasReply ? redactAadhaarDigits(admin_reply.trim()) || null : null;
   const [upd] = hasReply
     ? await pool.query<ResultSetHeader>(
         "UPDATE feedback_items SET status = ?, admin_reply = ? WHERE id = ?",

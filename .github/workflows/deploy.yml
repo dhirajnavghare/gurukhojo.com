@@ -16,6 +16,7 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -51,6 +52,10 @@ jobs:
           BOOTSTRAP_ADMIN_NAME: ${{ secrets.BOOTSTRAP_ADMIN_NAME }}
         run: |
           if [ -z "$MYSQL_HOST" ] || [ -z "$MYSQL_USER" ] || [ -z "$MYSQL_DATABASE" ]; then
+            if [ "${{ vars.GITHUB_MANAGED_MIGRATIONS }}" = "true" ]; then
+              echo "::error::GITHUB_MANAGED_MIGRATIONS=true but MYSQL_* secrets are missing."
+              exit 1
+            fi
             echo "::warning::Skipping GitHub-side migrations: MYSQL_* secrets are not configured. Hostinger build hook (migrate.mjs --if-configured) remains responsible for deploy-time migrations. Backup status: Hostinger automated/manual backup required."
             echo "## Deployment Migration Report (production / main)" >> "$GITHUB_STEP_SUMMARY"
             echo "- Status: SKIPPED (GitHub MYSQL_* secrets not configured; Hostinger build runs migrations)" >> "$GITHUB_STEP_SUMMARY"
@@ -77,6 +82,10 @@ jobs:
           BOOTSTRAP_ADMIN_NAME: ${{ secrets.QA_BOOTSTRAP_ADMIN_NAME }}
         run: |
           if [ -z "$MYSQL_HOST" ] || [ -z "$MYSQL_USER" ] || [ -z "$MYSQL_DATABASE" ]; then
+            if [ "${{ vars.GITHUB_MANAGED_MIGRATIONS }}" = "true" ]; then
+              echo "::error::GITHUB_MANAGED_MIGRATIONS=true but QA_MYSQL_* secrets are missing."
+              exit 1
+            fi
             echo "::warning::Skipping GitHub-side staging migrations: QA_MYSQL_* secrets are not configured. Hostinger staging build hook remains responsible."
             echo "## Deployment Migration Report (staging / qa)" >> "$GITHUB_STEP_SUMMARY"
             echo "- Status: SKIPPED (GitHub QA_MYSQL_* secrets not configured; Hostinger build runs migrations)" >> "$GITHUB_STEP_SUMMARY"

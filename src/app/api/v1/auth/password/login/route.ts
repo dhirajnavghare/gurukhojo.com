@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
     email?: string;
     password?: string;
   };
-  const email = (body.email || "").trim().toLowerCase();
+  const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   const password = typeof body.password === "string" ? body.password : "";
   if (!EMAIL_RE.test(email) || !password || password.length > 128) {
     return apiError("VALIDATION_ERROR", "Valid email and password are required.", 400);
@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT id, role, account_status, mobile, email, email_verified, password_hash
      FROM users
-     WHERE email = ? AND deleted_at IS NULL
+     WHERE email = ? AND email_verified = 1 AND deleted_at IS NULL
      LIMIT 1`,
     [email]
   );

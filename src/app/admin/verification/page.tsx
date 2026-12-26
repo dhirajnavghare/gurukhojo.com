@@ -110,7 +110,7 @@ export default function AdminVerificationPage() {
       </div>
 
       {error && (
-        <div className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
+        <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
           {error}
         </div>
       )}
@@ -129,12 +129,16 @@ export default function AdminVerificationPage() {
             const subjects = Array.isArray(t.subjects) ? t.subjects : [];
             const areas = Array.isArray(t.service_areas) ? t.service_areas : [];
             const needsRedaction = t.ocr_status === "MANUAL_REDACTION_REQUIRED";
+            const incomplete = Number(t.profile_completeness) < 100;
             return (
               <div key={t.id} className="gk-card p-5 space-y-3">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <h2 className="text-base font-bold text-[var(--dark)]">{t.full_name}</h2>
+                      <StatusBadge variant={t.account_status === "WAITLIST" ? "purple" : "gray"}>
+                        {t.account_status.replace(/_/g, " ")}
+                      </StatusBadge>
                       {t.city_name && <StatusBadge variant="blue">{t.city_name}</StatusBadge>}
                       <StatusBadge variant={needsRedaction ? "amber" : "green"}>
                         {t.ocr_status || "VIRUS_SCAN_OK"}
@@ -193,7 +197,7 @@ export default function AdminVerificationPage() {
                 <div className="flex flex-wrap gap-2 pt-1">
                   <button
                     type="button"
-                    disabled={needsRedaction || busyId === t.id}
+                    disabled={needsRedaction || incomplete || busyId === t.id}
                     onClick={() => act(t.id, "APPROVE", t.full_name)}
                     className="gk-btn-primary text-xs disabled:opacity-50"
                   >
@@ -218,6 +222,11 @@ export default function AdminVerificationPage() {
                   {needsRedaction && (
                     <span className="text-[11px] text-[var(--amber)] self-center font-medium">
                       Complete manual redaction in /staff before approving.
+                    </span>
+                  )}
+                  {!needsRedaction && incomplete && (
+                    <span className="text-[11px] text-[var(--amber)] self-center font-medium">
+                      Profile completeness must be 100% before approving.
                     </span>
                   )}
                 </div>

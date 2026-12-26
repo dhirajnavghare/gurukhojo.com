@@ -10,7 +10,7 @@ import {
   writeAuditLog,
 } from "@/lib/server/auth";
 import { cacheInvalidatePrefix } from "@/lib/server/cache";
-import { notifyUserWithRetry, recomputeTutorCompleteness } from "@/lib/server/governance";
+import { isAreaAtDensityCap, notifyUserWithRetry, recomputeTutorCompleteness } from "@/lib/server/governance";
 import { redactAadhaarDigits } from "@/lib/server/integrations";
 
 /**
@@ -34,6 +34,9 @@ export async function POST(
   };
   if (decision !== "APPROVE" && decision !== "REJECT") {
     return apiError("VALIDATION_ERROR", "decision must be APPROVE or REJECT.", 400);
+  }
+  if (kind !== "profile" && kind !== "subject") {
+    return apiError("VALIDATION_ERROR", "kind must be profile or subject.", 400);
   }
 
   const cleanReviewNote =
@@ -70,12 +73,32 @@ export async function POST(
         await conn.rollback();
         return apiError("CONFLICT", "Request already processed.", 409);
       }
-      if (decision === "APPROVE" && reqRow.level_id) {
-        await conn.query("INSERT INTO subjects (id, level_id, name) VALUES (?, ?, ?)", [
-          uuidv7(),
-          reqRow.level_id,
-          reqRow.requested_name,
-        ]);
+      if (decision === "APPROVE") {
+        if (!reqRow.level_id) {
+          await conn.rollback();
+          return apiError("VALIDATION_ERROR", "Subject addition request requires a target level_id before approval.", 400);
+        }
+        const [lvExists] = await conn.query<RowDataPacket[]>(
+          "SELECT id FROM levels WHERE id = ? AND deleted_at IS NULL LIMIT 1",
+          [reqRow.level_id]
+        );
+        if (lvExists.length === 0) {
+          await conn.rollback();
+          return apiError("VALIDATION_ERROR", "Referenced level_id no longer exists.", 400);
+        }
+        try {
+          await conn.query("INSERT INTO subjects (id, level_id, name) VALUES (?, ?, ?)", [
+            uuidv7(),
+            reqRow.level_id,
+            reqRow.requested_name,
+          ]);
+        } catch (err) {
+          await conn.rollback();
+          if ((err as { code?: string }).code === "ER_DUP_ENTRY") {
+            return apiError("CONFLICT", `Subject "${reqRow.requested_name}" already exists under this level.`, 409);
+          }
+          throw err;
+        }
         cacheInvalidatePrefix("search:");
       }
       await conn.query(
@@ -130,16 +153,24 @@ export async function POST(
       }
       if (reqRow.field_name === "stream" && typeof parsedVal === "string") {
         const cleanStream = parsedVal.trim();
-        if (!cleanStream || cleanStream.length > 60) {
+        if (!cleanStream || cleanStream.length > 50) {
           await conn.rollback();
-          return apiError("VALIDATION_ERROR", "Stream value must be 1–60 characters.", 400);
+          return apiError("VALIDATION_ERROR", "Stream value must be 1–50 characters.", 400);
         }
         await conn.query("UPDATE tutor_profiles SET stream = ? WHERE id = ?", [
           cleanStream,
           reqRow.tutor_id,
         ]);
         await recomputeTutorCompleteness(conn, reqRow.tutor_id);
-      } else if (reqRow.field_name === "subjects" && Array.isArray(parsedVal)) {
+      } else if (reqRow.field_name === "subjects" || reqRow.field_name === "classes") {
+        if (!Array.isArray(parsedVal) || parsedVal.length === 0) {
+          await conn.rollback();
+          return apiError(
+            "VALIDATION_ERROR",
+            `Cannot auto-apply free-text ${reqRow.field_name} request. Update the tutor's catalog mapping directly or reject with a note.`,
+            400
+          );
+        }
         const seen = new Set<string>();
         const validPairs: Array<{ subject_id: string; level_id: string }> = [];
         for (const pair of parsedVal) {
@@ -175,6 +206,18 @@ export async function POST(
             "INSERT INTO tutor_subjects (id, tutor_id, subject_id, level_id) VALUES (?, ?, ?, ?)",
             [uuidv7(), reqRow.tutor_id, pair.subject_id, pair.level_id]
           );
+        }
+        // Check density caps against newly applied subjects and tutor's existing service areas.
+        const [tAreas] = await conn.query<RowDataPacket[]>(
+          "SELECT area_id FROM tutor_service_areas WHERE tutor_id = ?",
+          [reqRow.tutor_id]
+        );
+        for (const a of tAreas) {
+          const cap = await isAreaAtDensityCap(conn, reqRow.tutor_id, String(a.area_id));
+          if (cap.capped) {
+            await conn.rollback();
+            return apiError("SERVICE_AREA_CAP_REACHED", cap.detail || "Density cap reached for updated subjects.", 422);
+          }
         }
         await recomputeTutorCompleteness(conn, reqRow.tutor_id);
       }

@@ -13,7 +13,7 @@ Open-source, **privacy-first local tutor discovery platform** built with **Next.
 ## Key Features
 - **Anonymous Public Search** (`/search`) with 4-tier subject hierarchy filter, keyword search, sorting, `Available Only` toggle, and **anonymous side-by-side Tutor Compare** (shortlist up to 3 tutors in `localStorage` — no login needed).
 - **Light / Dark Mode** with warm accessible palettes and skip-to-content keyboard navigation.
-- **Privacy by Design**: coordinates (`lat`/`lng`) never leave the server; student contact details stay hidden until a tutor formally accepts; OTPs hashed with SHA-256 + salt; minor (`<18`) parental OTP consent flow.
+- **Privacy by Design**: coordinates (`lat`/`lng`) never leave the server; student contact details stay hidden until a tutor formally accepts; OTPs hashed with HMAC-SHA-256 (per-record salt + server secret); minor (`<18`) parental OTP consent flow.
 - **Complete Role Workspaces**: Public/Student, Tutor (4-step wizard, busy schedule, locked-field update requests), Agency (single-city roster, `direct_access` flag), Staff (interactive HTML5 canvas manual redaction queue), and Main Admin (KPI dashboard, verification, governance, settings, feedback, audit logs).
 - **Deploy-Time-Only Migrations** (`scripts/migrate.mjs`) with advisory locking, SHA-256 checksum drift checks, and `DELIMITER $$` trigger support.
 - **Full Legal & Compliance Pages**: `/privacy`, `/terms`, `/disclaimer`, `/acceptable-use`, `/intellectual-property`, `/data-rights`, `/contact`.
@@ -36,7 +36,8 @@ Open `http://localhost:3000`. Without `MYSQL_*` configured, local preview data i
 | `npm run build` | Build production bundle |
 | `npm run start` | Start production server |
 | `npm run typecheck` / `npm run lint` | TypeScript strict validation |
-| `npm run test:unit` | Run unit & hygiene tests (`node:test`) |
+| `npm run test:unit` | Run unit & hygiene tests (`node:test`, Node `>=22.18` for `.mts`) |
+| `npm run quality-gate` | Full pre-PR audit: npm audit, typecheck, lint, unit tests, E2E coverage, SQL dry-runs, build |
 | `npm run test:smoke` | Run the live HTTP smoke, auth, RBAC, CSRF, and security-header suite |
 | `npm run db:migrate:dry` | Parse & validate SQL migrations without connecting |
 | `npm run db:migrate:status` | Check applied vs pending migrations |

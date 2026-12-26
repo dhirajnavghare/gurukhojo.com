@@ -72,7 +72,9 @@ export default function TutorWizardPage() {
   // Step 2 (max 20 subjects)
   const [stream, setStream] = useState("Science");
   const [selectedSubjectKeys, setSelectedSubjectKeys] = useState<string[]>([]);
+  const [savedSubjectIds, setSavedSubjectIds] = useState<string[]>([]);
   const [reqSubjName, setReqSubjName] = useState("");
+  const [reqSubjLevelId, setReqSubjLevelId] = useState("");
   const [reqSubjReason, setReqSubjReason] = useState("");
   const [reqSubjBusy, setReqSubjBusy] = useState(false);
 
@@ -86,7 +88,11 @@ export default function TutorWizardPage() {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ requested_name: clean, reason: reqSubjReason.trim() || undefined }),
+        body: JSON.stringify({
+          requested_name: clean,
+          level_id: reqSubjLevelId || undefined,
+          reason: reqSubjReason.trim() || undefined,
+        }),
       });
       const body = await res.json().catch(() => null);
       if (!res.ok) {
@@ -94,6 +100,7 @@ export default function TutorWizardPage() {
         return;
       }
       setReqSubjName("");
+      setReqSubjLevelId("");
       setReqSubjReason("");
       showToast("Subject addition request sent to Main Admin for review.");
     } catch {
@@ -142,8 +149,14 @@ export default function TutorWizardPage() {
           setServerCompleteness(p.profile_completeness);
         }
         if (Array.isArray(p.subject_pairs)) {
-          setSelectedSubjectKeys(
-            p.subject_pairs.map((pair: { subject_id: string; level_id: string }) => `${pair.subject_id}|${pair.level_id}`)
+          const pairs = p.subject_pairs.map(
+            (pair: { subject_id: string; level_id: string }) => `${pair.subject_id}|${pair.level_id}`
+          );
+          setSelectedSubjectKeys(pairs);
+          setSavedSubjectIds(
+            Array.from(
+              new Set(p.subject_pairs.map((pair: { subject_id: string }) => String(pair.subject_id)))
+            )
           );
         }
         if (Array.isArray(p.service_area_ids)) {
@@ -342,6 +355,9 @@ export default function TutorWizardPage() {
         if (typeof body?.profile_completeness === "number") {
           setServerCompleteness(body.profile_completeness);
         }
+        if (step === 2 && !isVerified) {
+          setSavedSubjectIds(Array.from(new Set(selectedSubjectKeys.map((k) => k.split("|")[0]))));
+        }
         showToast(`Step ${step} saved.`);
       }
       setStep(targetStep);
@@ -396,7 +412,7 @@ export default function TutorWizardPage() {
       </div>
 
       {error && (
-        <div className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
+        <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
           {error}
         </div>
       )}
@@ -456,10 +472,11 @@ export default function TutorWizardPage() {
                 Step 1 — Personal Information (25%)
               </h2>
               <div>
-                <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                <label htmlFor="wizard-bio" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
                   Bio (Freely editable post-approval)
                 </label>
                 <textarea
+                  id="wizard-bio"
                   className="gk-input min-h-[100px]"
                   value={bio}
                   onChange={(e) => setBio(e.target.value)}
@@ -468,10 +485,11 @@ export default function TutorWizardPage() {
               </div>
               <div className="grid sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                  <label htmlFor="wizard-years" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
                     Years of Experience
                   </label>
                   <input
+                    id="wizard-years"
                     className="gk-input"
                     type="number"
                     min={0}
@@ -481,10 +499,10 @@ export default function TutorWizardPage() {
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                  <span className="text-xs font-semibold text-[var(--dark3)] block mb-1">
                     Profile Photo (JPEG / PNG)
-                  </label>
-                  <label className="gk-btn-outline w-full text-xs flex items-center justify-center gap-2 cursor-pointer">
+                  </span>
+                  <label htmlFor="wizard-photo" className="gk-btn-outline w-full text-xs flex items-center justify-center gap-2 cursor-pointer">
                     <FileUp className="w-3.5 h-3.5" />
                     {uploading === "OTHER"
                       ? "Uploading…"
@@ -492,9 +510,10 @@ export default function TutorWizardPage() {
                       ? "Photo Uploaded (Replace)"
                       : "Upload Photo"}
                     <input
+                      id="wizard-photo"
                       type="file"
                       accept="image/jpeg,image/png"
-                      className="hidden"
+                      className="sr-only"
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         if (file) uploadDocument(file, "OTHER");
@@ -518,10 +537,11 @@ export default function TutorWizardPage() {
                 </StatusBadge>
               </div>
               <div>
-                <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                <label htmlFor="wizard-stream" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
                   Stream
                 </label>
                 <select
+                  id="wizard-stream"
                   className="gk-input"
                   value={stream}
                   disabled={isVerified}
@@ -568,16 +588,38 @@ export default function TutorWizardPage() {
                 <div className="text-xs font-semibold text-[var(--dark3)]">
                   Missing a subject? Request it for Admin approval
                 </div>
-                <div className="grid sm:grid-cols-3 gap-2">
+                <div className="grid sm:grid-cols-4 gap-2">
                   <input
+                    aria-label="Requested subject name"
                     className="gk-input text-xs"
                     placeholder="e.g. Vedic Mathematics"
                     value={reqSubjName}
                     onChange={(e) => setReqSubjName(e.target.value)}
                   />
-                  <input
+                  <select
+                    aria-label="Class or level for requested subject"
                     className="gk-input text-xs"
-                    placeholder="Board / level note (optional)"
+                    value={reqSubjLevelId}
+                    onChange={(e) => setReqSubjLevelId(e.target.value)}
+                  >
+                    <option value="">Select class / level (opt.)</option>
+                    {Array.from(
+                      new Map(
+                        subjectOptions.map((o) => [
+                          o.level_id,
+                          o.label.split(" · ")[1] || o.level_id,
+                        ])
+                      ).entries()
+                    ).map(([lvlId, lvlLabel]) => (
+                      <option key={lvlId} value={lvlId}>
+                        {lvlLabel}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    aria-label="Reason or board note for requested subject"
+                    className="gk-input text-xs"
+                    placeholder="Board / note (optional)"
                     value={reqSubjReason}
                     onChange={(e) => setReqSubjReason(e.target.value)}
                   />
@@ -702,7 +744,7 @@ export default function TutorWizardPage() {
                     <input
                       type="file"
                       accept="image/jpeg,image/png,application/pdf"
-                      className="hidden"
+                      className="sr-only"
                       onChange={(e) => {
                         const f = e.target.files?.[0];
                         if (f) uploadDocument(f, govDocType);
@@ -715,6 +757,7 @@ export default function TutorWizardPage() {
                   </div>
                 </div>
                 <label
+                  htmlFor="wizard-edu-doc"
                   className={`p-4 rounded-xl border text-left space-y-1 cursor-pointer block ${
                     docCounts.edu >= 1
                       ? "bg-[var(--green-light)]/60 border-[var(--green)]/30"
@@ -734,10 +777,11 @@ export default function TutorWizardPage() {
                       : "Degree / Marksheet (JPEG/PNG/PDF)"}
                   </div>
                   <input
+                    id="wizard-edu-doc"
                     type="file"
                     disabled={isVerified}
                     accept="image/jpeg,image/png,application/pdf"
-                    className="hidden"
+                    className="sr-only"
                     onChange={(e) => {
                       const f = e.target.files?.[0];
                       if (f) uploadDocument(f, "DEGREE_CERTIFICATE");
@@ -745,8 +789,8 @@ export default function TutorWizardPage() {
                     }}
                   />
                 </label>
-                <label
-                  className={`p-4 rounded-xl border text-left space-y-1 cursor-pointer block ${
+                <div
+                  className={`p-4 rounded-xl border text-left space-y-2 ${
                     docCounts.hasPerSubjectProof
                       ? "bg-[var(--green-light)]/60 border-[var(--green)]/30"
                       : "bg-[var(--surface)] border-[var(--border)]"
@@ -763,9 +807,8 @@ export default function TutorWizardPage() {
                   {selectedSubjectKeys.length > 0 && (
                     <select
                       aria-label="Subject for qualification proof"
-                      className="gk-input text-xs h-9 mt-1"
+                      className="gk-input text-xs h-9"
                       value={qualSubjectId}
-                      onClick={(e) => e.stopPropagation()}
                       onChange={(e) => setQualSubjectId(e.target.value)}
                     >
                       <option value="">Link to specific subject (recommended)</option>
@@ -778,24 +821,31 @@ export default function TutorWizardPage() {
                               subjectOptions.find((o) => o.subject_id === sid)?.label.split(" · ")[0] || sid,
                             ])
                         ).entries()
-                      ).map(([sid, label]) => (
-                        <option key={sid} value={sid}>
-                          {label}
-                        </option>
-                      ))}
+                      ).map(([sid, label]) => {
+                        const isSaved = savedSubjectIds.includes(sid);
+                        return (
+                          <option key={sid} value={sid} disabled={!isSaved}>
+                            {isSaved ? label : `${label} (Save Step 2 first)`}
+                          </option>
+                        );
+                      })}
                     </select>
                   )}
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,application/pdf"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) uploadDocument(f, "SUBJECT_QUALIFICATION");
-                      e.target.value = "";
-                    }}
-                  />
-                </label>
+                  <label htmlFor="wizard-subj-doc" className="gk-btn-outline gk-btn-sm w-full cursor-pointer">
+                    Choose JPEG / PNG / PDF
+                    <input
+                      id="wizard-subj-doc"
+                      type="file"
+                      accept="image/jpeg,image/png,application/pdf"
+                      className="sr-only"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) uploadDocument(f, "SUBJECT_QUALIFICATION");
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                </div>
               </div>
               {docs.length > 0 && (
                 <div className="space-y-1.5 pt-2">
@@ -837,16 +887,23 @@ export default function TutorWizardPage() {
                 {saving ? "Saving…" : "Save & Next Step"}
               </button>
             ) : (
-              <button
-                type="button"
-                disabled={saving || computedCompleteness < 100}
-                onClick={handleSubmitForVerification}
-                className="gk-btn-primary text-xs disabled:opacity-50"
-              >
-                {saving
-                  ? "Submitting…"
-                  : `Submit for Verification (${computedCompleteness}%)`}
-              </button>
+              <div className="flex flex-col items-end gap-1">
+                {computedCompleteness === 100 && (serverCompleteness ?? 0) < 100 && (
+                  <span className="text-[11px] text-[var(--amber)] font-medium">
+                    Save any edited steps first so the server reaches 100%.
+                  </span>
+                )}
+                <button
+                  type="button"
+                  disabled={saving || (serverCompleteness ?? 0) < 100}
+                  onClick={handleSubmitForVerification}
+                  className="gk-btn-primary text-xs disabled:opacity-50"
+                >
+                  {saving
+                    ? "Submitting…"
+                    : `Submit for Verification (${serverCompleteness ?? computedCompleteness}%)`}
+                </button>
+              </div>
             )}
           </div>
         </div>

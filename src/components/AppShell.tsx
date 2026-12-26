@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
@@ -131,12 +131,24 @@ const PUBLIC_LINKS = [
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { role, setRole, userName, signOut, notifications, markAllRead } = useRole();
+  const { role, setRole, userName, staffPermissions, signOut, notifications, markAllRead } = useRole();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [roleOpen, setRoleOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">("light");
+  const roleMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!roleOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (roleMenuRef.current && !roleMenuRef.current.contains(e.target as Node)) {
+        setRoleOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onOutside);
+    return () => document.removeEventListener("mousedown", onOutside);
+  }, [roleOpen]);
 
   useEffect(() => {
     try {
@@ -173,9 +185,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const unread = notifications.filter((n) => !n.is_read).length;
   const meta = ROLE_META[role];
-  const navItems = ROLE_NAV[role];
   const showRoleSwitcher = process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true";
   const inWorkspace = isWorkspaceRoute(pathname);
+
+  const navItems = useMemo(() => {
+    const base = ROLE_NAV[role];
+    if (role !== "STAFF" || showRoleSwitcher) return base;
+    const isAgencyStaff = staffPermissions.some((p) => p.startsWith("AGENCY:"));
+    const has = (key: string) => staffPermissions.includes(key);
+    return base.filter((item) => {
+      if (!item.href) return true;
+      if (item.href === "/agency") return isAgencyStaff;
+      if (item.href === "/staff" || item.href === "/admin/verification") {
+        return !isAgencyStaff && has("DOC_VERIFICATION");
+      }
+      if (item.href === "/admin/leads") {
+        return !isAgencyStaff && (has("STUDENT_LEADS") || has("TUTOR_LEADS"));
+      }
+      if (item.href === "/admin/feedback") {
+        return !isAgencyStaff && has("FEEDBACK_MGMT");
+      }
+      return true;
+    });
+  }, [role, staffPermissions, showRoleSwitcher]);
 
   const handleSelectRole = (nextRole: UserRole) => {
     setRole(nextRole);
@@ -254,10 +286,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {/* Right controls */}
             <div className="flex items-center gap-2">
               {showRoleSwitcher && (
-                <div className="relative hidden sm:block">
+                <div ref={roleMenuRef} className="relative hidden sm:block">
                   <button
                     type="button"
                     aria-expanded={roleOpen}
+                    aria-haspopup="menu"
                     onClick={() => setRoleOpen((v) => !v)}
                     className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] text-xs font-semibold text-[var(--dark3)] cursor-pointer"
                   >
@@ -266,13 +299,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <ChevronDown className="w-3.5 h-3.5" />
                   </button>
                   {roleOpen && (
-                    <div className="absolute right-0 mt-2 w-52 rounded-xl bg-[var(--white)] border border-[var(--border)] shadow-xl overflow-hidden z-50">
+                    <div role="menu" className="absolute right-0 mt-2 w-52 rounded-xl bg-[var(--white)] border border-[var(--border)] shadow-xl overflow-hidden z-50">
                       <div className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--mid)] bg-[var(--surface)] border-b border-[var(--border)]">
                         Switch Role Preview
                       </div>
                       {ALL_ROLES.map((r) => (
                         <button
                           key={r}
+                          role="menuitem"
                           type="button"
                           onClick={() => handleSelectRole(r)}
                           className="w-full flex items-center gap-2 px-3 py-2 text-left text-xs hover:bg-[var(--surface2)] cursor-pointer"
@@ -444,7 +478,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           type="button"
           aria-expanded={sidebarOpen}
           onClick={() => setSidebarOpen((v) => !v)}
-          className="lg:hidden p-2 rounded-lg hover:bg-[var(--surface2)] text-[var(--dark3)]"
+          className="lg:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-[var(--surface2)] text-[var(--dark3)]"
           aria-label="Toggle navigation"
         >
           {sidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}

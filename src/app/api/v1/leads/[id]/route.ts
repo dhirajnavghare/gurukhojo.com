@@ -85,20 +85,36 @@ export async function DELETE(
     return apiError("FORBIDDEN", "You can only cancel your own lead.", 403);
   }
 
-  const [result] = await pool.query<ResultSetHeader>(
-    "UPDATE leads SET status = 'CLOSED', close_reason = 'STUDENT_CANCELLED', closed_at = NOW(3) WHERE id = ? AND status IN ('UNASSIGNED','ASSIGNED')",
-    [id]
-  );
-  if (result.affectedRows === 0) {
-    return apiError(
-      "CONFLICT",
-      "Only UNASSIGNED or ASSIGNED leads can be cancelled.",
-      409
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [result] = await conn.query<ResultSetHeader>(
+      "UPDATE leads SET status = 'CLOSED', close_reason = 'STUDENT_CANCELLED', closed_at = NOW(3) WHERE id = ? AND status IN ('UNASSIGNED','ASSIGNED')",
+      [id]
     );
+    if (result.affectedRows === 0) {
+      await conn.rollback();
+      return apiError(
+        "CONFLICT",
+        "Only UNASSIGNED or ASSIGNED leads can be cancelled.",
+        409
+      );
+    }
+    await conn.query(
+      "UPDATE lead_assignments SET status = 'TIMEOUT' WHERE lead_id = ? AND status = 'ASSIGNED'",
+      [id]
+    );
+    await conn.query(
+      "INSERT INTO lead_events (id, lead_id, event_type, actor_id, payload) VALUES (?, ?, 'CLOSED', ?, ?)",
+      [uuidv7(), id, auth.user.sub, JSON.stringify({ close_reason: "STUDENT_CANCELLED" })]
+    );
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback();
+    console.error("[LEAD:CANCEL_ERROR]", err instanceof Error ? err.message : err);
+    return apiError("INTERNAL_ERROR", "Unable to cancel lead.", 500);
+  } finally {
+    conn.release();
   }
-  await pool.query(
-    "INSERT INTO lead_events (id, lead_id, event_type, actor_id, payload) VALUES (?, ?, 'CLOSED', ?, ?)",
-    [uuidv7(), id, auth.user.sub, JSON.stringify({ close_reason: "STUDENT_CANCELLED" })]
-  );
   return NextResponse.json({ id, status: "CLOSED" });
 }

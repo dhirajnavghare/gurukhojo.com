@@ -41,6 +41,8 @@ jobs:
         run: npm run db:migrate:dry && npm run db:verify:static && npm run db:seed:dry && npm run db:bootstrap-admin:dry
 
       - name: Build production bundle
+        env:
+          NEXT_PUBLIC_USE_MOCK_FALLBACK: "true"
         run: npm run build
 
       - name: Live smoke tests
@@ -57,10 +59,19 @@ jobs:
           PORT=3099 npx next start -p 3099 >/tmp/gk-ci.log 2>&1 &
           PID=$!
           trap "kill $PID 2>/dev/null || true" EXIT
+          READY=0
           for i in $(seq 1 30); do
-            curl -fsS http://127.0.0.1:3099/api/health >/dev/null 2>&1 && break
+            if curl -fsS http://127.0.0.1:3099/api/health >/dev/null 2>&1; then
+              READY=1
+              break
+            fi
             sleep 0.5
           done
+          if [ "$READY" -ne 1 ]; then
+            echo "::error::Next.js smoke server failed to become ready"
+            cat /tmp/gk-ci.log || true
+            exit 1
+          fi
           BASE_URL=http://127.0.0.1:3099 npm run test:smoke
 
   mysql-integration:
@@ -206,10 +217,19 @@ jobs:
           PORT=3098 npx next start -H 127.0.0.1 -p 3098 >/tmp/gk-mysql-disabled.log 2>&1 &
           PID_DISABLED=$!
           trap "kill $PID_DISABLED 2>/dev/null || true; kill \${PID_ENABLED:-} 2>/dev/null || true" EXIT
+          READY=0
           for i in $(seq 1 30); do
-            curl -fsS http://127.0.0.1:3098/api/health >/dev/null 2>&1 && break
+            if curl -fsS http://127.0.0.1:3098/api/health >/dev/null 2>&1; then
+              READY=1
+              break
+            fi
             sleep 0.5
           done
+          if [ "$READY" -ne 1 ]; then
+            echo "::error::Disabled-mode server failed to become ready"
+            cat /tmp/gk-mysql-disabled.log || true
+            exit 1
+          fi
           HEALTH=$(curl -fsS http://127.0.0.1:3098/api/health)
           echo "$HEALTH"
           echo "$HEALTH" | grep -q '"db":"connected"'
@@ -230,8 +250,60 @@ jobs:
           MSG91_AUTH_KEY=ci-only-dummy-msg91-key \
           PORT=3099 npx next start -H 127.0.0.1 -p 3099 >/tmp/gk-mysql-ci.log 2>&1 &
           PID_ENABLED=$!
+          READY_EN=0
           for i in $(seq 1 30); do
-            curl -fsS http://127.0.0.1:3099/api/health >/dev/null 2>&1 && break
+            if curl -fsS http://127.0.0.1:3099/api/health >/dev/null 2>&1; then
+              READY_EN=1
+              break
+            fi
             sleep 0.5
           done
+          if [ "$READY_EN" -ne 1 ]; then
+            echo "::error::Enabled-mode server failed to become ready"
+            cat /tmp/gk-mysql-ci.log || true
+            exit 1
+          fi
           BASE_URL=http://127.0.0.1:3099 npm run test:smoke
+
+  mariadb-integration:
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:10.6
+        env:
+          MARIADB_ROOT_PASSWORD: root_ci_password
+          MARIADB_DATABASE: gurukhojo_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+    env:
+      MYSQL_HOST: 127.0.0.1
+      MYSQL_PORT: "3306"
+      MYSQL_USER: root
+      MYSQL_PASSWORD: root_ci_password
+      MYSQL_DATABASE: gurukhojo_ci
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Apply migrations, seed, and verify schema on MariaDB 10.6
+        run: |
+          node scripts/migrate.mjs --report=mariadb-migration-report.json
+          node scripts/migrate.mjs
+          npm run db:seed
+          npm run db:seed
+          npm run db:migrate:status -- --strict
+          node scripts/schema-verify.mjs --report=mariadb-schema-report.json

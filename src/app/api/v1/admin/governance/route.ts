@@ -24,14 +24,14 @@ export async function GET(req: NextRequest) {
     `SELECT c.id, c.name, c.state, c.is_active,
             (SELECT COUNT(*) FROM areas a WHERE a.city_id = c.id AND a.is_active = 1) AS area_count,
             (SELECT COUNT(*) FROM tutor_profiles tp JOIN users u ON u.id = tp.user_id WHERE tp.city_id = c.id AND tp.deleted_at IS NULL AND u.account_status = 'ACTIVE' AND tp.is_verified = 1) AS active_tutors
-     FROM cities c ORDER BY c.name`
+     FROM cities c ORDER BY c.name LIMIT 200`
   );
   const [caps] = await pool.query<RowDataPacket[]>(
     `SELECT dc.id, dc.subject_id, dc.level_id, s.name AS subject_name, l.name AS level_name, dc.pincode, dc.max_tutors
      FROM tutor_density_caps dc
      JOIN subjects s ON s.id = dc.subject_id
      JOIN levels l ON l.id = dc.level_id
-     ORDER BY s.name, dc.pincode`
+     ORDER BY s.name, dc.pincode LIMIT 200`
   );
   const [agencies] = await pool.query<RowDataPacket[]>(
     `SELECT ap.id, ap.agency_name, ap.contact_person, c.name AS city_name, ap.gst_number,
@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
      FROM agency_profiles ap
      JOIN users u ON u.id = ap.user_id
      LEFT JOIN cities c ON c.id = ap.city_id
-     WHERE ap.deleted_at IS NULL`
+     WHERE ap.deleted_at IS NULL LIMIT 200`
   );
   return NextResponse.json({ cities, caps, agencies });
 }
@@ -62,10 +62,17 @@ export async function POST(req: NextRequest) {
     }
     const stateName = typeof data.state === "string" && data.state.trim() ? data.state.trim().slice(0, 100) : null;
     const id = uuidv7();
-    await pool.query(
-      "INSERT INTO cities (id, name, state, is_active, created_by) VALUES (?, ?, ?, ?, ?)",
-      [id, cityName, stateName, data.is_active ? 1 : 0, auth.user.sub]
-    );
+    try {
+      await pool.query(
+        "INSERT INTO cities (id, name, state, is_active, created_by) VALUES (?, ?, ?, ?, ?)",
+        [id, cityName, stateName, data.is_active === true ? 1 : 0, auth.user.sub]
+      );
+    } catch (err) {
+      if ((err as { code?: string }).code === "ER_DUP_ENTRY") {
+        return apiError("CONFLICT", `City "${cityName}" already exists.`, 409);
+      }
+      throw err;
+    }
     cacheInvalidatePrefix("search:");
     await writeAuditLog({
       actorId: auth.user.sub,
@@ -106,7 +113,7 @@ export async function POST(req: NextRequest) {
       return apiError("VALIDATION_ERROR", "Valid subject_id, level_id, 6-digit pincode, and max_tutors (1-500) are required.", 400);
     }
     const [pairRows] = await pool.query<RowDataPacket[]>(
-      "SELECT id FROM subjects WHERE id = ? AND level_id = ? LIMIT 1",
+      "SELECT id FROM subjects WHERE id = ? AND level_id = ? AND deleted_at IS NULL LIMIT 1",
       [data.subject_id, data.level_id]
     );
     if (pairRows.length === 0) {

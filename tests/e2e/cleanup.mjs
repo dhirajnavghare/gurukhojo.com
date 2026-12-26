@@ -42,9 +42,14 @@ async function main() {
       }
     })();
 
-    if (host === "gurukhojo.com" || host === "www.gurukhojo.com") {
+    if (
+      process.env.QA_ENV === "production" ||
+      !host ||
+      host === "gurukhojo.com" ||
+      host === "www.gurukhojo.com"
+    ) {
       entry.status = "FAILED";
-      entry.note = "Refusing automated cleanup write against production host.";
+      entry.note = "Refusing automated cleanup write against production or invalid host.";
       failures += 1;
       continue;
     }

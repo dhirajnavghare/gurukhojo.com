@@ -74,13 +74,23 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  if (body.method === "notifications/initialized") {
+    return new NextResponse(null, { status: 202 });
+  }
+
+  if (body.method === "ping") {
+    return NextResponse.json({ jsonrpc: "2.0", id, result: {} });
+  }
+
   if (body.method === "tools/list") {
     return NextResponse.json({ jsonrpc: "2.0", id, result: { tools: MCP_TOOLS } });
   }
 
   if (body.method === "tools/call") {
     const toolName = body.params?.name;
-    const args = body.params?.arguments ?? {};
+    const rawArgs = body.params?.arguments;
+    const args =
+      rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? rawArgs : {};
     const forwardHeaders = new Headers();
     const fwdFor = req.headers.get("x-forwarded-for");
     const realIp = req.headers.get("x-real-ip");

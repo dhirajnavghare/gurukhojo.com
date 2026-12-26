@@ -125,6 +125,7 @@ export function verifyJwt(token: string): JwtClaims | null {
       typeof claims.role !== "string" ||
       !VALID_ROLES.has(claims.role as UserRole) ||
       typeof claims.exp !== "number" ||
+      !Number.isFinite(claims.exp) ||
       claims.exp < Math.floor(Date.now() / 1000)
     ) {
       return null;
@@ -216,7 +217,7 @@ export async function getAuthUser(req: NextRequest): Promise<JwtClaims | null> {
   if (claims.role === "AGENCY_ADMIN") {
     pool
       .query(
-        "UPDATE agency_profiles SET last_active_at = NOW(3) WHERE user_id = ?",
+        "UPDATE agency_profiles SET last_active_at = NOW(3) WHERE user_id = ? AND deleted_at IS NULL",
         [claims.sub]
       )
       .catch(() => {});
@@ -276,6 +277,23 @@ export async function requireStaffPermission(
     };
   }
   return auth;
+}
+
+export async function hasStaffModulePermission(
+  pool: NonNullable<ReturnType<typeof getMysqlPool>>,
+  userId: string,
+  moduleKey:
+    | "DOC_VERIFICATION"
+    | "COMPLAINT_MGMT"
+    | "STUDENT_LEADS"
+    | "TUTOR_LEADS"
+    | "FEEDBACK_MGMT"
+): Promise<boolean> {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    "SELECT module_key FROM staff_permissions WHERE user_id = ? AND module_key = ? LIMIT 1",
+    [userId, moduleKey]
+  );
+  return rows.length > 0;
 }
 
 /** Return the scoped agency ID if a STAFF user has an `AGENCY:<id>` permission row, else null. */
@@ -340,9 +358,16 @@ export async function resolveAgencyScope(
       error: apiError("FORBIDDEN", "Staff account is not scoped to an agency.", 403),
     };
   }
-  const agencyId = String(permRows[0].module_key).slice("AGENCY:".length);
+  const agencyId = String(permRows[0].module_key).slice("AGENCY:".length).trim();
   if (!agencyId) {
     return { error: apiError("FORBIDDEN", "Invalid agency staff scope.", 403) };
+  }
+  const [activeAgency] = await pool.query<RowDataPacket[]>(
+    "SELECT id FROM agency_profiles WHERE id = ? AND deleted_at IS NULL LIMIT 1",
+    [agencyId]
+  );
+  if (activeAgency.length === 0) {
+    return { error: apiError("FORBIDDEN", "Assigned agency is no longer active.", 403) };
   }
   return { user: auth.user, agencyId, isAgencyAdmin: false };
 }

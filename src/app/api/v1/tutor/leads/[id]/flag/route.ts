@@ -62,20 +62,32 @@ export async function POST(
      JOIN student_requirements sr ON sr.id = l.requirement_id
      JOIN lead_assignments la ON la.lead_id = l.id
      JOIN tutor_profiles tp ON tp.id = la.tutor_id
-     WHERE l.id = ? AND tp.user_id = ? AND l.deleted_at IS NULL
+     WHERE l.id = ? AND tp.user_id = ? AND la.status IN ('ASSIGNED','ACCEPTED') AND l.deleted_at IS NULL
      LIMIT 1`,
     [leadId, auth.user.sub]
   );
   if (rows.length === 0) {
-    return apiError("FORBIDDEN", "Lead not found or not assigned to your account.", 403);
+    return apiError("FORBIDDEN", "Active lead assignment not found for your account.", 403);
+  }
+
+  // Prevent the same tutor from flagging the same lead repeatedly to auto-block a student.
+  const [dupFlag] = await pool.query<RowDataPacket[]>(
+    `SELECT id FROM lead_events
+     WHERE lead_id = ? AND event_type = 'ABUSE_FLAGGED' AND actor_id = ?
+     LIMIT 1`,
+    [leadId, auth.user.sub]
+  );
+  if (dupFlag.length > 0) {
+    return apiError("CONFLICT", "You have already flagged this lead for Main Admin review.", 409);
   }
 
   const lead = rows[0];
+  // Only reset processing_state on UNASSIGNED/ASSIGNED leads; never corrupt ACCEPTED/CONVERTED/CLOSED states.
   await pool.query(
     `UPDATE leads
-     SET admin_notes = CONCAT(COALESCE(admin_notes, ''), '\n[ABUSE_FLAGGED:', ?, ']', IF(? <> '', CONCAT(' ', ?), '')),
-         processing_state = 'PENDING',
-         processing_lock = NULL
+     SET admin_notes = LEFT(CONCAT(COALESCE(admin_notes, ''), '\n[ABUSE_FLAGGED:', ?, ']', IF(? <> '', CONCAT(' ', ?), '')), 4000),
+         processing_state = IF(status IN ('UNASSIGNED','ASSIGNED'), 'PENDING', processing_state),
+         processing_lock = IF(status IN ('UNASSIGNED','ASSIGNED'), NULL, processing_lock)
      WHERE id = ?`,
     [category, cleanNote, cleanNote, leadId]
   );
@@ -84,17 +96,23 @@ export async function POST(
     [uuidv7(), leadId, auth.user.sub, JSON.stringify({ category, note: cleanNote || null })]
   );
 
+  // Only count distinct leads/actors toward auto-blocking a student contact.
   const abuseTarget = lead.contact_mobile
     ? String(lead.contact_mobile)
     : lead.contact_email
     ? String(lead.contact_email)
     : "";
   if (abuseTarget) {
-    const [[prev]] = await pool.query<RowDataPacket[]>(
-      "SELECT flag_count FROM abuse_flags WHERE entity_type = 'mobile' AND entity_value = ? LIMIT 1",
-      [abuseTarget]
+    const [[distinctFlags]] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(DISTINCT le.actor_id) AS cnt
+       FROM lead_events le
+       JOIN leads l ON l.id = le.lead_id
+       JOIN student_requirements sr ON sr.id = l.requirement_id
+       WHERE le.event_type = 'ABUSE_FLAGGED'
+         AND (sr.contact_mobile = ? OR sr.contact_email = ?)`,
+      [abuseTarget, abuseTarget]
     );
-    const willBlock = Number(prev?.flag_count ?? 0) + 1 >= 2;
+    const willBlock = Number(distinctFlags?.cnt ?? 0) >= 2;
     await recordAbuseFlag({
       entityType: "mobile",
       entityValue: abuseTarget,

@@ -10,7 +10,7 @@ import {
   writeAuditLog,
 } from "@/lib/server/auth";
 import { cacheInvalidatePrefix } from "@/lib/server/cache";
-import { notifyUserWithRetry } from "@/lib/server/governance";
+import { isTutorAtDensityCap, notifyUserWithRetry } from "@/lib/server/governance";
 import { redactAadhaarDigits } from "@/lib/server/integrations";
 
 /** POST /api/v1/admin/tutors/[id]/suspend — Suspend or reinstate a tutor (§18.5.3). */
@@ -60,10 +60,11 @@ export async function POST(
   }
 
   const [tp] = await pool.query<RowDataPacket[]>(
-    `SELECT tp.user_id, tp.availability_status, tp.consecutive_ignores, tp.response_penalty_active,
+    `SELECT tp.user_id, tp.is_verified, tp.profile_completeness, tp.availability_status,
+            tp.consecutive_ignores, tp.response_penalty_active,
             u.account_status, u.mobile, u.email
      FROM tutor_profiles tp JOIN users u ON u.id = tp.user_id
-     WHERE tp.id = ? AND tp.deleted_at IS NULL LIMIT 1`,
+     WHERE tp.id = ? AND tp.deleted_at IS NULL AND u.deleted_at IS NULL LIMIT 1`,
     [id]
   );
   if (tp.length === 0) return apiError("TUTOR_NOT_FOUND", "Tutor not found.", 404);
@@ -118,14 +119,22 @@ export async function POST(
     return NextResponse.json({ tutor_id: id, availability_status: nextAvail });
   }
 
-  if (action === "REINSTATE" && String(tp[0].account_status) !== "SUSPENDED") {
-    return apiError(
-      "CONFLICT",
-      "Only SUSPENDED tutors can be reinstated. Use the verification queue to approve pending or rejected tutors.",
-      409
-    );
+  let nextStatus = "SUSPENDED";
+  if (action === "REINSTATE") {
+    if (String(tp[0].account_status) !== "SUSPENDED") {
+      return apiError(
+        "CONFLICT",
+        "Only SUSPENDED tutors can be reinstated. Use the verification queue to approve pending or rejected tutors.",
+        409
+      );
+    }
+    if (Boolean(tp[0].is_verified)) {
+      const capped = await isTutorAtDensityCap(pool, id);
+      nextStatus = capped ? "WAITLIST" : "ACTIVE";
+    } else {
+      nextStatus = Number(tp[0].profile_completeness) >= 100 ? "UNDER_REVIEW" : "PENDING";
+    }
   }
-  const nextStatus = action === "SUSPEND" ? "SUSPENDED" : "ACTIVE";
   await pool.query("UPDATE users SET account_status = ? WHERE id = ?", [nextStatus, tp[0].user_id]);
   if (action === "SUSPEND") {
     await pool.query("UPDATE sessions SET revoked_at = NOW(3) WHERE user_id = ? AND revoked_at IS NULL", [tp[0].user_id]);

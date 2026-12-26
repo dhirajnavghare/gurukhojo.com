@@ -156,10 +156,11 @@ export default class QaMarkdownReporter implements Reporter {
       ``
     );
 
+    const prefix = process.env.QA_REPORT_PREFIX || "";
     const reportMd = lines.join("\n");
-    fs.writeFileSync(path.join(outDir, "report.md"), reportMd);
+    fs.writeFileSync(path.join(outDir, `${prefix}report.md`), reportMd);
     fs.writeFileSync(
-      path.join(outDir, "summary.json"),
+      path.join(outDir, `${prefix}summary.json`),
       JSON.stringify({ verdict, counts, ledgerCount: ledgerEntries.length, leftBehind: leftBehind.length, baseUrl: this.baseUrl }, null, 2)
     );
   }

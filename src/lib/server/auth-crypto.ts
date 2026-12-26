@@ -57,7 +57,12 @@ export function safeEqual(a: string, b: string): boolean {
 /** Validate safe relative post-login redirect paths (blocks open redirects). */
 export function sanitizeRedirectPath(nextPath: string | null | undefined, fallback = "/"): string {
   if (!nextPath) return fallback;
-  if (!nextPath.startsWith("/") || nextPath.startsWith("//") || nextPath.includes("\\")) {
+  if (
+    !nextPath.startsWith("/") ||
+    nextPath.startsWith("//") ||
+    nextPath.includes("\\") ||
+    /[\x00-\x1f\x7f]/.test(nextPath)
+  ) {
     return fallback;
   }
   return nextPath;
