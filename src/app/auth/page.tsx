@@ -109,6 +109,9 @@ function AuthPageContent() {
   const isMinor =
     requireGuardian &&
     (declaredAge.trim() === "" || !Number.isFinite(Number(declaredAge)) || Number(declaredAge) < 18);
+  const isRegistrationOrLead = purpose === "LEAD_SUBMIT" || purpose === "REGISTRATION";
+  const needsGuardianStep = purpose === "LEAD_SUBMIT" && isMinor;
+  const stepperSteps = needsGuardianStep ? [1, 2, 3] : [1, 2];
   const studentRegEnabled = caps
     ? isPreview || caps.auth_mode === "DISABLED" || caps.features.student_registration !== false
     : true;
@@ -244,13 +247,17 @@ function AuthPageContent() {
           : {}),
         otp_code: otp.trim(),
         purpose,
-        consent_accepted: consent,
-        declared_age: Number(declaredAge),
-        guardian_mobile: isMinor && channel === "SMS" ? guardianMobile.trim() : undefined,
-        guardian_email: isMinor && channel === "EMAIL" ? guardianEmail.trim().toLowerCase() : undefined,
-        guardian_channel: isMinor ? channel : undefined,
-        guardian_otp_code: isMinor ? guardianOtp.trim() : undefined,
-        full_name: fullName.trim() || undefined,
+        consent_accepted: isRegistrationOrLead ? consent : false,
+        ...(isRegistrationOrLead
+          ? {
+              declared_age: Number(declaredAge),
+              full_name: fullName.trim() || undefined,
+            }
+          : {}),
+        guardian_mobile: needsGuardianStep && channel === "SMS" ? guardianMobile.trim() : undefined,
+        guardian_email: needsGuardianStep && channel === "EMAIL" ? guardianEmail.trim().toLowerCase() : undefined,
+        guardian_channel: needsGuardianStep ? channel : undefined,
+        guardian_otp_code: needsGuardianStep ? guardianOtp.trim() : undefined,
       });
       const mappedRole = (res.role as UserRole) || "STUDENT";
       setRole(mappedRole);
@@ -439,7 +446,7 @@ function AuthPageContent() {
       {/* Stepper */}
       {authView === "OTP" && (
       <div className="flex items-center justify-center gap-3 text-xs font-semibold">
-        {[1, 2, 3].map((n) => (
+        {stepperSteps.map((n) => (
           <div
             key={n}
             className={`flex items-center gap-1.5 ${
@@ -797,51 +804,67 @@ function AuthPageContent() {
               )
             )}
 
-            <div className="grid sm:grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="auth-full-name" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
-                  Full Name (Optional)
-                </label>
-                <input
-                  id="auth-full-name"
-                  className="gk-input"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="e.g. Aarav Mehta"
-                />
-              </div>
-              <div>
-                <label htmlFor="auth-age" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
-                  Declared Age
-                </label>
-                <input
-                  id="auth-age"
-                  className="gk-input"
-                  type="number"
-                  min={5}
-                  max={99}
-                  value={declaredAge}
-                  onChange={(e) => setDeclaredAge(e.target.value)}
-                />
-              </div>
-            </div>
+            {isRegistrationOrLead ? (
+              <>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="auth-full-name" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                      Full Name (Optional)
+                    </label>
+                    <input
+                      id="auth-full-name"
+                      className="gk-input"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="e.g. Aarav Mehta"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="auth-age" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                      Declared Age
+                    </label>
+                    <input
+                      id="auth-age"
+                      className="gk-input"
+                      type="number"
+                      min={5}
+                      max={99}
+                      value={declaredAge}
+                      onChange={(e) => setDeclaredAge(e.target.value)}
+                    />
+                  </div>
+                </div>
 
-            {isMinor && purpose === "LEAD_SUBMIT" && (
-              <div className="rounded-lg bg-[var(--amber-light)] border border-[var(--amber)]/30 p-3 text-xs text-[var(--dark3)]">
-                <strong className="text-[var(--amber)]">Minor detected (&lt; 18):</strong>{" "}
-                Step 3 will require parent/guardian consent verification.
-              </div>
-            )}
+                {needsGuardianStep && (
+                  <div className="rounded-lg bg-[var(--amber-light)] border border-[var(--amber)]/30 p-3 text-xs text-[var(--dark3)]">
+                    <strong className="text-[var(--amber)]">Minor detected (&lt; 18):</strong>{" "}
+                    Step 3 will require parent/guardian consent verification.
+                  </div>
+                )}
 
-            <label className="flex items-start gap-2.5 text-xs text-[var(--dark3)] bg-[var(--surface)] border border-[var(--border)] rounded-lg p-3 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={consent}
-                onChange={(e) => setConsent(e.target.checked)}
-                className="mt-0.5 accent-[var(--brand)]"
-              />
-              <span>
-                I accept the{" "}
+                <label className="flex items-start gap-2.5 text-xs text-[var(--dark3)] bg-[var(--surface)] border border-[var(--border)] rounded-lg p-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={consent}
+                    onChange={(e) => setConsent(e.target.checked)}
+                    className="mt-0.5 accent-[var(--brand)]"
+                  />
+                  <span>
+                    I accept the{" "}
+                    <Link href="/privacy" className="text-[var(--brand)] underline font-semibold">
+                      Privacy Policy
+                    </Link>{" "}
+                    and{" "}
+                    <Link href="/terms" className="text-[var(--brand)] underline font-semibold">
+                      Terms of Use
+                    </Link>
+                    , and consent to processing my {channel === "EMAIL" ? "email address" : "mobile number"} for verification.
+                  </span>
+                </label>
+              </>
+            ) : (
+              <p className="text-xs text-[var(--mid)] text-center">
+                By signing in, you agree to our{" "}
                 <Link href="/privacy" className="text-[var(--brand)] underline font-semibold">
                   Privacy Policy
                 </Link>{" "}
@@ -849,9 +872,9 @@ function AuthPageContent() {
                 <Link href="/terms" className="text-[var(--brand)] underline font-semibold">
                   Terms of Use
                 </Link>
-                , and consent to processing my {channel === "EMAIL" ? "email address" : "mobile number"} for verification.
-              </span>
-            </label>
+                .
+              </p>
+            )}
 
             <button
               type="submit"
