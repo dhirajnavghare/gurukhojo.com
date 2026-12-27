@@ -150,37 +150,38 @@ export default function AdminTrustSafetyPage() {
         fetch("/api/v1/admin/governance", { credentials: "same-origin" }),
         fetch("/api/v1/admin/audit-logs", { credentials: "same-origin" }),
       ]);
+      const failedSources: string[] = [];
       if (cRes.ok) {
         const d = await cRes.json();
         setComplaints(Array.isArray(d.data) ? d.data : []);
-      }
+      } else failedSources.push("complaints");
       if (bRes.ok) {
         const d = await bRes.json();
         setBlacklist(Array.isArray(d.blacklist) ? d.blacklist : []);
-      }
+      } else failedSources.push("blacklist");
       if (aRes.ok) {
         const d = await aRes.json();
         setAgencies(Array.isArray(d.agencies) ? d.agencies : []);
-      }
+      } else failedSources.push("agencies");
       if (sRes.ok) {
         const d = await sRes.json();
         setStaff(Array.isArray(d.staff) ? d.staff : []);
-      }
+      } else failedSources.push("staff");
       if (tRes.ok) {
         const d = await tRes.json();
         setTutors(Array.isArray(d.data) ? d.data : []);
-      }
+      } else failedSources.push("tutors");
       if (stRes.ok) {
         const d = await stRes.json();
         setStudents(Array.isArray(d.students) ? d.students : []);
-      }
+      } else failedSources.push("students");
       if (gRes.ok) {
         const d = await gRes.json();
         const cityList = Array.isArray(d.cities) ? d.cities : [];
         setCities(cityList);
         setAgCityId((prev) => prev || cityList[0]?.id || "");
         setTuCityId((prev) => prev || cityList[0]?.id || "");
-      }
+      } else failedSources.push("cities");
       if (lRes.ok) {
         const d = await lRes.json();
         const rows = Array.isArray(d.logs) ? d.logs : [];
@@ -201,6 +202,9 @@ export default function AdminTrustSafetyPage() {
             })
           )
         );
+      } else failedSources.push("audit logs");
+      if (failedSources.length > 0) {
+        setError(`Could not load: ${failedSources.join(", ")}.`);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load trust & safety data.");
@@ -375,8 +379,11 @@ export default function AdminTrustSafetyPage() {
   };
 
   const toggleUserSuspension = async (userId: string, currentlySuspended: boolean, label: string) => {
-    setError(null);
     const action = currentlySuspended ? "REINSTATE" : "SUSPEND";
+    if (action === "SUSPEND" && !window.confirm(`Suspend ${label}? Their active sessions will be revoked immediately.`)) {
+      return;
+    }
+    setError(null);
     try {
       const res = await fetch(`/api/v1/admin/users/${encodeURIComponent(userId)}`, {
         method: "PATCH",
@@ -399,6 +406,20 @@ export default function AdminTrustSafetyPage() {
   const createAgency = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    const emailClean = agEmail.trim();
+    const mobileClean = agMobile.trim();
+    if (!agName.trim() || !agContact.trim() || !agCityId) {
+      setError("Agency name, contact person, and city are required.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailClean)) {
+      setError("Enter a valid agency email address.");
+      return;
+    }
+    if (mobileClean && !/^[6-9]\d{9}$/.test(mobileClean)) {
+      setError("Enter a valid 10-digit Indian mobile number or leave it blank.");
+      return;
+    }
     try {
       const res = await fetch("/api/v1/admin/agencies", {
         method: "POST",
@@ -437,6 +458,24 @@ export default function AdminTrustSafetyPage() {
   const createStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    const emailClean = stEmail.trim();
+    const mobileClean = stMobile.trim();
+    if (!stName.trim()) {
+      setError("Staff full name is required.");
+      return;
+    }
+    if (!emailClean && !mobileClean) {
+      setError("Provide at least an email address or a 10-digit mobile number.");
+      return;
+    }
+    if (emailClean && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailClean)) {
+      setError("Enter a valid staff email address.");
+      return;
+    }
+    if (mobileClean && !/^[6-9]\d{9}$/.test(mobileClean)) {
+      setError("Enter a valid 10-digit Indian mobile number.");
+      return;
+    }
     try {
       const res = await fetch("/api/v1/admin/staff", {
         method: "POST",
@@ -488,6 +527,24 @@ export default function AdminTrustSafetyPage() {
   const createTutor = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    const emailClean = tuEmail.trim();
+    const mobileClean = tuMobile.trim();
+    if (!tuName.trim()) {
+      setError("Tutor full name is required.");
+      return;
+    }
+    if (!emailClean && !mobileClean) {
+      setError("Provide at least an email address or a 10-digit mobile number.");
+      return;
+    }
+    if (emailClean && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailClean)) {
+      setError("Enter a valid tutor email address.");
+      return;
+    }
+    if (mobileClean && !/^[6-9]\d{9}$/.test(mobileClean)) {
+      setError("Enter a valid 10-digit Indian mobile number.");
+      return;
+    }
     try {
       const res = await fetch("/api/v1/tutors", {
         method: "POST",
@@ -520,8 +577,11 @@ export default function AdminTrustSafetyPage() {
   };
 
   const suspendTutor = async (tutorId: string, currentlySuspended: boolean, name: string) => {
-    setError(null);
     const action = currentlySuspended ? "REINSTATE" : "SUSPEND";
+    if (action === "SUSPEND" && !window.confirm(`Suspend tutor "${name}"? They will be hidden from search and active sessions revoked.`)) {
+      return;
+    }
+    setError(null);
     try {
       const res = await fetch(`/api/v1/admin/tutors/${encodeURIComponent(tutorId)}/suspend`, {
         method: "POST",
@@ -692,7 +752,11 @@ export default function AdminTrustSafetyPage() {
                       <button
                         type="button"
                         disabled={busyId === c.id || (c.status !== "OPEN" && c.status !== "UNDER_REVIEW")}
-                        onClick={() => resolveComplaint(c.id, "WARNING_ISSUED")}
+                        onClick={() => {
+                          if (window.confirm("Issue a formal warning for this complaint?")) {
+                            void resolveComplaint(c.id, "WARNING_ISSUED");
+                          }
+                        }}
                         className="gk-btn-primary gk-btn-sm"
                       >
                         Issue Warning
@@ -700,7 +764,11 @@ export default function AdminTrustSafetyPage() {
                       <button
                         type="button"
                         disabled={busyId === c.id || (c.status !== "OPEN" && c.status !== "UNDER_REVIEW")}
-                        onClick={() => resolveComplaint(c.id, "SUSPENDED")}
+                        onClick={() => {
+                          if (window.confirm("Suspend this tutor and revoke their active sessions?")) {
+                            void resolveComplaint(c.id, "SUSPENDED");
+                          }
+                        }}
                         className="gk-btn-outline gk-btn-sm border-[var(--red)]/30 text-[var(--red)]"
                       >
                         Suspend Tutor
@@ -708,7 +776,11 @@ export default function AdminTrustSafetyPage() {
                       <button
                         type="button"
                         disabled={busyId === c.id || (c.status !== "OPEN" && c.status !== "UNDER_REVIEW")}
-                        onClick={() => resolveComplaint(c.id, "RESOLVED_NO_ACTION")}
+                        onClick={() => {
+                          if (window.confirm("Dismiss this complaint with no action taken?")) {
+                            void resolveComplaint(c.id, "RESOLVED_NO_ACTION");
+                          }
+                        }}
                         className="gk-btn-outline gk-btn-sm"
                       >
                         Dismiss (No Action)
@@ -736,8 +808,10 @@ export default function AdminTrustSafetyPage() {
             <div className="space-y-4">
               <form onSubmit={addBlacklist} className="gk-card p-4 grid sm:grid-cols-3 gap-3 items-end">
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Student Mobile</label>
+                  <label htmlFor="ts-bl-mobile" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Student Mobile</label>
                   <input
+                    id="ts-bl-mobile"
+                    autoComplete="off"
                     className="gk-input text-xs font-mono"
                     maxLength={10}
                     value={blMobile}
@@ -746,8 +820,9 @@ export default function AdminTrustSafetyPage() {
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Abuse Reason</label>
+                  <label htmlFor="ts-bl-reason" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Abuse Reason</label>
                   <input
+                    id="ts-bl-reason"
                     className="gk-input text-xs"
                     value={blReason}
                     onChange={(e) => setBlReason(e.target.value)}
@@ -781,7 +856,11 @@ export default function AdminTrustSafetyPage() {
                           <td className="py-3 px-4">
                             <button
                               type="button"
-                              onClick={() => removeBlacklist(b)}
+                              onClick={() => {
+                                if (window.confirm(`Remove ${b.mobile} from the blacklist?`)) {
+                                  void removeBlacklist(b);
+                                }
+                              }}
                               className="gk-btn-outline gk-btn-sm"
                             >
                               Unblacklist
@@ -800,39 +879,59 @@ export default function AdminTrustSafetyPage() {
             <div className="space-y-4">
               <form onSubmit={createAgency} className="gk-card p-4 grid sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Agency Name *</label>
-                  <input className="gk-input text-xs" required value={agName} onChange={(e) => setAgName(e.target.value)} placeholder="Bright Minds Academy" />
+                  <label htmlFor="ts-ag-name" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Agency Name *</label>
+                  <input id="ts-ag-name" className="gk-input text-xs" required value={agName} onChange={(e) => setAgName(e.target.value)} placeholder="Bright Minds Academy" />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Contact Person *</label>
-                  <input className="gk-input text-xs" required value={agContact} onChange={(e) => setAgContact(e.target.value)} placeholder="Owner name" />
+                  <label htmlFor="ts-ag-contact" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Contact Person *</label>
+                  <input id="ts-ag-contact" className="gk-input text-xs" required value={agContact} onChange={(e) => setAgContact(e.target.value)} placeholder="Owner name" />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Email *</label>
-                  <input className="gk-input text-xs" type="email" required value={agEmail} onChange={(e) => setAgEmail(e.target.value)} placeholder="agency@example.com" />
+                  <label htmlFor="ts-ag-email" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Email *</label>
+                  <input id="ts-ag-email" autoComplete="off" className="gk-input text-xs" type="email" required value={agEmail} onChange={(e) => setAgEmail(e.target.value)} placeholder="agency@example.com" />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Mobile (optional)</label>
-                  <input className="gk-input text-xs font-mono" maxLength={10} value={agMobile} onChange={(e) => setAgMobile(e.target.value.replace(/\D/g, ""))} placeholder="9XXXXXXXXX" />
+                  <label htmlFor="ts-ag-mobile" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Mobile (optional)</label>
+                  <input id="ts-ag-mobile" autoComplete="off" className="gk-input text-xs font-mono" maxLength={10} value={agMobile} onChange={(e) => setAgMobile(e.target.value.replace(/\D/g, ""))} placeholder="9XXXXXXXXX" />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">City *</label>
-                  <select className="gk-input text-xs" required value={agCityId} onChange={(e) => setAgCityId(e.target.value)}>
+                  <label htmlFor="ts-ag-city" className="text-xs font-semibold text-[var(--dark3)] block mb-1">City *</label>
+                  <select id="ts-ag-city" className="gk-input text-xs" required value={agCityId} onChange={(e) => setAgCityId(e.target.value)}>
                     <option value="">Select city</option>
                     {cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Staff / Tutor Limit</label>
+                  <label htmlFor="ts-ag-staff-limit" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Staff / Tutor Limit</label>
                   <div className="flex gap-2">
-                    <input type="number" min={1} max={500} className="gk-input text-xs" value={agStaffLimit} onChange={(e) => setAgStaffLimit(Number(e.target.value))} aria-label="New agency staff limit" />
-                    <input type="number" min={1} max={2000} className="gk-input text-xs" value={agTutorLimit} onChange={(e) => setAgTutorLimit(Number(e.target.value))} aria-label="New agency tutor limit" />
+                    <input
+                      id="ts-ag-staff-limit"
+                      type="number"
+                      min={1}
+                      max={500}
+                      className="gk-input text-xs w-1/2"
+                      value={agStaffLimit}
+                      onChange={(e) => setAgStaffLimit(Math.max(1, Number(e.target.value) || 1))}
+                      aria-label="Agency staff limit"
+                      title="Max staff accounts"
+                    />
+                    <input
+                      id="ts-ag-tutor-limit"
+                      type="number"
+                      min={1}
+                      max={2000}
+                      className="gk-input text-xs w-1/2"
+                      value={agTutorLimit}
+                      onChange={(e) => setAgTutorLimit(Math.max(1, Number(e.target.value) || 1))}
+                      aria-label="Agency tutor limit"
+                      title="Max affiliated tutors"
+                    />
                   </div>
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">GSTIN / Comm. % (opt.)</label>
+                  <label htmlFor="ts-ag-gstin" className="text-xs font-semibold text-[var(--dark3)] block mb-1">GSTIN / Comm. % (opt.)</label>
                   <div className="flex gap-2">
-                    <input className="gk-input text-xs font-mono uppercase flex-1" maxLength={15} value={agGstin} onChange={(e) => setAgGstin(e.target.value.toUpperCase())} placeholder="GSTIN" />
+                    <input id="ts-ag-gstin" className="gk-input text-xs font-mono uppercase flex-1" maxLength={15} value={agGstin} onChange={(e) => setAgGstin(e.target.value.toUpperCase())} placeholder="GSTIN" />
                     <input type="number" min={0} max={100} step="0.5" className="gk-input text-xs w-20" value={agCommission} onChange={(e) => setAgCommission(e.target.value)} placeholder="%" aria-label="Commission rate percent" />
                   </div>
                 </div>
@@ -962,16 +1061,16 @@ export default function AdminTrustSafetyPage() {
               <form onSubmit={createStaff} className="gk-card p-4 space-y-3">
                 <div className="grid sm:grid-cols-4 gap-3 items-end">
                   <div>
-                    <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Full Name *</label>
-                    <input className="gk-input text-xs" required value={stName} onChange={(e) => setStName(e.target.value)} placeholder="Staff member name" />
+                    <label htmlFor="ts-st-name" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Full Name *</label>
+                    <input id="ts-st-name" className="gk-input text-xs" required value={stName} onChange={(e) => setStName(e.target.value)} placeholder="Staff member name" />
                   </div>
                   <div>
-                    <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Email</label>
-                    <input className="gk-input text-xs" type="email" value={stEmail} onChange={(e) => setStEmail(e.target.value)} placeholder="staff@example.com" />
+                    <label htmlFor="ts-st-email" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Email</label>
+                    <input id="ts-st-email" autoComplete="off" className="gk-input text-xs" type="email" value={stEmail} onChange={(e) => setStEmail(e.target.value)} placeholder="staff@example.com" />
                   </div>
                   <div>
-                    <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Mobile</label>
-                    <input className="gk-input text-xs font-mono" maxLength={10} value={stMobile} onChange={(e) => setStMobile(e.target.value.replace(/\D/g, ""))} placeholder="9XXXXXXXXX" />
+                    <label htmlFor="ts-st-mobile" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Mobile</label>
+                    <input id="ts-st-mobile" autoComplete="off" className="gk-input text-xs font-mono" maxLength={10} value={stMobile} onChange={(e) => setStMobile(e.target.value.replace(/\D/g, ""))} placeholder="9XXXXXXXXX" />
                   </div>
                   <button type="submit" className="gk-btn-primary text-xs py-2">
                     <Plus className="w-3.5 h-3.5" /> Create Staff
@@ -1009,20 +1108,31 @@ export default function AdminTrustSafetyPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--border)]">
-                      {staff.map((s) => (
+                      {staff.map((s) => {
+                        const isAgencyScoped = Array.isArray(s.modules) && s.modules.some((m) => m.startsWith("AGENCY:"));
+                        return (
                         <tr key={s.id}>
                           <td className="py-3 px-4">
                             <div className="font-semibold">{s.full_name}</div>
                             <div className="font-mono text-[11px] text-[var(--mid)]">{s.email || s.mobile || "—"}</div>
+                            {isAgencyScoped && <div className="text-[10px] font-semibold text-[var(--blue)] mt-0.5">Agency-scoped</div>}
                           </td>
                           <td className="py-3 px-4">
                             <div className="flex flex-wrap gap-2">
                               {STAFF_MODULES.map((mod) => {
                                 const has = Array.isArray(s.modules) && s.modules.includes(mod);
+                                const blockedForAgency =
+                                  isAgencyScoped &&
+                                  (mod === "DOC_VERIFICATION" || mod === "FEEDBACK_MGMT" || mod === "STUDENT_LEADS");
                                 return (
-                                  <label key={mod} className="inline-flex items-center gap-1 text-[11px]">
+                                  <label
+                                    key={mod}
+                                    className={`inline-flex items-center gap-1 text-[11px] ${blockedForAgency ? "opacity-40 cursor-not-allowed" : ""}`}
+                                    title={blockedForAgency ? "Platform-only module (unavailable for agency-scoped staff)" : undefined}
+                                  >
                                     <input
                                       type="checkbox"
+                                      disabled={blockedForAgency}
                                       checked={has}
                                       onChange={(e) => {
                                         const next = e.target.checked
@@ -1068,7 +1178,8 @@ export default function AdminTrustSafetyPage() {
                             </div>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 )}
@@ -1080,27 +1191,27 @@ export default function AdminTrustSafetyPage() {
             <div className="space-y-4">
               <form onSubmit={createTutor} className="gk-card p-4 grid sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end">
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Full Name *</label>
-                  <input className="gk-input text-xs" required value={tuName} onChange={(e) => setTuName(e.target.value)} placeholder="Tutor name" />
+                  <label htmlFor="ts-tu-name" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Full Name *</label>
+                  <input id="ts-tu-name" className="gk-input text-xs" required value={tuName} onChange={(e) => setTuName(e.target.value)} placeholder="Tutor name" />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Email</label>
-                  <input className="gk-input text-xs" type="email" value={tuEmail} onChange={(e) => setTuEmail(e.target.value)} placeholder="tutor@example.com" />
+                  <label htmlFor="ts-tu-email" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Email</label>
+                  <input id="ts-tu-email" autoComplete="off" className="gk-input text-xs" type="email" value={tuEmail} onChange={(e) => setTuEmail(e.target.value)} placeholder="tutor@example.com" />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Mobile</label>
-                  <input className="gk-input text-xs font-mono" maxLength={10} value={tuMobile} onChange={(e) => setTuMobile(e.target.value.replace(/\D/g, ""))} placeholder="9XXXXXXXXX" />
+                  <label htmlFor="ts-tu-mobile" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Mobile</label>
+                  <input id="ts-tu-mobile" autoComplete="off" className="gk-input text-xs font-mono" maxLength={10} value={tuMobile} onChange={(e) => setTuMobile(e.target.value.replace(/\D/g, ""))} placeholder="9XXXXXXXXX" />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">City</label>
-                  <select className="gk-input text-xs" value={tuCityId} onChange={(e) => setTuCityId(e.target.value)}>
+                  <label htmlFor="ts-tu-city" className="text-xs font-semibold text-[var(--dark3)] block mb-1">City</label>
+                  <select id="ts-tu-city" className="gk-input text-xs" value={tuCityId} onChange={(e) => setTuCityId(e.target.value)}>
                     <option value="">Unassigned</option>
                     {cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Agency (optional)</label>
-                  <select className="gk-input text-xs" value={tuAgencyId} onChange={(e) => setTuAgencyId(e.target.value)}>
+                  <label htmlFor="ts-tu-agency" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Agency (optional)</label>
+                  <select id="ts-tu-agency" className="gk-input text-xs" value={tuAgencyId} onChange={(e) => setTuAgencyId(e.target.value)}>
                     <option value="">Independent</option>
                     {agencies.map((a) => <option key={a.id} value={a.id}>{a.agency_name}</option>)}
                   </select>

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { AlertCircle, CheckCircle2, Eye, EyeOff, Lock, Mail, ShieldCheck, Smartphone } from "lucide-react";
 import { fetchCapabilities, requestOtp, verifyOtp, type PublicCapabilities } from "@/lib/api";
 import { ROLE_META, useRole } from "@/lib/role-context";
+import { isPreviewModeEnabled } from "@/lib/env";
 import type { OtpPurpose, UserRole } from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
 
@@ -55,13 +56,19 @@ function AuthPageContent() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const isPreview = process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true";
+  const isPreview = isPreviewModeEnabled();
 
   useEffect(() => {
     const rt = searchParams.get("reset_token");
     if (rt) {
       setResetToken(rt);
       setAuthView("RESET");
+      // Scrub sensitive one-time token from address bar/history & same-origin Referer
+      if (typeof window !== "undefined") {
+        const clean = new URL(window.location.href);
+        clean.searchParams.delete("reset_token");
+        window.history.replaceState(null, "", `${clean.pathname}${clean.search}${clean.hash}`);
+      }
     }
     setPurpose(resolvePurposeFromParams(searchParams));
   }, [searchParams]);
@@ -224,12 +231,24 @@ function AuthPageContent() {
       setError("Maximum attempts reached — please request a new code.");
       return;
     }
-    if (isMinor && !guardianOtp.trim() && purpose === "LEAD_SUBMIT") {
+    if (step === 2 && isMinor && !guardianOtp.trim() && purpose === "LEAD_SUBMIT") {
       if (otp.trim().length !== otpLength) {
         setError(`Enter your ${otpLength}-digit verification code before continuing to guardian consent.`);
         return;
       }
       setStep(3);
+      return;
+    }
+    if (otp.trim().length !== otpLength) {
+      setError(`Enter your complete ${otpLength}-digit verification code.`);
+      return;
+    }
+    if (requiresBothChannels && secondaryOtp.trim().length !== otpLength) {
+      setError(`Enter the complete ${otpLength}-digit secondary verification code.`);
+      return;
+    }
+    if (step === 3 && needsGuardianStep && guardianOtp.trim().length !== otpLength) {
+      setError(`Enter the complete ${otpLength}-digit parent/guardian verification code.`);
       return;
     }
     setLoading(true);
@@ -370,6 +389,7 @@ function AuthPageContent() {
         return;
       }
       setInfoMessage(data.message || "Password reset complete. Please sign in.");
+      setResetToken("");
       setNewPassword("");
       setConfirmPassword("");
       setAuthView("PASSWORD");
@@ -760,6 +780,7 @@ function AuthPageContent() {
                   <input
                     id="auth-mobile"
                     inputMode="numeric"
+                    autoComplete="tel-national"
                     className="gk-input font-mono"
                     placeholder="9XXXXXXXXX"
                     maxLength={10}
@@ -779,6 +800,7 @@ function AuthPageContent() {
                   <input
                     id="auth-mobile-secondary"
                     inputMode="numeric"
+                    autoComplete="tel-national"
                     className="gk-input font-mono"
                     placeholder="9XXXXXXXXX"
                     maxLength={10}
@@ -813,6 +835,7 @@ function AuthPageContent() {
                     </label>
                     <input
                       id="auth-full-name"
+                      autoComplete="name"
                       className="gk-input"
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
@@ -964,13 +987,15 @@ function AuthPageContent() {
               </div>
             </div>
             <div>
-              <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+              <label htmlFor="auth-guardian-contact" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
                 Parent / Guardian {channel === "EMAIL" ? "Email" : "Mobile"}
               </label>
               <div className="flex gap-2">
                 {channel === "EMAIL" ? (
                   <input
+                    id="auth-guardian-contact"
                     type="email"
+                    autoComplete="off"
                     className="gk-input flex-1"
                     value={guardianEmail}
                     onChange={(e) => setGuardianEmail(e.target.value)}
@@ -978,6 +1003,9 @@ function AuthPageContent() {
                   />
                 ) : (
                   <input
+                    id="auth-guardian-contact"
+                    inputMode="numeric"
+                    autoComplete="off"
                     className="gk-input font-mono flex-1"
                     maxLength={10}
                     value={guardianMobile}
@@ -987,11 +1015,11 @@ function AuthPageContent() {
                 )}
                 <button
                   type="button"
-                  disabled={loading}
+                  disabled={loading || resendCooldown > 0}
                   onClick={handleSendGuardianOtp}
-                  className="gk-btn-outline text-xs shrink-0"
+                  className="gk-btn-outline text-xs shrink-0 disabled:opacity-50"
                 >
-                  Send Code
+                  {resendCooldown > 0 ? `Wait ${resendCooldown}s` : "Send Code"}
                 </button>
               </div>
             </div>
@@ -1026,7 +1054,7 @@ function AuthPageContent() {
                 Back
               </button>
               <button type="submit" disabled={loading} className="gk-btn-primary flex-1">
-                Verify Guardian &amp; Sign In
+                {loading ? "Verifying…" : "Verify Guardian & Sign In"}
               </button>
             </div>
           </form>
@@ -1045,7 +1073,7 @@ function parseSafeNext(): string | null {
   try {
     const parsed = new URL(raw, window.location.origin);
     if (parsed.origin !== window.location.origin) return null;
-    if (parsed.pathname === "/auth") return null;
+    if (parsed.pathname === "/auth" || parsed.pathname === "/auth/") return null;
     return `${parsed.pathname}${parsed.search}${parsed.hash}`;
   } catch {
     return null;

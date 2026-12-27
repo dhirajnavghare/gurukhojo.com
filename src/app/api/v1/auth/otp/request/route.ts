@@ -9,7 +9,9 @@ import {
   hashOtpKeyed,
   isDemoModeAllowed,
   isSameOriginRequest,
+  sha256Hex,
 } from "@/lib/server/auth";
+import { readBoundedJson } from "@/lib/server/request-guards";
 import { getRuntimeConfig } from "@/lib/server/config-service";
 import { checkRateLimit } from "@/lib/server/rate-limit";
 import {
@@ -44,12 +46,14 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const body = (await req.json().catch(() => ({}))) as {
+  const parsed = await readBoundedJson<{
     mobile?: string;
     email?: string;
     channel?: string;
     purpose?: string;
-  };
+  }>(req);
+  if ("error" in parsed) return parsed.error;
+  const body = parsed.data;
   const purpose = typeof body.purpose === "string" ? body.purpose : "";
   if (!VALID_PURPOSES.has(purpose)) {
     return apiError("VALIDATION_ERROR", "Invalid OTP purpose.", 400);
@@ -153,7 +157,8 @@ export async function POST(req: NextRequest) {
   }
 
   // Serialize cooldown + hourly limit + insert per destination to prevent TOCTOU races.
-  const lockName = `gk_otp_${channel}_${destination}`.slice(0, 64);
+  // Hash lock name so long email prefixes cannot collide and raw PII never enters MySQL lock metadata.
+  const lockName = `gk_otp_${sha256Hex(`${channel}:${destination}`).slice(0, 32)}`;
   const conn = await pool.getConnection();
   const otpCode = generateOtpCode(caps.otpLength);
   const salt = generateSalt();
@@ -241,11 +246,13 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Invalidate any older unverified OTPs for this same (channel, destination, purpose)
-  // while keeping exhausted rows intact for the 1-hour brute-force failure streak window.
+  // Mark older unverified OTPs invalidated (do NOT hard-delete inside the 1h rate-limit window,
+  // or COUNT(*) resets on every issuance allowing unlimited SMS/email pumping).
+  // otp_cleanup deletes invalidated/expired rows strictly once created_at < NOW(3) - 1 HOUR.
   await pool
     .query(
-      `DELETE FROM otp_verifications
+      `UPDATE otp_verifications
+       SET verified = 1, expires_at = NOW(3)
        WHERE channel = ? AND (destination = ? OR (destination IS NULL AND mobile = ?))
          AND purpose = ? AND verified = 0 AND id <> ? AND attempt_count < ?`,
       [channel, destination, destination, purpose, otpId, caps.otpMaxAttempts]

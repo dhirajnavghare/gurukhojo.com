@@ -2,19 +2,17 @@ import React from "react";
 import Link from "next/link";
 import { CheckCircle2, MapPin, ShieldCheck, Users } from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
+import { buildPageMetadata } from "@/lib/seo";
 
-export const metadata = {
+export const metadata = buildPageMetadata({
   title: "About",
   description:
     "Learn how GuruKhojo helps students and parents in Nagpur and Amravati discover platform-reviewed local tutors while keeping contact details private.",
-  alternates: { canonical: "/about" },
-  openGraph: {
-    url: "/about",
-    title: "About GuruKhojo — Local Tutor Discovery Platform",
-    description:
-      "Privacy-first local tutor discovery serving Nagpur and Amravati, Maharashtra, India.",
-  },
-};
+  path: "/about",
+  ogTitle: "About GuruKhojo — Local Tutor Discovery Platform",
+  ogDescription:
+    "Privacy-first local tutor discovery serving Nagpur and Amravati, Maharashtra, India.",
+});
 
 export default function AboutPage() {
   return (

@@ -12,6 +12,7 @@ import {
 import { redactAadhaarDigits } from "@/lib/server/integrations";
 import { notifyMainAdmins, notifyUserWithRetry } from "@/lib/server/governance";
 import { checkRateLimit } from "@/lib/server/rate-limit";
+import { readBoundedJson } from "@/lib/server/request-guards";
 
 const VALID_CATEGORIES = new Set([
   "NO_RESPONSE",
@@ -32,12 +33,14 @@ export async function POST(req: NextRequest) {
   if (!rl.allowed) {
     return apiError("RATE_LIMIT_EXCEEDED", `Too many complaints submitted. Retry in ${rl.retryAfterSecs}s.`, 429);
   }
-  const { against_tutor_id, lead_id, category = "OTHER", description } = (await req.json().catch(() => ({}))) as {
+  const parsed = await readBoundedJson<{
     against_tutor_id?: string;
     lead_id?: string;
     category?: string;
     description?: string;
-  };
+  }>(req);
+  if ("error" in parsed) return parsed.error;
+  const { against_tutor_id, lead_id, category = "OTHER", description } = parsed.data;
   const cleanTutorId = typeof against_tutor_id === "string" ? against_tutor_id.trim() : "";
   const cleanLeadId = typeof lead_id === "string" && lead_id.trim() ? lead_id.trim() : null;
   const cleanDesc = typeof description === "string" ? description.trim() : "";
@@ -93,14 +96,29 @@ export async function POST(req: NextRequest) {
     }
   } else if (cleanLeadId && auth.user.role === "TUTOR") {
     const [asgnRows] = await pool.query<RowDataPacket[]>(
-      `SELECT l.id FROM leads l
+      `SELECT l.accepted_by_tutor_id,
+              EXISTS(
+                SELECT 1 FROM lead_assignments la2
+                WHERE la2.lead_id = l.id AND la2.tutor_id = ?
+              ) AS target_assigned_to_lead
+       FROM leads l
        JOIN lead_assignments la ON la.lead_id = l.id
        JOIN tutor_profiles tp ON tp.id = la.tutor_id
        WHERE l.id = ? AND tp.user_id = ? AND l.deleted_at IS NULL LIMIT 1`,
-      [cleanLeadId, auth.user.sub]
+      [cleanTutorId, cleanLeadId, auth.user.sub]
     );
     if (asgnRows.length === 0) {
       return apiError("FORBIDDEN", "Referenced lead was not assigned to your account.", 403);
+    }
+    const targetRelated =
+      String(asgnRows[0].accepted_by_tutor_id || "") === cleanTutorId ||
+      Number(asgnRows[0].target_assigned_to_lead) === 1;
+    if (!targetRelated) {
+      return apiError(
+        "VALIDATION_ERROR",
+        "against_tutor_id must be associated with the referenced lead.",
+        400
+      );
     }
   }
 

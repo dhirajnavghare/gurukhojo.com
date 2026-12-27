@@ -98,7 +98,6 @@ export async function POST(
       }
       await conn.query("UPDATE tutor_profiles SET is_verified = 0 WHERE id = ?", [id]);
       await conn.query("UPDATE users SET account_status = 'WAITLIST' WHERE id = ?", [userId]);
-      await conn.query("UPDATE sessions SET revoked_at = NOW(3) WHERE user_id = ? AND revoked_at IS NULL", [userId]);
     } else if (decision === "REJECT") {
       if (currentStatus === "SUSPENDED") {
         await conn.rollback();

@@ -57,6 +57,14 @@ export function isStagingEnv(): boolean {
   return getAppEnv() === "staging";
 }
 
+/** Client/UI-safe guard: mock/preview UX is strictly forbidden in production builds. */
+export function isPreviewModeEnabled(): boolean {
+  return (
+    process.env.NODE_ENV !== "production" &&
+    process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true"
+  );
+}
+
 /**
  * Canonical base URL for SEO metadata, sitemap, agent discovery, and email/SMS deep-links.
  * Automatically resolves staging (`qa.gurukhojo.com`) when APP_ENV=staging even if

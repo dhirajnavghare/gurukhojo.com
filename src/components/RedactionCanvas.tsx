@@ -67,8 +67,8 @@ export function RedactionCanvas({
           setMode("EXTERNAL");
           return;
         }
-        const ct = (res.headers.get("Content-Type") || "").toLowerCase();
-        if (!ct.includes("image/jpeg") && !ct.includes("image/png")) {
+        const ct = (res.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+        if (ct !== "image/jpeg" && ct !== "image/png") {
           setMode("EXTERNAL");
           return;
         }
@@ -191,7 +191,7 @@ export function RedactionCanvas({
         <div>
           <label
             htmlFor={`redact-upload-${docId}`}
-            className="gk-btn-outline w-full text-xs flex items-center justify-center gap-2 cursor-pointer"
+            className="gk-btn-outline w-full text-xs flex items-center justify-center gap-2 cursor-pointer focus-within:ring-2 focus-within:ring-[var(--brand)] focus-within:ring-offset-1"
           >
             <FileUp className="w-3.5 h-3.5" />
             {uploadedFile ? `Selected: ${uploadedFile.name}` : "Upload Redacted JPEG / PNG / PDF"}

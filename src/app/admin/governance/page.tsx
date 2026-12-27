@@ -119,12 +119,18 @@ export default function AdminGovernancePage() {
       if (areaRes.ok) {
         const a = await areaRes.json();
         setAreas(Array.isArray(a.areas) ? a.areas : []);
+      } else {
+        const body = await areaRes.json().catch(() => null);
+        setError((prev) => prev || body?.message || "Unable to load serviceable areas.");
       }
 
       if (updRes.ok) {
         const u = await updRes.json();
         setUpdates(Array.isArray(u.profile_change_requests) ? u.profile_change_requests : []);
         setSubjReqs(Array.isArray(u.subject_addition_requests) ? u.subject_addition_requests : []);
+      } else {
+        const body = await updRes.json().catch(() => null);
+        setError((prev) => prev || body?.message || "Unable to load update requests.");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load governance data.");
@@ -183,7 +189,11 @@ export default function AdminGovernancePage() {
   };
 
   const raiseCap = async (cap: CapRow) => {
-    const nextMax = Number(cap.max_tutors) + 2;
+    const nextMax = Math.min(500, Number(cap.max_tutors) + 2);
+    if (nextMax === Number(cap.max_tutors)) {
+      setError("Density cap is already at the maximum limit (500 tutors).");
+      return;
+    }
     setError(null);
     try {
       const res = await fetch("/api/v1/admin/governance", {
@@ -458,8 +468,9 @@ export default function AdminGovernancePage() {
             <div className="space-y-4">
               <form onSubmit={createHierarchyItem} className="gk-card p-4 grid sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Tier</label>
+                  <label htmlFor="gov-tier" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Tier</label>
                   <select
+                    id="gov-tier"
                     className="gk-input text-xs"
                     value={tier}
                     onChange={(e) => {
@@ -476,10 +487,10 @@ export default function AdminGovernancePage() {
                 </div>
                 {tier !== "category" && (
                   <div className="lg:col-span-2">
-                    <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                    <label htmlFor="gov-tier-parent" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
                       Parent {tier === "board" ? "Category" : tier === "level" ? "Board" : "Level"}
                     </label>
-                    <select className="gk-input text-xs" required value={tierParentId} onChange={(e) => setTierParentId(e.target.value)}>
+                    <select id="gov-tier-parent" className="gk-input text-xs" required value={tierParentId} onChange={(e) => setTierParentId(e.target.value)}>
                       <option value="">Select parent</option>
                       {tier === "board" && categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                       {tier === "level" && allBoards.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
@@ -488,13 +499,13 @@ export default function AdminGovernancePage() {
                   </div>
                 )}
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Name *</label>
-                  <input className="gk-input text-xs" required value={tierName} onChange={(e) => setTierName(e.target.value)} placeholder={`New ${tier} name`} />
+                  <label htmlFor="gov-tier-name" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Name *</label>
+                  <input id="gov-tier-name" className="gk-input text-xs" required value={tierName} onChange={(e) => setTierName(e.target.value)} placeholder={`New ${tier} name`} />
                 </div>
                 {tier === "level" && (
                   <div>
-                    <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Sort Order</label>
-                    <input type="number" className="gk-input text-xs" value={tierSortOrder} onChange={(e) => setTierSortOrder(Number(e.target.value))} />
+                    <label htmlFor="gov-tier-sort" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Sort Order</label>
+                    <input id="gov-tier-sort" type="number" className="gk-input text-xs" value={tierSortOrder} onChange={(e) => setTierSortOrder(Number(e.target.value))} />
                   </div>
                 )}
                 <button type="submit" className="gk-btn-primary text-xs py-2">
@@ -535,12 +546,12 @@ export default function AdminGovernancePage() {
             <div className="space-y-4">
               <form onSubmit={createCity} className="gk-card p-4 grid sm:grid-cols-4 gap-3 items-end">
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">City Name *</label>
-                  <input className="gk-input text-xs" required value={newCityName} onChange={(e) => setNewCityName(e.target.value)} placeholder="Wardha" />
+                  <label htmlFor="gov-city-name" className="text-xs font-semibold text-[var(--dark3)] block mb-1">City Name *</label>
+                  <input id="gov-city-name" className="gk-input text-xs" required value={newCityName} onChange={(e) => setNewCityName(e.target.value)} placeholder="Wardha" />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">State</label>
-                  <input className="gk-input text-xs" value={newCityState} onChange={(e) => setNewCityState(e.target.value)} placeholder="Maharashtra" />
+                  <label htmlFor="gov-city-state" className="text-xs font-semibold text-[var(--dark3)] block mb-1">State</label>
+                  <input id="gov-city-state" className="gk-input text-xs" value={newCityState} onChange={(e) => setNewCityState(e.target.value)} placeholder="Maharashtra" />
                 </div>
                 <label className="inline-flex items-center gap-1.5 text-xs text-[var(--dark3)] h-10">
                   <input type="checkbox" checked={newCityActive} onChange={(e) => setNewCityActive(e.target.checked)} />
@@ -583,7 +594,11 @@ export default function AdminGovernancePage() {
                             <td className="py-3 px-4">
                               <button
                                 type="button"
-                                onClick={() => toggleCity(c)}
+                                onClick={() => {
+                                  if (!active || window.confirm(`Disable city "${c.name}" and hide its areas from search?`)) {
+                                    void toggleCity(c);
+                                  }
+                                }}
                                 className="gk-btn-outline gk-btn-sm"
                               >
                                 {active ? "Disable" : "Activate"}
@@ -599,27 +614,27 @@ export default function AdminGovernancePage() {
 
               <form onSubmit={createArea} className="gk-card p-4 grid sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">City *</label>
-                  <select className="gk-input text-xs" required value={areaCityId} onChange={(e) => setAreaCityId(e.target.value)}>
+                  <label htmlFor="gov-area-city" className="text-xs font-semibold text-[var(--dark3)] block mb-1">City *</label>
+                  <select id="gov-area-city" className="gk-input text-xs" required value={areaCityId} onChange={(e) => setAreaCityId(e.target.value)}>
                     <option value="">Select city</option>
                     {cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Area Name *</label>
-                  <input className="gk-input text-xs" required value={areaName} onChange={(e) => setAreaName(e.target.value)} placeholder="Pratap Nagar" />
+                  <label htmlFor="gov-area-name" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Area Name *</label>
+                  <input id="gov-area-name" className="gk-input text-xs" required value={areaName} onChange={(e) => setAreaName(e.target.value)} placeholder="Pratap Nagar" />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Pincode *</label>
-                  <input className="gk-input text-xs font-mono" maxLength={6} required value={areaPincode} onChange={(e) => setAreaPincode(e.target.value.replace(/\D/g, ""))} placeholder="440022" />
+                  <label htmlFor="gov-area-pincode" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Pincode *</label>
+                  <input id="gov-area-pincode" className="gk-input text-xs font-mono" maxLength={6} required value={areaPincode} onChange={(e) => setAreaPincode(e.target.value.replace(/\D/g, ""))} placeholder="440022" />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Latitude *</label>
-                  <input className="gk-input text-xs font-mono" type="number" step="any" required value={areaLat} onChange={(e) => setAreaLat(e.target.value)} placeholder="21.1145" />
+                  <label htmlFor="gov-area-lat" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Latitude *</label>
+                  <input id="gov-area-lat" className="gk-input text-xs font-mono" type="number" min={-90} max={90} step="any" required value={areaLat} onChange={(e) => setAreaLat(e.target.value)} placeholder="21.1145" />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Longitude *</label>
-                  <input className="gk-input text-xs font-mono" type="number" step="any" required value={areaLng} onChange={(e) => setAreaLng(e.target.value)} placeholder="79.0372" />
+                  <label htmlFor="gov-area-lng" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Longitude *</label>
+                  <input id="gov-area-lng" className="gk-input text-xs font-mono" type="number" min={-180} max={180} step="any" required value={areaLng} onChange={(e) => setAreaLng(e.target.value)} placeholder="79.0372" />
                 </div>
                 <button type="submit" className="gk-btn-primary text-xs py-2">
                   <Plus className="w-3.5 h-3.5" /> Add Area
@@ -663,7 +678,11 @@ export default function AdminGovernancePage() {
                             <td className="py-3 px-4">
                               <button
                                 type="button"
-                                onClick={() => toggleArea(a)}
+                                onClick={() => {
+                                  if (!active || window.confirm(`Disable area "${a.name}"?`)) {
+                                    void toggleArea(a);
+                                  }
+                                }}
                                 className="gk-btn-outline gk-btn-sm"
                               >
                                 {active ? "Disable" : "Activate"}
@@ -683,8 +702,9 @@ export default function AdminGovernancePage() {
             <div className="space-y-4">
               <form onSubmit={saveDensityCap} className="gk-card p-4 grid sm:grid-cols-4 gap-3 items-end">
                 <div className="sm:col-span-2">
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Subject / Level *</label>
+                  <label htmlFor="gov-cap-subject" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Subject / Level *</label>
                   <select
+                    id="gov-cap-subject"
                     className="gk-input text-xs"
                     required
                     value={capSubjectId}
@@ -695,17 +715,17 @@ export default function AdminGovernancePage() {
                     }}
                   >
                     <option value="">Select subject</option>
-                    {allSubjects.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+                    {allSubjects.map((s) => <option key={`${s.id}|${s.levelId}`} value={s.id}>{s.label}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Pincode *</label>
-                  <input className="gk-input text-xs font-mono" maxLength={6} required value={capPincode} onChange={(e) => setCapPincode(e.target.value.replace(/\D/g, ""))} placeholder="440010" />
+                  <label htmlFor="gov-cap-pincode" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Pincode *</label>
+                  <input id="gov-cap-pincode" className="gk-input text-xs font-mono" maxLength={6} required value={capPincode} onChange={(e) => setCapPincode(e.target.value.replace(/\D/g, ""))} placeholder="440010" />
                 </div>
                 <div className="flex gap-2 items-end">
                   <div className="flex-1">
-                    <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">Max Tutors</label>
-                    <input type="number" min={1} max={500} className="gk-input text-xs" value={capMaxTutors} onChange={(e) => setCapMaxTutors(Number(e.target.value))} />
+                    <label htmlFor="gov-cap-max" className="text-xs font-semibold text-[var(--dark3)] block mb-1">Max Tutors</label>
+                    <input id="gov-cap-max" type="number" min={1} max={500} className="gk-input text-xs" value={capMaxTutors} onChange={(e) => setCapMaxTutors(Number(e.target.value))} />
                   </div>
                   <button type="submit" className="gk-btn-primary text-xs py-2">
                     Save Cap

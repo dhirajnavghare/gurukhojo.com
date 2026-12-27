@@ -16,6 +16,7 @@ import { checkLeadFraud, recordAbuseFlag } from "@/lib/server/fraud";
 import { notifyMainAdmins } from "@/lib/server/governance";
 import { matchLead } from "@/lib/server/lead-engine";
 import { haversineKm } from "@/lib/server/matching-utils";
+import { readBoundedJson } from "@/lib/server/request-guards";
 
 /**
  * GET /api/v1/leads — Returns the authenticated student's own submitted leads
@@ -76,7 +77,9 @@ export async function POST(req: NextRequest) {
   const featureBlock = await requireFeatureEnabled("lead_generation");
   if (featureBlock && !isDemoModeAllowed()) return featureBlock;
 
-  const body = await req.json().catch(() => ({}));
+  const parsed = await readBoundedJson<Record<string, unknown>>(req);
+  if ("error" in parsed) return parsed.error;
+  const body = parsed.data;
   const {
     subject_id,
     level_id,
@@ -245,17 +248,16 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 1c. Enforce minor guardian consent check if declared_age < 18 or missing on non-admin account
+    // 1c. Enforce minor guardian consent check — fail closed if declared_age < 18 OR omitted/invalid on non-admin account
     const parsedAge =
       declared_age !== undefined && declared_age !== null && String(declared_age).trim() !== ""
         ? Number(declared_age)
         : null;
-    const isMinorReq =
+    const isMinorOrUnknown =
       runtime.capabilities.requireGuardianForMinors &&
-      parsedAge !== null &&
-      Number.isFinite(parsedAge) &&
-      parsedAge < 18;
-    if (authUser && authUser.role !== "MAIN_ADMIN" && isMinorReq) {
+      (parsedAge === null || !Number.isFinite(parsedAge) || parsedAge < 18);
+    let parentalConsentVerified = false;
+    if (authUser && authUser.role !== "MAIN_ADMIN" && isMinorOrUnknown) {
       const [pConsent] = await conn.query<RowDataPacket[]>(
         `SELECT id FROM consent_logs
          WHERE user_id = ? AND parental_consent = 1
@@ -266,10 +268,11 @@ export async function POST(req: NextRequest) {
         await conn.rollback();
         return apiError(
           "PARENTAL_CONSENT_REQUIRED",
-          "Verified parent/guardian consent is required before a minor can submit a requirement.",
+          "Declare age (18+) or complete verified parent/guardian consent before submitting a requirement.",
           403
         );
       }
+      parentalConsentVerified = true;
     }
 
     // 2. Configurable hourly rate limit across user_id, contact_mobile, AND contact_email
@@ -391,7 +394,7 @@ export async function POST(req: NextRequest) {
       await conn.query(
         `INSERT INTO consent_logs (id, user_id, consent_version, purpose, ip_address, parental_consent)
          VALUES (?, ?, 'v30.2', 'LEAD_SUBMIT', ?, ?)`,
-        [uuidv7(), authUser.sub, getClientIp(req), isMinorReq ? 1 : 0]
+        [uuidv7(), authUser.sub, getClientIp(req), parentalConsentVerified ? 1 : 0]
       );
     }
     await conn.commit();

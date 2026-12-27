@@ -24,7 +24,13 @@ export default function AgencyOnboardingPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const token = params.get("token");
-    if (token) setSetupToken(token);
+    if (token) {
+      setSetupToken(token);
+      // Scrub one-time onboarding token from address bar/history & same-origin Referer
+      params.delete("token");
+      const qs = params.toString();
+      window.history.replaceState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`);
+    }
 
     fetchSearchData()
       .then(({ data }) => {
@@ -78,6 +84,7 @@ export default function AgencyOnboardingPage() {
         setError(body?.message || "Failed to complete agency setup.");
         return;
       }
+      setSetupToken("");
       setDone(true);
       showToast("Agency setup completed — status transitioned to ACTIVE.");
     } catch (err) {

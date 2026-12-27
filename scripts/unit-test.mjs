@@ -350,8 +350,10 @@ test("Production readiness regression: no as-never casts, no hardcoded search ID
   assert.equal(searchPage.includes('"sub-phy"'), false);
   assert.equal(searchPage.includes('"lvl-cbse-11-12"'), false);
 
-  const tutorProfile = fs.readFileSync(path.join(root, "src/app/tutors/[id]/page.tsx"), "utf8");
+  const tutorProfile = fs.readFileSync(path.join(root, "src/app/tutors/[id]/TutorProfileClient.tsx"), "utf8");
   assert.match(tutorProfile, /\.catch\(/);
+  const tutorProfilePage = fs.readFileSync(path.join(root, "src/app/tutors/[id]/page.tsx"), "utf8");
+  assert.match(tutorProfilePage, /generateMetadata/);
 
   const apiClient = fs.readFileSync(path.join(root, "src/lib/api.ts"), "utf8");
   assert.match(apiClient, /encodeURIComponent\(id\)/);

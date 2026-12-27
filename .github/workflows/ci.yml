@@ -19,10 +19,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           cache: "npm"
@@ -64,9 +66,9 @@ jobs:
         run: |
           PORT=3099 npx next start -p 3099 >/tmp/gk-ci.log 2>&1 &
           PID=$!
-          trap "kill $PID 2>/dev/null || true" EXIT
+          trap 'kill "$PID" 2>/dev/null || true' EXIT
           READY=0
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:3099/api/health >/dev/null 2>&1; then
               READY=1
               break
@@ -110,10 +112,12 @@ jobs:
       NEXT_PUBLIC_USE_MOCK_FALLBACK: "false"
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           cache: "npm"
@@ -223,9 +227,10 @@ jobs:
           # 1. Verify fail-closed behavior with real MySQL 8.0 and NO communication providers
           PORT=3098 npx next start -H 127.0.0.1 -p 3098 >/tmp/gk-mysql-disabled.log 2>&1 &
           PID_DISABLED=$!
-          trap "kill $PID_DISABLED 2>/dev/null || true; kill \${PID_ENABLED:-} 2>/dev/null || true" EXIT
+          PID_ENABLED=""
+          trap 'kill "$PID_DISABLED" 2>/dev/null || true; if [ -n "$PID_ENABLED" ]; then kill "$PID_ENABLED" 2>/dev/null || true; fi' EXIT
           READY=0
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:3098/api/health >/dev/null 2>&1; then
               READY=1
               break
@@ -247,8 +252,8 @@ jobs:
           test "$OTP_REQ_CODE" = "503"
           LEADS_CODE=$(curl -sS -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" -H "Origin: http://127.0.0.1:3098" -d '{"consent_accepted":false}' http://127.0.0.1:3098/api/v1/leads)
           test "$LEADS_CODE" = "401"
-          kill $PID_DISABLED 2>/dev/null || true
-          wait $PID_DISABLED 2>/dev/null || true
+          kill "$PID_DISABLED" 2>/dev/null || true
+          wait "$PID_DISABLED" 2>/dev/null || true
 
           # 2. Run full smoke suite with CI-only provider env (payloads fail at 400 before any send)
           SMTP_HOST=smtp.ci.invalid \
@@ -258,7 +263,7 @@ jobs:
           PORT=3099 npx next start -H 127.0.0.1 -p 3099 >/tmp/gk-mysql-ci.log 2>&1 &
           PID_ENABLED=$!
           READY_EN=0
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:3099/api/health >/dev/null 2>&1; then
               READY_EN=1
               break
@@ -295,10 +300,12 @@ jobs:
       MYSQL_DATABASE: gurukhojo_ci
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           cache: "npm"

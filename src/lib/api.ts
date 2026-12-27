@@ -309,7 +309,7 @@ export async function verifyOtp(payload: {
   full_name?: string;
 }) {
   try {
-    return await apiFetch<{ token: string; user_id: string; role: string; channel?: string }>(
+    return await apiFetch<{ user_id: string; role: string; channel?: string }>(
       "/auth/otp/verify",
       {
         method: "POST",
@@ -329,7 +329,6 @@ export async function verifyOtp(payload: {
     }
     const idSeed = payload.mobile || payload.email || "demo";
     return {
-      token: `demo.jwt.${Date.now()}`,
       user_id: `usr_demo_${idSeed.slice(-4)}`,
       role: payload.purpose === "REGISTRATION" ? "TUTOR" : "STUDENT",
     };

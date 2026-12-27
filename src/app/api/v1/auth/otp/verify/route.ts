@@ -12,6 +12,7 @@ import {
   signJwt,
   writeAuditLog,
 } from "@/lib/server/auth";
+import { readBoundedJson } from "@/lib/server/request-guards";
 import { getRuntimeConfig } from "@/lib/server/config-service";
 import { checkOtpFailureStreak, checkTutorRegistrationIpFraud, isMobileAbuseBlocked } from "@/lib/server/fraud";
 import { checkRateLimit } from "@/lib/server/rate-limit";
@@ -41,7 +42,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const body = (await req.json().catch(() => ({}))) as {
+  const parsed = await readBoundedJson<{
     mobile?: string;
     email?: string;
     channel?: string;
@@ -54,7 +55,9 @@ export async function POST(req: NextRequest) {
     guardian_channel?: string;
     guardian_otp_code?: string;
     full_name?: string;
-  };
+  }>(req);
+  if ("error" in parsed) return parsed.error;
+  const body = parsed.data;
 
   const purpose = typeof body.purpose === "string" ? body.purpose : "LOGIN";
   if (!ALLOWED_VERIFY_PURPOSES.has(purpose)) {
@@ -190,7 +193,8 @@ export async function POST(req: NextRequest) {
       sessionId: uuidv7(),
       expiryHours: caps.sessionExpiryHours,
     });
-    const res = NextResponse.json({ token, user_id: `usr_demo_${destination.slice(-4)}`, role, channel, source: "demo" });
+    // Never return raw session JWT in browser JSON response (HttpOnly cookie only).
+    const res = NextResponse.json({ user_id: `usr_demo_${destination.slice(-4)}`, role, channel, source: "demo" });
     res.cookies.set("gk_jwt", token, {
       httpOnly: true,
       sameSite: "lax",
@@ -293,7 +297,8 @@ export async function POST(req: NextRequest) {
         return apiError("OTP_INVALID", `Secondary ${secondChannel} verification code is incorrect.`, 400);
       }
       await conn.query(
-        `DELETE FROM otp_verifications
+        `UPDATE otp_verifications
+         SET verified = 1, expires_at = NOW(3)
          WHERE channel = ? AND (destination = ? OR (destination IS NULL AND mobile = ?))
            AND purpose = ? AND verified = 0 AND (id = ? OR attempt_count < ?)`,
         [secondChannel, secondDest, secondDest, purpose, sRec.id, caps.otpMaxAttempts]
@@ -344,7 +349,8 @@ export async function POST(req: NextRequest) {
         return apiError("OTP_INVALID", "Guardian verification code is incorrect.", 400);
       }
       await conn.query(
-        `DELETE FROM otp_verifications
+        `UPDATE otp_verifications
+         SET verified = 1, expires_at = NOW(3)
          WHERE channel = ? AND (destination = ? OR (destination IS NULL AND mobile = ?))
            AND purpose = 'PARENTAL_CONSENT' AND verified = 0 AND (id = ? OR attempt_count < ?)`,
         [gChannel, gDest, gDest, gRec.id, caps.otpMaxAttempts]
@@ -353,9 +359,11 @@ export async function POST(req: NextRequest) {
       parentalMobileHash = hmacKeyedHash(gDest);
     }
 
-    // Hard-delete used & any stale unverified OTPs for this (channel, destination, purpose)
+    // Mark consumed & stale unverified OTPs verified+expired (kept strictly for 1h hourly limit;
+    // otp_cleanup hard-deletes rows once created_at < NOW(3) - 1 HOUR).
     await conn.query(
-      `DELETE FROM otp_verifications
+      `UPDATE otp_verifications
+       SET verified = 1, expires_at = NOW(3)
        WHERE channel = ? AND (destination = ? OR (destination IS NULL AND mobile = ?))
          AND purpose = ? AND verified = 0 AND (id = ? OR attempt_count < ?)`,
       [channel, destination, destination, purpose, rec.id, caps.otpMaxAttempts]
@@ -469,7 +477,7 @@ export async function POST(req: NextRequest) {
     await conn.query(
       `INSERT INTO sessions (id, user_id, token_hash, ip_address, user_agent, expires_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
-      [sessionId, userId, tokenHash, getClientIp(req), req.headers.get("user-agent") ?? null, expiresAt]
+      [sessionId, userId, tokenHash, getClientIp(req), (req.headers.get("user-agent") || "").slice(0, 255) || null, expiresAt]
     );
 
     await conn.commit();
@@ -483,7 +491,8 @@ export async function POST(req: NextRequest) {
       ipAddress: getClientIp(req),
     });
 
-    const res = NextResponse.json({ token, user_id: userId, role, channel, source: "mysql" });
+    // Session JWT is delivered strictly via HttpOnly cookie (never echoed in JSON body).
+    const res = NextResponse.json({ user_id: userId, role, channel, source: "mysql" });
     res.cookies.set("gk_jwt", token, {
       httpOnly: true,
       sameSite: "lax",

@@ -8,6 +8,7 @@ import { isSmtpConfigured } from "@/lib/server/integrations";
 import { generateResetToken } from "@/lib/server/password";
 import { smtpEmailProvider, withProviderRetry } from "@/lib/server/providers";
 import { checkRateLimit } from "@/lib/server/rate-limit";
+import { readBoundedJson } from "@/lib/server/request-guards";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const GENERIC_OK =
@@ -36,7 +37,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const body = (await req.json().catch(() => ({}))) as { email?: string };
+  const parsed = await readBoundedJson<{ email?: string }>(req);
+  if ("error" in parsed) return parsed.error;
+  const body = parsed.data;
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   if (!EMAIL_RE.test(email)) {
     return apiError("VALIDATION_ERROR", "Enter a valid email address.", 400);

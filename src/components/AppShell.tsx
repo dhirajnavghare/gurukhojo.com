@@ -30,6 +30,7 @@ import {
   X,
 } from "lucide-react";
 import { ROLE_META, useRole } from "@/lib/role-context";
+import { isPreviewModeEnabled } from "@/lib/env";
 import type { UserRole } from "@/lib/types";
 
 interface NavItem {
@@ -138,17 +139,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [notifOpen, setNotifOpen] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const roleMenuRef = useRef<HTMLDivElement>(null);
+  const notifMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!roleOpen) return;
+    if (!roleOpen && !notifOpen) return;
     const onOutside = (e: MouseEvent) => {
-      if (roleMenuRef.current && !roleMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (roleOpen && roleMenuRef.current && !roleMenuRef.current.contains(target)) {
         setRoleOpen(false);
+      }
+      if (notifOpen && notifMenuRef.current && !notifMenuRef.current.contains(target)) {
+        setNotifOpen(false);
       }
     };
     document.addEventListener("mousedown", onOutside);
     return () => document.removeEventListener("mousedown", onOutside);
-  }, [roleOpen]);
+  }, [roleOpen, notifOpen]);
 
   useEffect(() => {
     try {
@@ -185,7 +191,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const unread = notifications.filter((n) => !n.is_read).length;
   const meta = ROLE_META[role];
-  const showRoleSwitcher = process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true";
+  const showRoleSwitcher = isPreviewModeEnabled();
   const inWorkspace = isWorkspaceRoute(pathname);
 
   const navItems = useMemo(() => {
@@ -193,8 +199,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (role !== "STAFF" || showRoleSwitcher) return base;
     const isAgencyStaff = staffPermissions.some((p) => p.startsWith("AGENCY:"));
     const has = (key: string) => staffPermissions.includes(key);
-    return base.filter((item) => {
-      if (!item.href) return true;
+    return base.filter((item, idx) => {
+      if (!item.href) {
+        // Hide orphaned section headers when no following nav link survives permission filtering
+        const nextItem = base[idx + 1];
+        if (!nextItem || !nextItem.href) return false;
+        return base
+          .slice(idx + 1)
+          .find((candidate) => !candidate.href) !== nextItem;
+      }
       if (item.href === "/agency") return isAgencyStaff;
       if (item.href === "/staff" || item.href === "/admin/verification") {
         return !isAgencyStaff && has("DOC_VERIFICATION");
@@ -602,6 +615,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={handleSignOut}
               title="Sign Out"
+              aria-label="Sign out"
               className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full border border-[var(--border)] bg-[var(--white)] hover:border-[var(--brand)] hover:text-[var(--brand)] text-xs font-semibold text-[var(--dark3)] transition-colors cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
@@ -620,7 +634,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </button>
 
         {(showRoleSwitcher || role !== "PUBLIC") && (
-          <div className="relative">
+          <div ref={notifMenuRef} className="relative">
             <button
               type="button"
               aria-expanded={notifOpen}

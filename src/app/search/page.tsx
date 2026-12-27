@@ -155,7 +155,21 @@ export default function SearchPage() {
       if (snapRaw) {
         const parsedSnaps: unknown = JSON.parse(snapRaw);
         if (parsedSnaps && typeof parsedSnaps === "object" && !Array.isArray(parsedSnaps)) {
-          setShortlistSnapshots(parsedSnaps as Record<string, TutorCard>);
+          const validSnaps: Record<string, TutorCard> = {};
+          for (const [k, v] of Object.entries(parsedSnaps as Record<string, unknown>)) {
+            if (
+              v &&
+              typeof v === "object" &&
+              typeof (v as TutorCard).id === "string" &&
+              typeof (v as TutorCard).full_name === "string" &&
+              Array.isArray((v as TutorCard).subjects) &&
+              Array.isArray((v as TutorCard).service_areas) &&
+              typeof (v as TutorCard).composite_score === "number"
+            ) {
+              validSnaps[k] = v as TutorCard;
+            }
+          }
+          setShortlistSnapshots(validSnaps);
         }
       }
     } catch {
@@ -864,7 +878,7 @@ export default function SearchPage() {
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <Link
-                          href={`/tutors/${t.id}`}
+                          href={`/tutors/${encodeURIComponent(t.id)}`}
                           className="text-base font-bold text-[var(--dark)] hover:text-[var(--brand)]"
                         >
                           {t.full_name}
@@ -955,7 +969,7 @@ export default function SearchPage() {
                   </div>
 
                   <div className="flex items-center gap-2 pt-1">
-                    <Link href={`/tutors/${t.id}`} className="gk-btn-outline flex-1 text-xs py-2">
+                    <Link href={`/tutors/${encodeURIComponent(t.id)}`} className="gk-btn-outline flex-1 text-xs py-2">
                       View Profile
                     </Link>
                     <button

@@ -3,6 +3,7 @@ import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
 import {
   apiError,
+  getClientIp,
   isDemoModeAllowed,
   isSameOriginRequest,
   requireAuth,
@@ -100,6 +101,7 @@ export async function POST(req: NextRequest) {
     entityType: "complaints",
     entityId: cleanComplaintId,
     newValue: { response_length: cleanResp.length },
+    ipAddress: getClientIp(req),
   });
   await notifyMainAdmins(
     pool,

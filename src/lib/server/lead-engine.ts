@@ -63,7 +63,8 @@ export async function matchLead(leadId: string): Promise<{
     const [claim] = await conn.query<ResultSetHeader>(
       `UPDATE leads
        SET processing_state = 'MATCHING', processing_lock = ?
-       WHERE id = ? AND status = 'UNASSIGNED' AND processing_state = 'PENDING'`,
+       WHERE id = ? AND status = 'UNASSIGNED' AND processing_state = 'PENDING'
+         AND (admin_notes IS NULL OR admin_notes NOT LIKE '%[ABUSE_FLAGGED:%')`,
       [lockId, leadId]
     );
     if (claim.affectedRows !== 1) {

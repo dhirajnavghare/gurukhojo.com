@@ -1,13 +1,21 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import {
+  GKE1_MAGIC,
+  GKE2_MAGIC,
+  decryptEnvelopeGke2,
+  encryptEnvelopeGke2,
+  getActiveSymmetricCipher,
+  loadEncryptionKeyring,
+} from "./crypto-agility.ts";
 
 /**
  * Hostinger-compatible private document storage adapter.
  * Stores files OUTSIDE `public/` under PRIVATE_UPLOAD_DIR (defaults to `.private-uploads/`)
  * so documents are never exposed via direct HTTP URLs.
- * When S3_BUCKET_STAGING / S3_BUCKET_PERMANENT are configured externally, keys remain
- * namespaced identically for seamless future migration to AWS S3 ap-south-1.
+ * Supports agile `GKE2` keyring envelopes (AES-256-GCM / ChaCha20-Poly1305 with AAD + key IDs)
+ * and transparently reads legacy `GKE1` and unencrypted blobs.
  */
 function getPrivateRoot(): string {
   const configured = process.env.PRIVATE_UPLOAD_DIR;
@@ -25,21 +33,37 @@ function resolveContainedPath(key: string): string {
   return resolved;
 }
 
-const ENC_MAGIC = Buffer.from("GKE1", "ascii");
+async function assertNoSymlinkEscape(filePath: string): Promise<void> {
+  const root = getPrivateRoot();
+  try {
+    const stat = await fs.lstat(/* turbopackIgnore: true */ filePath);
+    if (stat.isSymbolicLink()) {
+      throw new Error("Symlink storage objects are forbidden.");
+    }
+    const realRoot = await fs.realpath(/* turbopackIgnore: true */ root);
+    const realFile = await fs.realpath(/* turbopackIgnore: true */ filePath);
+    if (!realFile.startsWith(realRoot + path.sep)) {
+      throw new Error("Resolved storage path escaped private root.");
+    }
+  } catch (err) {
+    if ((err as { code?: string }).code === "ENOENT") return;
+    throw err;
+  }
+}
+
+const ENC_MAGIC = GKE1_MAGIC;
 
 /**
- * Optional AES-256-GCM encryption at rest for Hostinger disk storage.
- * Enable by setting DOC_ENCRYPTION_KEY to a 64-character hex string (32 random bytes).
- * Legacy unencrypted blobs remain readable transparently (checked via GKE1 magic header).
+ * Legacy helper kept for backwards compatibility; prefer `loadEncryptionKeyring()` (`GKE2`).
  */
 function getEncryptionKey(): Buffer | null {
-  const raw = process.env.DOC_ENCRYPTION_KEY?.trim() || "";
-  if (!/^[0-9a-fA-F]{64}$/.test(raw)) return null;
-  return Buffer.from(raw, "hex");
+  const ring = loadEncryptionKeyring();
+  if (!ring) return null;
+  return ring.keys.get("v1") ?? ring.keys.get(ring.activeKid) ?? null;
 }
 
 export function isDocEncryptionConfigured(): boolean {
-  return getEncryptionKey() !== null;
+  return loadEncryptionKeyring() !== null;
 }
 
 export function encryptObjectBuffer(plaintext: Buffer, key: Buffer): Buffer {
@@ -57,7 +81,7 @@ export function decryptObjectBuffer(payload: Buffer, key: Buffer): Buffer {
   const iv = payload.subarray(4, 16);
   const tag = payload.subarray(16, 32);
   const ciphertext = payload.subarray(32);
-  const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+  const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv, { authTagLength: 16 });
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
 }
@@ -69,18 +93,32 @@ export async function savePrivateObject(key: string, buffer: Buffer): Promise<{
   encrypted: boolean;
 }> {
   const filePath = resolveContainedPath(key);
-  const encKey = getEncryptionKey();
-  const payload = encKey ? encryptObjectBuffer(buffer, encKey) : buffer;
+  const ring = loadEncryptionKeyring();
+  const activeKey = ring?.keys.get(ring.activeKid) ?? null;
+  const payload =
+    ring && activeKey
+      ? encryptEnvelopeGke2(buffer, activeKey, ring.activeKid, getActiveSymmetricCipher(), key)
+      : buffer;
   await fs.mkdir(/* turbopackIgnore: true */ path.dirname(filePath), { recursive: true, mode: 0o700 });
+  await assertNoSymlinkEscape(filePath);
   await fs.writeFile(/* turbopackIgnore: true */ filePath, payload, { mode: 0o600 });
   const sha256 = crypto.createHash("sha256").update(buffer).digest("hex");
-  return { storageKey: key, sha256, bytes: buffer.length, encrypted: encKey !== null };
+  return { storageKey: key, sha256, bytes: buffer.length, encrypted: activeKey !== null };
 }
 
 export async function readPrivateObject(key: string): Promise<Buffer | null> {
   try {
     const filePath = resolveContainedPath(key);
+    await assertNoSymlinkEscape(filePath);
     const raw = await fs.readFile(/* turbopackIgnore: true */ filePath);
+    if (raw.length >= 34 && raw.subarray(0, 4).equals(GKE2_MAGIC)) {
+      const ring = loadEncryptionKeyring();
+      if (!ring) {
+        console.error("[STORAGE:DECRYPT_ERROR] GKE2 document read attempted without DOC_ENCRYPTION_KEYRING/DOC_ENCRYPTION_KEY.");
+        return null;
+      }
+      return decryptEnvelopeGke2(raw, ring, key);
+    }
     if (raw.length >= 32 && raw.subarray(0, 4).equals(ENC_MAGIC)) {
       const encKey = getEncryptionKey();
       if (!encKey) {
@@ -99,7 +137,21 @@ export async function movePrivateObject(fromKey: string, toKey: string): Promise
   try {
     const src = resolveContainedPath(fromKey);
     const dst = resolveContainedPath(toKey);
+    await assertNoSymlinkEscape(src);
     await fs.mkdir(/* turbopackIgnore: true */ path.dirname(dst), { recursive: true, mode: 0o700 });
+    await assertNoSymlinkEscape(dst);
+    // Re-encrypt GKE2 envelopes if key AAD binds the storage key path.
+    const raw = await fs.readFile(/* turbopackIgnore: true */ src);
+    if (raw.length >= 34 && raw.subarray(0, 4).equals(GKE2_MAGIC)) {
+      const ring = loadEncryptionKeyring();
+      const activeKey = ring?.keys.get(ring.activeKid) ?? null;
+      if (!ring || !activeKey) return false;
+      const plaintext = decryptEnvelopeGke2(raw, ring, fromKey);
+      const rewrapped = encryptEnvelopeGke2(plaintext, activeKey, ring.activeKid, getActiveSymmetricCipher(), toKey);
+      await fs.writeFile(/* turbopackIgnore: true */ dst, rewrapped, { mode: 0o600 });
+      await fs.unlink(/* turbopackIgnore: true */ src);
+      return true;
+    }
     await fs.rename(/* turbopackIgnore: true */ src, /* turbopackIgnore: true */ dst);
     return true;
   } catch {
@@ -110,6 +162,7 @@ export async function movePrivateObject(fromKey: string, toKey: string): Promise
 export async function deletePrivateObject(key: string): Promise<boolean> {
   try {
     const filePath = resolveContainedPath(key);
+    await assertNoSymlinkEscape(filePath);
     await fs.unlink(/* turbopackIgnore: true */ filePath);
     return true;
   } catch {

@@ -163,7 +163,9 @@ export default function AdminDashboardPage() {
   const [source, setSource] = useState<string>("loading");
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadDashboard = React.useCallback(() => {
+    setSource("loading");
+    setError(null);
     Promise.all([
       fetch("/api/v1/admin/kpi", { credentials: "same-origin" }),
       fetch("/api/v1/admin/leads?limit=50", { credentials: "same-origin" }),
@@ -198,21 +200,36 @@ export default function AdminDashboardPage() {
             })
           );
         } else {
+          setSource("error");
           const body = await kpiRes.json().catch(() => null);
           setError(body?.message || "Unable to load KPI metrics.");
         }
 
         if (leadsRes.ok) {
           const ld = await leadsRes.json();
-          const rows: AdminLeadAlert[] = Array.isArray(ld.leads) ? ld.leads : [];
-          setEscalated(rows.filter((r) => Boolean(r.admin_notes?.includes("[ESCALATED]"))));
+          const rows: Array<AdminLeadAlert & { escalated_at?: string | null; status?: string }> = Array.isArray(ld.leads) ? ld.leads : [];
+          setEscalated(
+            rows.filter(
+              (r) =>
+                Boolean(r.escalated_at) &&
+                (!r.status || r.status === "UNASSIGNED" || r.status === "ASSIGNED")
+            )
+          );
           setStale(rows.filter((r) => Boolean(r.stale_flagged_at)));
+        } else {
+          const lBody = await leadsRes.json().catch(() => null);
+          setError((prev) => prev || lBody?.message || "Unable to load lead alert queues.");
         }
       })
       .catch(() => {
+        setSource("error");
         setError("Failed to reach admin endpoints.");
       });
   }, []);
+
+  useEffect(() => {
+    loadDashboard();
+  }, [loadDashboard]);
 
   const totalPipeline = pipeline.reduce((sum, p) => sum + p.count, 0);
   const derivedOpenLeads =
@@ -256,8 +273,15 @@ export default function AdminDashboardPage() {
       />
 
       {error && (
-        <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium">
-          {error}
+        <div role="alert" className="rounded-lg bg-[var(--red-light)] border border-[var(--red)]/25 px-3 py-2 text-xs text-[var(--red)] font-medium flex items-center justify-between gap-3">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={loadDashboard}
+            className="gk-btn-outline gk-btn-sm shrink-0 border-[var(--red)]/30 text-[var(--red)]"
+          >
+            Retry
+          </button>
         </div>
       )}
 

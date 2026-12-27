@@ -37,9 +37,14 @@ export async function GET(req: NextRequest) {
      ORDER BY u.created_at DESC
      LIMIT 200`
   );
-  const [perms] = await pool.query<RowDataPacket[]>(
-    "SELECT user_id, module_key FROM staff_permissions"
-  );
+  const userIds = users.map((u) => String(u.id));
+  const [perms] =
+    userIds.length > 0
+      ? await pool.query<RowDataPacket[]>(
+          "SELECT user_id, module_key FROM staff_permissions WHERE user_id IN (?)",
+          [userIds]
+        )
+      : [[] as RowDataPacket[]];
   const map = new Map<string, string[]>();
   for (const p of perms) {
     const arr = map.get(p.user_id) ?? [];
@@ -173,7 +178,7 @@ export async function PUT(req: NextRequest) {
         [user_id]
       );
       const isAgencyStaff = agRows.length > 0;
-      const platformOnly = new Set(["DOC_VERIFICATION", "FEEDBACK_MGMT", "STUDENT_LEADS", "TUTOR_LEADS", "COMPLAINTS"]);
+      const platformOnly = new Set(["DOC_VERIFICATION", "FEEDBACK_MGMT", "STUDENT_LEADS"]);
       const requested = Array.from(new Set(modules.filter((m) => typeof m === "string" && VALID_MODULES.has(m))));
       if (isAgencyStaff && requested.some((m) => platformOnly.has(m))) {
         await conn.rollback();

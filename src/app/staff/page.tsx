@@ -125,6 +125,9 @@ export default function StaffRedactionPage() {
   };
 
   const handleReject = async (docId: string) => {
+    if (!window.confirm("Reject this document and ask the tutor to re-upload a clear, masked copy?")) {
+      return;
+    }
     setBusyDocId(docId);
     setError(null);
     try {

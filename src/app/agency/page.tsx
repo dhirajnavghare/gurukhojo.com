@@ -77,6 +77,7 @@ export default function AgencyPage() {
         fetch("/api/v1/agency/staff", { credentials: "same-origin" }),
         fetch("/api/v1/agency/complaints", { credentials: "same-origin" }),
       ]);
+      const failedParts: string[] = [];
       if (tRes.ok) {
         const td = await tRes.json();
         setTutors(Array.isArray(td.tutors) ? td.tutors : []);
@@ -84,20 +85,29 @@ export default function AgencyPage() {
         setTutorLimit(Number(td.tutor_limit ?? 20));
       } else {
         const body = await tRes.json().catch(() => null);
-        setError(body?.message || "Unable to load agency roster.");
+        failedParts.push(body?.message || "agency roster");
       }
       if (lRes.ok) {
         const ld = await lRes.json();
         setLeads(Array.isArray(ld.leads) ? ld.leads : []);
+      } else {
+        failedParts.push("agency leads");
       }
       if (sRes.ok) {
         const sd = await sRes.json();
         setStaffUsed(Number(sd.staff_used ?? 0));
         setStaffLimit(Number(sd.staff_limit ?? 0));
+      } else {
+        failedParts.push("staff count");
       }
       if (cRes.ok) {
         const cd = await cRes.json();
         setComplaints(Array.isArray(cd.complaints) ? cd.complaints : []);
+      } else {
+        failedParts.push("complaints");
+      }
+      if (failedParts.length > 0) {
+        setError(`Could not load: ${failedParts.join(", ")}.`);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load agency portal.");
@@ -165,8 +175,18 @@ export default function AgencyPage() {
   const handleCreateTutor = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!newTutorName.trim() || (!newTutorMobile.trim() && !newTutorEmail.trim())) {
+    const mobileClean = newTutorMobile.trim();
+    const emailClean = newTutorEmail.trim();
+    if (!newTutorName.trim() || (!mobileClean && !emailClean)) {
       setError("Enter tutor name and either a 10-digit mobile number or email address.");
+      return;
+    }
+    if (mobileClean && !/^[6-9]\d{9}$/.test(mobileClean)) {
+      setError("Enter a valid 10-digit Indian mobile number.");
+      return;
+    }
+    if (emailClean && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailClean)) {
+      setError("Enter a valid tutor email address.");
       return;
     }
     setCreatingTutor(true);

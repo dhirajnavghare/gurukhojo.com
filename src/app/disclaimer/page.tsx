@@ -1,16 +1,13 @@
 import React from "react";
 import { PageHeader } from "@/components/PageHeader";
+import { buildPageMetadata } from "@/lib/seo";
 
-export const metadata = {
+export const metadata = buildPageMetadata({
   title: "Disclaimer",
   description: "Service limitations, verification scope, and preview data disclaimer for GuruKhojo.",
-  alternates: { canonical: "/disclaimer" },
-  openGraph: {
-    url: "/disclaimer",
-    title: "Disclaimer | GuruKhojo",
-    description: "Service limitations, verification scope, and preview data disclaimer for GuruKhojo.",
-  },
-};
+  path: "/disclaimer",
+  ogTitle: "Disclaimer | GuruKhojo",
+});
 
 export default function DisclaimerPage() {
   return (

@@ -1,6 +1,7 @@
 import mysqlCallback from "mysql2";
 import type mysql from "mysql2/promise";
 import crypto from "crypto";
+import fs from "node:fs";
 
 declare global {
   var __gkMysqlPool: mysql.Pool | undefined;
@@ -35,6 +36,13 @@ export function getMysqlPool(): mysql.Pool | null {
     const connectionLimit =
       Number.isInteger(rawPoolLimit) && rawPoolLimit > 0 && rawPoolLimit <= 50 ? rawPoolLimit : 5;
 
+    const sslCaPath = (process.env.MYSQL_SSL_CA || "").trim();
+    const sslOption = sslEnabled
+      ? sslCaPath
+        ? { rejectUnauthorized: true, ca: fs.readFileSync(/* turbopackIgnore: true */ sslCaPath, "utf8") }
+        : { rejectUnauthorized: true }
+      : null;
+
     // Use callback pool event hook so SET time_zone runs cleanly on the underlying
     // raw mysql2 PoolConnection (mysql2/promise forwards the non-promise connection).
     const corePool = mysqlCallback.createPool({
@@ -51,7 +59,8 @@ export function getMysqlPool(): mysql.Pool | null {
       connectTimeout: 10000,
       timezone: "Z",
       charset: "utf8mb4",
-      ...(sslEnabled ? { ssl: { rejectUnauthorized: true } } : {}),
+      multipleStatements: false,
+      ...(sslOption ? { ssl: sslOption } : {}),
       ...(allowPublicKeyRetrieval ? { allowPublicKeyRetrieval: true } : {}),
     });
 

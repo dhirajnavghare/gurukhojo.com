@@ -190,6 +190,9 @@ export default function TutorDashboardPage() {
   };
 
   const handleReject = async (assignmentId: string) => {
+    if (!window.confirm("Reject this lead offer? It will be rotated to the next eligible tutor.")) {
+      return;
+    }
     setActionLoadingId(assignmentId);
     try {
       const res = await fetch(`/api/v1/lead-assignments/${assignmentId}/reject`, {
@@ -216,6 +219,12 @@ export default function TutorDashboardPage() {
     leadId: string,
     status: "DEMO_SCHEDULED" | "CONVERTED" | "CLOSED"
   ) => {
+    if (
+      status === "CLOSED" &&
+      !window.confirm("Close this lead? Main Admin will be notified and it can only be reopened within 7 days with student confirmation.")
+    ) {
+      return;
+    }
     setActionLoadingId(leadId);
     try {
       const res = await fetch(`/api/v1/leads/${encodeURIComponent(leadId)}/status`, {
@@ -413,16 +422,20 @@ export default function TutorDashboardPage() {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              disabled={actionLoadingId === activeOffer.assignment_id}
+              disabled={actionLoadingId === activeOffer.assignment_id || (nowMs > 0 && remainingSec === 0)}
               onClick={() => void handleAccept(activeOffer.assignment_id)}
               className="gk-btn-primary text-xs"
             >
               <Check className="w-3.5 h-3.5" />
-              {actionLoadingId === activeOffer.assignment_id ? "Accepting…" : "Accept Lead"}
+              {nowMs > 0 && remainingSec === 0
+                ? "Offer Expired"
+                : actionLoadingId === activeOffer.assignment_id
+                ? "Accepting…"
+                : "Accept Lead"}
             </button>
             <button
               type="button"
-              disabled={actionLoadingId === activeOffer.assignment_id}
+              disabled={actionLoadingId === activeOffer.assignment_id || (nowMs > 0 && remainingSec === 0)}
               onClick={() => void handleReject(activeOffer.assignment_id)}
               className="gk-btn-outline text-xs border-[var(--red)]/30 text-[var(--red)]"
             >

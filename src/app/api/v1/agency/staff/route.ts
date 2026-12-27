@@ -95,12 +95,20 @@ export async function POST(req: NextRequest) {
   try {
     await conn.beginTransaction();
     const [agRows] = await conn.query<RowDataPacket[]>(
-      "SELECT id, staff_limit FROM agency_profiles WHERE user_id = ? AND deleted_at IS NULL LIMIT 1 FOR UPDATE",
+      `SELECT ap.id, ap.staff_limit, u.account_status
+       FROM agency_profiles ap
+       JOIN users u ON u.id = ap.user_id
+       WHERE ap.user_id = ? AND ap.deleted_at IS NULL AND u.deleted_at IS NULL
+       LIMIT 1 FOR UPDATE`,
       [auth.user.sub]
     );
     if (agRows.length === 0) {
       await conn.rollback();
       return apiError("NOT_FOUND", "Agency profile not found.", 404);
+    }
+    if (String(agRows[0].account_status) !== "ACTIVE") {
+      await conn.rollback();
+      return apiError("FORBIDDEN", "Complete agency onboarding setup before adding staff accounts.", 403);
     }
     const agencyId = agRows[0].id;
     const staffLimit = Number(agRows[0].staff_limit);

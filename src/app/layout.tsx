@@ -9,6 +9,7 @@ import { getSiteUrl, isProductionEnv } from "@/lib/env";
 const inter = Inter({
   subsets: ["latin"],
   variable: "--font-inter",
+  display: "swap",
 });
 
 const siteUrl = getSiteUrl();
