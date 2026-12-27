@@ -45,12 +45,12 @@ jobs:
       QA_MAIN_ADMIN_JWT: ${{ secrets.QA_MAIN_ADMIN_JWT }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           cache: "npm"
@@ -112,7 +112,7 @@ jobs:
 
       - name: Upload masked Playwright reports & screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: playwright-qa-staging-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -158,12 +158,12 @@ jobs:
       QA_MAIN_ADMIN_JWT: ${{ secrets.QA_PROD_MAIN_ADMIN_JWT }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           cache: "npm"
@@ -203,7 +203,7 @@ jobs:
 
       - name: Upload scrubbed Playwright reports (no raw HTML dump on prod)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: playwright-qa-production-${{ github.run_id }}-${{ github.run_attempt }}
           path: |

@@ -81,7 +81,7 @@ export function decryptObjectBuffer(payload: Buffer, key: Buffer): Buffer {
   const iv = payload.subarray(4, 16);
   const tag = payload.subarray(16, 32);
   const ciphertext = payload.subarray(32);
-  const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+  const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv, { authTagLength: 16 });
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
 }

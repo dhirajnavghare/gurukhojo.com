@@ -9,6 +9,8 @@ updates:
       timezone: "Asia/Kolkata"
     open-pull-requests-limit: 10
     target-branch: "qa"
+    cooldown:
+      default-days: 7
     labels:
       - "dependencies"
       - "security"
@@ -22,6 +24,8 @@ updates:
       timezone: "Asia/Kolkata"
     open-pull-requests-limit: 5
     target-branch: "qa"
+    cooldown:
+      default-days: 7
     labels:
       - "ci"
       - "security"
