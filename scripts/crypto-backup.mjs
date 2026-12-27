@@ -353,7 +353,7 @@ async function main() {
   throw new Error("Unknown command. Use: probe | keygen-kem | keygen-sig | encrypt-stdin | decrypt | sign | verify");
 }
 
-main().catch((err) => {
-  console.error(`[CRYPTO-BACKUP ERROR] ${err instanceof Error ? err.message : err}`);
+main().catch(() => {
+  console.error("[CRYPTO-BACKUP ERROR] Operation failed.");
   process.exit(1);
 });
