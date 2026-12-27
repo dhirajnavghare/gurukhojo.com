@@ -4,10 +4,10 @@ import { getMysqlPool } from "@/lib/db";
 import {
   apiError,
   getClientIp,
+  hmacKeyedHash,
   isDemoModeAllowed,
   isSameOriginRequest,
   requireAuth,
-  sha256Hex,
   writeAuditLog,
 } from "@/lib/server/auth";
 import { cacheInvalidatePrefix } from "@/lib/server/cache";
@@ -183,7 +183,7 @@ export async function DELETE(
       return apiError("FORBIDDEN", "Cannot delete another MAIN_ADMIN account via this endpoint.", 403);
     }
 
-    const identifierHashPrefix = sha256Hex(String(u.mobile || u.email || u.id)).slice(0, 12);
+    const identifierHashPrefix = hmacKeyedHash(String(u.mobile || u.email || u.id)).slice(0, 12);
     let deletedDocs = 0;
     const keysToDelete: string[] = [];
     let deletedTutorId: string | null = null;

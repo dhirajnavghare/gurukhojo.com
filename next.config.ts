@@ -53,14 +53,23 @@ const securityHeaders = [
   },
 ];
 
+const [nodeMajor, nodeMinor, nodePatch] = process.versions.node
+  .split(".")
+  .map((part) => Number.parseInt(part, 10) || 0);
+const needsWorkerThreads =
+  process.env.HOSTINGER_TURBOPACK_WORKER_THREADS === "true" ||
+  nodeMajor < 24 ||
+  (nodeMajor === 24 && (nodeMinor < 13 || (nodeMinor === 13 && nodePatch < 1)));
+
 const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
   poweredByHeader: false,
   experimental: {
-    // Hostinger build sandbox blocks loopback TCP for Turbopack child processes
-    turbopackPluginRuntimeStrategy: "workerThreads",
+    // Hostinger build sandbox blocks loopback TCP for Turbopack child processes;
+    // enable workerThreads on Node <24.13.1 or via HOSTINGER_TURBOPACK_WORKER_THREADS=true.
+    ...(needsWorkerThreads ? { turbopackPluginRuntimeStrategy: "workerThreads" as const } : {}),
   },
   async headers() {
     return [

@@ -18,6 +18,7 @@
 import fs from "node:fs";
 import mysql from "mysql2/promise";
 import {
+  buildMysqlSslConfig,
   detectDestructiveStatements,
   listMigrations,
   loadEnvFile,
@@ -114,15 +115,17 @@ async function main() {
     );
   }
 
-  if (INCLUDE_SEED && (process.env.APP_ENV === "production" || process.env.NODE_ENV === "production")) {
-    throw new Error(
-      "Refusing to run --seed (002_seed_reference_data.sql) in production. Use `npm run db:seed` (reference_data.sql) instead."
-    );
+  if (INCLUDE_SEED) {
+    const appEnv = (process.env.APP_ENV || "").trim().toLowerCase();
+    const allowDemoSeed = process.env.ALLOW_DEMO_SEED === "true";
+    const isProd = appEnv === "production" || process.env.NODE_ENV === "production";
+    if (isProd || (!allowDemoSeed && appEnv !== "development")) {
+      throw new Error(
+        "Refusing to run --seed (002_seed_reference_data.sql): requires APP_ENV=development or ALLOW_DEMO_SEED=true (and never allowed in production). Use `npm run db:seed` instead."
+      );
+    }
   }
-  const sslFlag = (process.env.MYSQL_SSL || "").trim().toLowerCase();
-  const sslEnabled = sslFlag === "true" || sslFlag === "1" || sslFlag === "yes";
-  const apkFlag = (process.env.MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL || "").trim().toLowerCase();
-  const allowPublicKeyRetrieval = apkFlag === "true" || apkFlag === "1" || apkFlag === "yes";
+  const mysqlSslOpts = buildMysqlSslConfig(process.env);
 
   const report = {
     timestamp: new Date().toISOString(),
@@ -146,8 +149,7 @@ async function main() {
     charset: "utf8mb4",
     timezone: "Z",
     multipleStatements: false,
-    ...(sslEnabled ? { ssl: { rejectUnauthorized: true } } : {}),
-    ...(allowPublicKeyRetrieval ? { allowPublicKeyRetrieval: true } : {}),
+    ...mysqlSslOpts,
   });
 
   try {

@@ -2,17 +2,14 @@ import React from "react";
 import Link from "next/link";
 import { Mail, Phone, MapPin, Clock, AlertCircle } from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
+import { buildPageMetadata } from "@/lib/seo";
 
-export const metadata = {
+export const metadata = buildPageMetadata({
   title: "Contact & Grievance Redressal",
   description: "Operator contact details and grievance redressal channel for GuruKhojo.",
-  alternates: { canonical: "/contact" },
-  openGraph: {
-    url: "/contact",
-    title: "Contact & Grievance Redressal | GuruKhojo",
-    description: "Operator contact details and grievance redressal channel for GuruKhojo.",
-  },
-};
+  path: "/contact",
+  ogTitle: "Contact & Grievance Redressal | GuruKhojo",
+});
 
 export default function ContactPage() {
   const email = process.env.NEXT_PUBLIC_CONTACT_EMAIL;

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { apiError, safeEqual } from "@/lib/server/auth";
 import { runBackgroundJob, type JobName } from "@/lib/server/jobs";
+import { readBoundedJson } from "@/lib/server/request-guards";
 
 const VALID_JOBS = new Set<JobName>([
   "all",
@@ -17,6 +18,7 @@ const VALID_JOBS = new Set<JobName>([
   "audit_archival",
   "notification_retries",
   "redaction_lock_cleanup",
+  "session_token_cleanup",
 ]);
 
 /**
@@ -32,7 +34,9 @@ export async function POST(req: NextRequest) {
   if (!secret || !safeEqual(header, expected)) {
     return apiError("UNAUTHORIZED", "Valid CRON_SECRET bearer token required.", 401);
   }
-  const { job = "all" } = (await req.json().catch(() => ({}))) as { job?: string };
+  const parsed = await readBoundedJson<{ job?: string }>(req);
+  if ("error" in parsed) return parsed.error;
+  const { job = "all" } = parsed.data;
   if (typeof job !== "string" || !VALID_JOBS.has(job as JobName)) {
     return apiError("VALIDATION_ERROR", `Unknown job name: ${String(job)}`, 400);
   }

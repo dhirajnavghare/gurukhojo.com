@@ -15,6 +15,7 @@ import {
   validatePasswordPolicy,
 } from "@/lib/server/password";
 import { checkRateLimit } from "@/lib/server/rate-limit";
+import { readBoundedJson } from "@/lib/server/request-guards";
 
 export async function POST(req: NextRequest) {
   if (!isSameOriginRequest(req)) {
@@ -35,10 +36,9 @@ export async function POST(req: NextRequest) {
     return apiError("FEATURE_DISABLED", "Password authentication is currently disabled.", 503);
   }
 
-  const body = (await req.json().catch(() => ({}))) as {
-    token?: string;
-    new_password?: string;
-  };
+  const parsed = await readBoundedJson<{ token?: string; new_password?: string }>(req);
+  if ("error" in parsed) return parsed.error;
+  const body = parsed.data;
   const rawToken = typeof body.token === "string" ? body.token.trim() : "";
   if (!rawToken || rawToken.length < 20 || rawToken.length > 200) {
     return apiError("VALIDATION_ERROR", "Invalid or expired reset token.", 400);

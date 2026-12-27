@@ -15,10 +15,24 @@ import { getRuntimeConfig } from "@/lib/server/config-service";
 import { notifyUserWithRetry } from "@/lib/server/governance";
 import { buildCursorEnvelope, parsePagination } from "@/lib/server/pagination";
 
+const ALLOWED_LEAD_STATUSES = new Set([
+  "UNASSIGNED",
+  "ASSIGNED",
+  "ACCEPTED",
+  "DEMO_SCHEDULED",
+  "CONVERTED",
+  "CLOSED",
+  "EXPIRED_SLA",
+]);
+
 export async function GET(req: NextRequest) {
   const auth = await requireStaffPermission(req, "STUDENT_LEADS");
   if ("error" in auth) return auth.error;
-  const status = req.nextUrl.searchParams.get("status");
+  const rawStatus = req.nextUrl.searchParams.get("status");
+  if (rawStatus && rawStatus !== "ALL" && !ALLOWED_LEAD_STATUSES.has(rawStatus)) {
+    return apiError("VALIDATION_ERROR", "Invalid status filter.", 400);
+  }
+  const status = rawStatus;
   const { limit, cursor } = parsePagination(req.nextUrl.searchParams);
   const pool = getMysqlPool();
   if (!pool) {
@@ -52,7 +66,7 @@ export async function GET(req: NextRequest) {
   }
 
   const [rows] = await pool.query<Array<RowDataPacket & { id: string }>>(
-    `SELECT l.id, l.status, l.processing_state, l.stale_flagged_at, l.admin_notes, l.created_at,
+    `SELECT l.id, l.status, l.processing_state, l.stale_flagged_at, l.escalated_at, l.admin_notes, l.created_at,
             s.name AS subject_name, lv.name AS level_name, a.name AS area_name,
             sr.preferred_mode, sr.budget_min, sr.budget_max,
             u.full_name AS assigned_tutor_name, ap.agency_name
@@ -130,14 +144,18 @@ export async function POST(req: NextRequest) {
       "INSERT INTO lead_assignments (id, lead_id, tutor_id, status, assigned_at) VALUES (?, ?, ?, 'ASSIGNED', NOW(3))",
       [asgnId, lead_id, tutor_id]
     );
+    const runtimeCfg = await getRuntimeConfig();
+    const expiryHours = Math.max(1, runtimeCfg.config.business.lead_expiry_hours || 24);
     await conn.query(
       `UPDATE leads
        SET status = 'ASSIGNED', processing_state = 'ASSIGNED', processing_lock = NULL,
            accepted_by_tutor_id = NULL, assigned_to_agency_id = ?,
            agency_routed_at = IF(? IS NOT NULL, NOW(3), NULL),
-           assigned_at = NOW(3), closed_at = NULL, close_reason = NULL
+           assigned_at = NOW(3), closed_at = NULL, close_reason = NULL,
+           stale_flagged_at = NULL, escalated_at = NULL,
+           expiry_at = DATE_ADD(NOW(3), INTERVAL ? HOUR)
        WHERE id = ?`,
-      [routeAgency, routeAgency, lead_id]
+      [routeAgency, routeAgency, expiryHours, lead_id]
     );
     await conn.query(
       "INSERT INTO lead_events (id, lead_id, event_type, actor_id, payload) VALUES (?, ?, 'REASSIGNED', ?, ?)",

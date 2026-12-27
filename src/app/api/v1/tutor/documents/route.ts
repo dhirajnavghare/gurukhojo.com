@@ -14,7 +14,14 @@ import { notifyUserWithRetry, recomputeTutorCompleteness } from "@/lib/server/go
 import { buildPrivateDocKey, scanBufferWithClamAV } from "@/lib/server/integrations";
 import { detectMagicBytes } from "@/lib/server/matching-utils";
 import { checkRateLimit } from "@/lib/server/rate-limit";
+import { checkUploadContentLength } from "@/lib/server/request-guards";
 import { savePrivateObject, deletePrivateObject } from "@/lib/server/storage";
+
+const EDU_DOC_TYPES = new Set([
+  "DEGREE_CERTIFICATE",
+  "MARKSHEET",
+  "SUBJECT_QUALIFICATION",
+]);
 
 const ALLOWED_DOC_TYPES = new Set([
   "AADHAAR",
@@ -85,6 +92,8 @@ export async function POST(req: NextRequest) {
   let fileBuffer: Buffer | null = null;
 
   if (contentType.includes("multipart/form-data")) {
+    const oversized = checkUploadContentLength(req);
+    if (oversized) return oversized;
     const formData = await req.formData().catch(() => null);
     if (!formData) return apiError("VALIDATION_ERROR", "Invalid multipart form data.", 400);
     docType = String(formData.get("doc_type") || "");
@@ -114,6 +123,13 @@ export async function POST(req: NextRequest) {
       return apiError(
         "VALIDATION_ERROR",
         "Unsupported or corrupted file header. Only valid JPEG, PNG, and PDF files are accepted.",
+        400
+      );
+    }
+    if (docType === "OTHER" && detectedMime === "application/pdf") {
+      return apiError(
+        "VALIDATION_ERROR",
+        "Profile photos must be JPEG or PNG images (PDF is not allowed).",
         400
       );
     }
@@ -174,9 +190,16 @@ export async function POST(req: NextRequest) {
   );
   if (tp.length === 0) return apiError("TUTOR_NOT_FOUND", "Tutor profile not found.", 404);
   const tutorId = String(tp[0].id);
-  // Lock verification documents (edu, subject qualifications, gov IDs) post-approval
-  // unless Main Admin approved an Update Request within 7 days.
+  // Lock verification documents (edu, subject qualifications, gov IDs) post-approval.
+  // An approved 'educational_documents' Update Request unlocks ONLY education/subject docs, never gov IDs.
   if (Boolean(tp[0].is_verified) && docType !== "OTHER") {
+    if (!EDU_DOC_TYPES.has(docType)) {
+      return apiError(
+        "LOCKED_FIELD_CHANGE_REQUIRES_REQUEST",
+        "Government ID documents cannot be replaced via an educational_documents update request.",
+        403
+      );
+    }
     const [unlockRows] = await pool.query<RowDataPacket[]>(
       `SELECT id FROM profile_change_requests
        WHERE tutor_id = ? AND field_name = 'educational_documents'

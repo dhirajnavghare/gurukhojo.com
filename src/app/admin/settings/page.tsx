@@ -147,6 +147,19 @@ export default function AdminSettingsPage() {
   }, [loadConfig]);
 
   const saveSetting = async (key: string, value: unknown) => {
+    const isHighRiskDisable =
+      (key === "auth_mode" && value === "DISABLED") ||
+      (key === "auth_require_guardian_for_minors" && value === false) ||
+      (key === "feature_student_registration" && value === false) ||
+      (key.startsWith("provider_") && key.endsWith("_enabled") && value === false);
+    if (
+      isHighRiskDisable &&
+      !window.confirm(
+        `Change "${key}" to ${JSON.stringify(value)}? This takes effect immediately across the live platform.`
+      )
+    ) {
+      return;
+    }
     setError(null);
     setSavingKey(key);
     try {
@@ -167,6 +180,12 @@ export default function AdminSettingsPage() {
         Array.isArray(body.affected_features) && body.affected_features.length > 0
           ? ` (Affects: ${body.affected_features.join(", ")})`
           : "";
+      setNumericDrafts((prev) => {
+        if (!(key in prev)) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
       showToast(`Saved ${key}${impacted}`);
       await loadConfig();
     } catch {
@@ -177,6 +196,9 @@ export default function AdminSettingsPage() {
   };
 
   const rollbackSetting = async (auditLogId: string) => {
+    if (!window.confirm("Roll back this setting to its previous value? This takes effect immediately.")) {
+      return;
+    }
     setError(null);
     setSavingKey(auditLogId);
     try {
@@ -191,6 +213,13 @@ export default function AdminSettingsPage() {
         setError(body?.message || "Rollback failed.");
         return;
       }
+      setNumericDrafts((prev) => {
+        const k = String(body.setting_key || "");
+        if (!k || !(k in prev)) return prev;
+        const next = { ...prev };
+        delete next[k];
+        return next;
+      });
       showToast(`Rolled back ${body.setting_key} to ${JSON.stringify(body.restored_value)}.`);
       await loadConfig();
     } catch {
@@ -212,6 +241,11 @@ export default function AdminSettingsPage() {
       const body = await res.json().catch(() => null);
       if (body) {
         setTestResults((prev) => ({ ...prev, [providerKey]: { ok: Boolean(body.ok), detail: String(body.detail || "") } }));
+      } else if (!res.ok) {
+        setTestResults((prev) => ({
+          ...prev,
+          [providerKey]: { ok: false, detail: `Provider check failed (HTTP ${res.status}).` },
+        }));
       }
     } catch {
       setTestResults((prev) => ({ ...prev, [providerKey]: { ok: false, detail: "Network error." } }));

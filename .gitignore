@@ -23,6 +23,17 @@
 # misc
 .DS_Store
 *.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.jks
+*.keystore
+*.tmp
+/*.sql
+*.tar.gz
+*.gkb2
+*.gkpq
 
 # debug
 npm-debug.log*

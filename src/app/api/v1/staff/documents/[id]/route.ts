@@ -19,6 +19,7 @@ import {
 import { notifyUserWithRetry, recomputeTutorCompleteness } from "@/lib/server/governance";
 import { redactAadhaarDigits, scanBufferWithClamAV } from "@/lib/server/integrations";
 import { detectMagicBytes } from "@/lib/server/matching-utils";
+import { checkUploadContentLength, readBoundedJson } from "@/lib/server/request-guards";
 
 /**
  * POST /api/v1/staff/documents/[id]
@@ -46,6 +47,8 @@ export async function POST(
   let redactedMime: string | null = null;
 
   if (contentType.includes("multipart/form-data")) {
+    const oversized = checkUploadContentLength(req);
+    if (oversized) return oversized;
     const formData = await req.formData().catch(() => null);
     if (!formData) return apiError("VALIDATION_ERROR", "Invalid multipart form data.", 400);
     const rawAction = String(formData.get("action") || "redact");
@@ -67,12 +70,14 @@ export async function POST(
       return apiError("VALIDATION_ERROR", "Redacted file must be a valid JPEG, PNG, or PDF.", 400);
     }
   } else {
-    const json = (await req.json().catch(() => ({}))) as {
+    const parsedJson = await readBoundedJson<{
       action?: "lock" | "approve" | "redact" | "reject";
       rejection_note?: string;
       redaction_applied?: boolean;
       external_redaction_confirmed?: boolean;
-    };
+    }>(req);
+    if ("error" in parsedJson) return parsedJson.error;
+    const json = parsedJson.data;
     action = json.action;
     rejection_note = json.rejection_note;
     redaction_applied = Boolean(json.redaction_applied);

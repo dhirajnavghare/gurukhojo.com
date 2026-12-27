@@ -109,6 +109,16 @@ export default function AdminLeadsPage() {
       showToast("No active tutor available for reassignment.");
       return;
     }
+    const currentLead = leads.find((l) => l.id === leadId);
+    if (
+      currentLead &&
+      (currentLead.status === "ACCEPTED" || currentLead.status === "DEMO_SCHEDULED") &&
+      !window.confirm(
+        `Lead ${leadId} is currently ${humanizeStatus(currentLead.status)} with ${currentLead.assigned_tutor_name || "a tutor"}. Reassign it to another tutor?`
+      )
+    ) {
+      return;
+    }
     setBusyId(leadId);
     setError(null);
     try {
@@ -156,7 +166,13 @@ export default function AdminLeadsPage() {
         setError(body?.message || "Unable to reopen lead.");
         return;
       }
-      showToast(`Lead ${leadId} reopened to UNASSIGNED.`);
+      setConfirmReopen((prev) => {
+        if (!(leadId in prev)) return prev;
+        const next = { ...prev };
+        delete next[leadId];
+        return next;
+      });
+      showToast(`Lead ${leadId} reopened to ${body?.status || "UNASSIGNED"}.`);
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Network error.");

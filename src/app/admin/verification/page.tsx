@@ -32,7 +32,8 @@ interface VerificationQueueItem {
 }
 
 export default function AdminVerificationPage() {
-  const { showToast } = useRole();
+  const { role, showToast } = useRole();
+  const isMainAdmin = role === "MAIN_ADMIN";
   const [queue, setQueue] = useState<VerificationQueueItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -201,30 +202,42 @@ export default function AdminVerificationPage() {
                 />
 
                 <div className="flex flex-wrap gap-2 pt-1">
-                  <button
-                    type="button"
-                    disabled={needsRedaction || incomplete || busyId === t.id}
-                    onClick={() => act(t.id, "APPROVE", t.full_name)}
-                    className="gk-btn-primary text-xs disabled:opacity-50"
-                  >
-                    <Check className="w-3.5 h-3.5" /> Approve
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyId === t.id}
-                    onClick={() => act(t.id, "WAITLIST", t.full_name)}
-                    className="gk-btn-outline text-xs"
-                  >
-                    <Clock className="w-3.5 h-3.5" /> Waitlist
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyId === t.id}
-                    onClick={() => act(t.id, "REJECT", t.full_name)}
-                    className="gk-btn-outline text-xs border-[var(--red)]/30 text-[var(--red)]"
-                  >
-                    <X className="w-3.5 h-3.5" /> Reject with Reason
-                  </button>
+                  {isMainAdmin ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={needsRedaction || incomplete || busyId === t.id}
+                        onClick={() => act(t.id, "APPROVE", t.full_name)}
+                        className="gk-btn-primary text-xs disabled:opacity-50"
+                      >
+                        <Check className="w-3.5 h-3.5" /> Approve
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId === t.id}
+                        onClick={() => {
+                          if (window.confirm(`Move "${t.full_name}" to Waitlist?`)) {
+                            void act(t.id, "WAITLIST", t.full_name);
+                          }
+                        }}
+                        className="gk-btn-outline text-xs"
+                      >
+                        <Clock className="w-3.5 h-3.5" /> Waitlist
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId === t.id}
+                        onClick={() => act(t.id, "REJECT", t.full_name)}
+                        className="gk-btn-outline text-xs border-[var(--red)]/30 text-[var(--red)]"
+                      >
+                        <X className="w-3.5 h-3.5" /> Reject with Reason
+                      </button>
+                    </>
+                  ) : (
+                    <span className="text-[11px] font-semibold text-[var(--mid)] self-center">
+                      View only — Main Admin makes the final Approve / Waitlist / Reject decision.
+                    </span>
+                  )}
                   {needsRedaction && (
                     <span className="text-[11px] text-[var(--amber)] self-center font-medium">
                       Complete manual redaction in /staff before approving.

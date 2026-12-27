@@ -1,7 +1,9 @@
 import crypto from "node:crypto";
+import net from "node:net";
 import { NextRequest, NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getMysqlPool, uuidv7 } from "@/lib/db";
+import { getAppEnv } from "@/lib/env";
 import type { UserRole } from "@/lib/types";
 import {
   VALID_ROLES,
@@ -63,9 +65,20 @@ const JWT_EXPIRY_HOURS =
     ? RAW_JWT_EXPIRY_HOURS
     : 24;
 
+let hashSecretFallbackWarned = false;
+
 function getHashSecret(): string {
-  const hashSecret = process.env.HASH_SECRET;
-  if (hashSecret && !hashSecret.startsWith("CHANGE_ME")) return hashSecret;
+  const hashSecret = process.env.HASH_SECRET?.trim();
+  if (hashSecret && !hashSecret.startsWith("CHANGE_ME")) {
+    if (process.env.NODE_ENV === "production" && hashSecret.length < 32) {
+      throw new Error("HASH_SECRET environment variable must be at least 32 characters in production.");
+    }
+    return hashSecret;
+  }
+  if (process.env.NODE_ENV === "production" && !hashSecretFallbackWarned) {
+    hashSecretFallbackWarned = true;
+    console.warn("[SECURITY] HASH_SECRET is not set — falling back to JWT_SECRET. Configure a separate 32+ char HASH_SECRET for key separation.");
+  }
   return getJwtSecret();
 }
 
@@ -122,6 +135,7 @@ export function verifyJwt(token: string): JwtClaims | null {
     if (parsedHeader.alg !== "HS256") return null;
 
     const claims = JSON.parse(b64urlDecode(body)) as Partial<JwtClaims>;
+    const nowSec = Math.floor(Date.now() / 1000);
     if (
       typeof claims.sub !== "string" ||
       !claims.sub ||
@@ -131,7 +145,8 @@ export function verifyJwt(token: string): JwtClaims | null {
       !VALID_ROLES.has(claims.role as UserRole) ||
       typeof claims.exp !== "number" ||
       !Number.isFinite(claims.exp) ||
-      claims.exp < Math.floor(Date.now() / 1000)
+      claims.exp < nowSec ||
+      (typeof claims.iat === "number" && claims.iat > nowSec + 300)
     ) {
       return null;
     }
@@ -160,14 +175,16 @@ export function apiError(
 export function isDemoModeAllowed(): boolean {
   return (
     process.env.NODE_ENV !== "production" &&
+    getAppEnv() === "development" &&
     process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true"
   );
 }
 
-/** Public preview fallback is strictly opt-in and never allowed in production. */
+/** Public preview fallback is strictly opt-in and never allowed in staging or production. */
 export function isMockFallbackAllowed(): boolean {
   return (
     process.env.NODE_ENV !== "production" &&
+    getAppEnv() === "development" &&
     process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true"
   );
 }
@@ -412,17 +429,33 @@ export async function writeAuditLog(params: {
   }
 }
 
+function normalizeValidIp(candidate: string | null | undefined): string | null {
+  if (!candidate) return null;
+  const trimmed = candidate.trim();
+  if (!trimmed || trimmed.length > 45) return null;
+  return net.isIP(trimmed) !== 0 ? trimmed : null;
+}
+
+/**
+ * Extract a validated client IP without blindly trusting spoofable proxy headers.
+ * Only honors `cf-connecting-ip` when `TRUST_CLOUDFLARE_HEADERS=true` and `x-real-ip`
+ * when `TRUST_PROXY_REAL_IP=true`; otherwise reads the edge-appended right-hand entry
+ * from `x-forwarded-for` using `TRUSTED_PROXY_HOPS` (default 1).
+ */
 export function getClientIp(req: NextRequest): string | null {
-  const cfIp = req.headers.get("cf-connecting-ip")?.trim();
-  if (cfIp) return cfIp;
-  const realIp = req.headers.get("x-real-ip")?.trim();
-  if (realIp) return realIp;
+  if (process.env.TRUST_CLOUDFLARE_HEADERS === "true") {
+    const cfIp = normalizeValidIp(req.headers.get("cf-connecting-ip"));
+    if (cfIp) return cfIp;
+  }
+  if (process.env.TRUST_PROXY_REAL_IP === "true") {
+    const realIp = normalizeValidIp(req.headers.get("x-real-ip"));
+    if (realIp) return realIp;
+  }
   const xff = req.headers.get("x-forwarded-for");
   if (!xff) return null;
   const parts = xff.split(",").map((p) => p.trim()).filter(Boolean);
   if (parts.length === 0) return null;
-  // Take from the right (edge-appended) rather than spoofable leftmost entry.
   const hopsRaw = Number(process.env.TRUSTED_PROXY_HOPS || 1);
   const hops = Number.isInteger(hopsRaw) && hopsRaw >= 1 ? hopsRaw : 1;
-  return parts[Math.max(0, parts.length - hops)] ?? null;
+  return normalizeValidIp(parts[Math.max(0, parts.length - hops)]);
 }

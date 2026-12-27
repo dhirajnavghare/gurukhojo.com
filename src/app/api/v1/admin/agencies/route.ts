@@ -179,14 +179,22 @@ export async function POST(req: NextRequest) {
       title: "Complete Your GuruKhojo Agency Setup",
       body: `Your agency "${cleanName}" is created. Sign in and use your 48-hour onboarding link sent by the platform administrator.`,
     });
-    if (cleanEmail) {
+    {
       const { detectEnvAvailability } = await import("@/lib/server/config-service");
-      const { sendEmail } = await import("@/lib/server/integrations");
-      if (detectEnvAvailability().emailSmtp) {
+      const avail = detectEnvAvailability();
+      if (cleanEmail && avail.emailSmtp) {
+        const { sendEmail } = await import("@/lib/server/integrations");
         await sendEmail({
           to: cleanEmail,
           subject: "Complete Your GuruKhojo Agency Setup (48h Link)",
           text: `Your agency "${cleanName}" has been created on GuruKhojo. Complete onboarding within 48 hours:\n${setupUrl}`,
+        });
+      } else if (cleanMobile && avail.smsMsg91) {
+        const { sendSms } = await import("@/lib/server/integrations");
+        await sendSms({
+          mobile: cleanMobile,
+          message: `Your GuruKhojo agency "${cleanName}" is ready. Complete setup within 48h: ${setupUrl}`,
+          templateId: process.env.MSG91_TEMPLATE_ID_SYSTEM,
         });
       }
     }

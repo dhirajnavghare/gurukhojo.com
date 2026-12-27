@@ -83,7 +83,7 @@ export async function GET(req: NextRequest) {
     [staleAcceptedHours]
   );
   const [[esc]] = await pool.query<RowDataPacket[]>(
-    "SELECT COUNT(*) AS cnt FROM leads WHERE admin_notes LIKE '%[ESCALATED]%' AND status NOT IN ('CLOSED','CONVERTED') AND deleted_at IS NULL"
+    "SELECT COUNT(*) AS cnt FROM leads WHERE escalated_at IS NOT NULL AND status IN ('UNASSIGNED','ASSIGNED') AND deleted_at IS NULL"
   );
   const [[tutorPerf]] = await pool.query<RowDataPacket[]>(
     `SELECT COALESCE(AVG(tp.response_rate), 0) AS avg_response_rate,

@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { StudentSessionMode, UserRole } from "./types";
+import { isPreviewModeEnabled } from "./env";
 import { MOCK_NOTIFICATIONS } from "./mock-data";
 import type { NotificationItem } from "./types";
 
@@ -91,7 +92,7 @@ export const ROLE_META: Record<
 
 export function RoleProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isMockMode = process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true";
+  const isMockMode = isPreviewModeEnabled();
   const [role, setRoleState] = useState<UserRole>("PUBLIC");
   const [userName, setUserName] = useState<string | null>(null);
   const [staffPermissions, setStaffPermissions] = useState<string[]>([]);
@@ -224,21 +225,24 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  const notificationsRef = useRef<NotificationItem[]>(notifications);
+  useEffect(() => {
+    notificationsRef.current = notifications;
+  }, [notifications]);
+
   const markAllRead = useCallback(() => {
-    setNotifications((prev) => {
-      const snapshot = prev;
-      if (!isMockMode && role !== "PUBLIC") {
-        void fetch("/api/v1/notifications", {
-          method: "PATCH",
-          credentials: "same-origin",
+    const snapshot = notificationsRef.current;
+    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    if (!isMockMode && role !== "PUBLIC") {
+      void fetch("/api/v1/notifications", {
+        method: "PATCH",
+        credentials: "same-origin",
+      })
+        .then((res) => {
+          if (!res.ok) setNotifications(snapshot);
         })
-          .then((res) => {
-            if (!res.ok) setNotifications(snapshot);
-          })
-          .catch(() => setNotifications(snapshot));
-      }
-      return prev.map((n) => ({ ...n, is_read: true }));
-    });
+        .catch(() => setNotifications(snapshot));
+    }
   }, [isMockMode, role]);
 
   const signOut = useCallback(async () => {

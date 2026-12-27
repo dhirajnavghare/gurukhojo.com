@@ -11,6 +11,7 @@ import {
   type PublicCapabilities,
 } from "@/lib/api";
 import { useRole } from "@/lib/role-context";
+import { isPreviewModeEnabled } from "@/lib/env";
 import { AutocompleteSelect, type AutocompleteOption } from "@/components/AutocompleteSelect";
 import type { AreaPublic, SubjectHierarchyFull, TeachingMode } from "@/lib/types";
 
@@ -73,7 +74,7 @@ export function RequirementModal({
   defaultAreaId?: string;
   defaultMode?: TeachingMode | "";
 }) {
-  const isPreview = process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === "true";
+  const isPreview = isPreviewModeEnabled();
   const { role, refreshSession, setStudentSessionMode, showToast } = useRole();
   const [caps, setCaps] = useState<PublicCapabilities | null>(null);
   const [channel, setChannel] = useState<"EMAIL" | "SMS">("SMS");
@@ -157,6 +158,9 @@ export function RequirementModal({
     setEmail("");
     setAge("19");
     setTiming("Mon–Fri · 6:00 PM – 7:30 PM");
+    setClassFrequency("5 classes / week");
+    setBudgetMin("4000");
+    setBudgetMax("7000");
     setConsent(false);
     setOtp("");
     setGuardianMobile("");
@@ -395,6 +399,14 @@ export function RequirementModal({
   const handleVerifyAndSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (otp.trim().length !== otpLength) {
+      setError(`Enter the full ${otpLength}-digit verification code.`);
+      return;
+    }
+    if (isMinor && guardianOtp.trim().length !== otpLength) {
+      setError(`Enter the full ${otpLength}-digit guardian verification code.`);
+      return;
+    }
     setLoading(true);
     try {
       await verifyOtp({
@@ -567,6 +579,7 @@ export function RequirementModal({
                   </label>
                   <input
                     id="req-name"
+                    autoComplete="name"
                     className="gk-input"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
@@ -581,6 +594,7 @@ export function RequirementModal({
                     <input
                       id="req-email"
                       type="email"
+                      autoComplete="email"
                       className="gk-input"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
@@ -594,6 +608,7 @@ export function RequirementModal({
                     </label>
                     <input
                       id="req-mobile"
+                      autoComplete="tel-national"
                       className="gk-input"
                       value={mobile}
                       onChange={(e) => setMobile(e.target.value.replace(/\D/g, ""))}

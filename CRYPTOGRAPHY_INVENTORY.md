@@ -1,0 +1,22 @@
+# GuruKhojo — Cryptography Inventory
+
+**Last Updated:** 2026-12-27
+
+| Purpose | File(s) | Algorithm (Before) | Algorithm (After) | Key Size / Params | Rotation / Agility Mechanism | PQC Status |
+|---|---|---|---|---|---|---|
+| Session JWT Signing | `src/lib/server/auth.ts` | `HS256` (`HMAC-SHA256`) | `HS256` (`HMAC-SHA256`) + `iat` skew check | `>= 256-bit` (`JWT_SECRET`, 24h TTL) | Rotate `JWT_SECRET` (invalidates active sessions) | Quantum-resistant (symmetric 256-bit MAC) |
+| OTP Hashing | `src/lib/server/auth.ts`, `auth-crypto.ts` | Keyed `HMAC-SHA256` | Keyed `HMAC-SHA256` (`HASH_SECRET`, 32+ char enforced) | `256-bit` key + `128-bit` salt | Independent `HASH_SECRET` warning/check | Quantum-resistant |
+| Mobile / Guardian / Erasure Audit Hashes | `auth.ts`, `privacy-requests/[id]/resolve`, `admin/users/[id]` | Mixed (`HMAC-SHA256` + unkeyed `SHA-256` prefix in audit logs) | **Keyed `HMAC-SHA256` everywhere** | `256-bit` key (`HASH_SECRET`) | Dedicated `HASH_SECRET` | Quantum-resistant |
+| Password Hashing | `src/lib/server/password.ts` | `scrypt` (`N=16384, r=8, p=1`) | **`scrypt` (`N=32768, r=8, p=1`)** default + **opt-in native `Argon2id`** (`m=19456, t=2, p=1`) | `128-bit` salt, `512-bit`/`256-bit` tag | Format-prefixed (`scrypt$...` / `argon2id$...`) + progressive `needsPasswordRehash()` on login | Quantum-resistant |
+| Password Reset & Agency Setup Tokens | `password.ts`, `agency/setup` | CSPRNG `randomBytes(32)` + `SHA-256` | CSPRNG `randomBytes(32)` + `SHA-256` | `256-bit` entropy, single-use | TTL 30m (reset) / 48h (agency) | Quantum-resistant (high-entropy tokens) |
+| Document Encryption at Rest | `src/lib/server/storage.ts`, `crypto-agility.ts` | `GKE1` (`AES-256-GCM`, single key, no AAD) | **`GKE2`** (`AES-256-GCM` or `ChaCha20-Poly1305`, keyring + `kid` + key-path AAD) + legacy `GKE1` read | `256-bit` key, `96-bit` IV, `128-bit` tag | `DOC_ENCRYPTION_KEYRING` + `DOC_ENCRYPTION_ACTIVE_KID` + `DOC_ENCRYPTION_CIPHER` | Quantum-resistant symmetric AEAD |
+| Backup Encryption | `scripts/backup.sh`, `scripts/crypto-backup.mjs` | `openssl enc -aes-256-cbc -pbkdf2 -iter 100000` (optional, unauthenticated) | **Fail-closed `GKB2`** (`AES-256-GCM` + `scrypt N=32768` + AAD) or **`GKPQ`** (`X25519 + ML-KEM-768` + `HKDF-SHA256` + `AES-256-GCM`) | `256-bit` DEK, `256-bit` salt, `96-bit` IV, `128-bit` tag | Versioned magic header (`GKB2` / `GKPQ`) + offline KEM key pair | **Hybrid PQC (`GKPQ`, FIPS 203)** |
+| Archive / Manifest Signatures | `src/lib/server/crypto-agility.ts`, `scripts/crypto-backup.mjs` | Unkeyed `.sha256` only | `.sha256` + **`Ed25519 + ML-DSA-65` (FIPS 204)** AND-composition + **`SLH-DSA-SHA2-128s` (FIPS 205)** | `64B` Ed25519 + `3309B` ML-DSA-65 / `7856B` SLH-DSA | Versioned JSON bundle (`algorithm` field) | **Hybrid PQC (FIPS 204 & 205)** |
+| Signed Document Download URLs | `tutor/documents/[id]/download/route.ts` | `HMAC-SHA256` bound to `jti`, 5m TTL | `HMAC-SHA256` bound to `jti`, 5m TTL | `256-bit` key | Constant-time `safeEqual` | Quantum-resistant |
+| MySQL `GET_LOCK` Name | `src/app/api/v1/auth/otp/request/route.ts` | Raw email/mobile string prefix (collision + PII risk) | **`SHA-256` digest prefix** (`gk_otp_<32hex>`) | `128-bit` truncated SHA-256 | Stateless | Safe (lock identifier only) |
+| Migration Integrity Checksums | `scripts/migrate.mjs`, `generate-sbom.mjs` | `SHA-256` | `SHA-256` (SBOM carries `SHA-512` from npm SRI) | `256-bit` / `512-bit` | Checksum drift guard | Quantum-resistant |
+| SMTP Transport | `src/lib/server/integrations.ts`, `providers.ts` | `secure: port===465` | `secure: port===465`, **`requireTLS`**, `disableFileAccess`, `disableUrlAccess`, `nodemailer@11.4.0` | Provider TLS | Managed by Hostinger SMTP | Provider-dependent |
+| MySQL Transport | `src/lib/db.ts`, `scripts/*.mjs`, `scripts/backup.sh` | Inconsistent `MYSQL_SSL`; `REQUIRED` in `backup.sh` | Normalized `buildMysqlSslConfig()` + **`MYSQL_SSL_CA`** + **`VERIFY_IDENTITY`** in `backup.sh` | TLS `rejectUnauthorized: true` | Provider TLS | Provider-dependent |
+| Randomness / UUIDs | `auth-crypto.ts`, `db.ts` | `crypto.randomBytes`, `crypto.randomInt` | `crypto.randomBytes`, `crypto.randomInt` | CSPRNG | Zero `Math.random()` | Quantum-resistant |
+
+**Deprecated / Forbidden Primitives Verified Absent in `src/`:** `MD5`, `SHA-1`, `DES`, `3DES`, `RC4`, `AES-ECB`, `AES-CBC` (removed from `backup.sh`), `Math.random()`, static IVs, unauthenticated ciphers, custom encryption.

@@ -2,17 +2,14 @@ import React from "react";
 import Link from "next/link";
 import { Lock, ShieldCheck, Database, Cookie, AlertTriangle, Mail } from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
+import { buildPageMetadata } from "@/lib/seo";
 
-export const metadata = {
+export const metadata = buildPageMetadata({
   title: "Privacy Policy",
   description: "How GuruKhojo collects, uses, stores, retains, and deletes personal data.",
-  alternates: { canonical: "/privacy" },
-  openGraph: {
-    url: "/privacy",
-    title: "Privacy Policy | GuruKhojo",
-    description: "How GuruKhojo collects, uses, stores, retains, and deletes personal data.",
-  },
-};
+  path: "/privacy",
+  ogTitle: "Privacy Policy | GuruKhojo",
+});
 
 export default function PrivacyNoticePage() {
   return (

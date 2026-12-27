@@ -12,7 +12,7 @@ import { checkRateLimit } from "@/lib/server/rate-limit";
  */
 export async function GET(req: NextRequest) {
   const ip = getClientIp(req) || "unknown";
-  const rl = checkRateLimit(`nearest_area:${ip}`, 60, 60_000);
+  const rl = checkRateLimit(`nearest_area_ip:${ip}`, 60, 60_000);
   if (!rl.allowed) {
     return apiError("RATE_LIMIT_EXCEEDED", `Too many requests. Retry in ${rl.retryAfterSecs}s.`, 429);
   }

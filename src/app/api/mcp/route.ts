@@ -3,6 +3,7 @@ import { GET as getSearchData } from "@/app/api/v1/search/data/route";
 import { GET as getSearchTutors } from "@/app/api/v1/search/tutors/route";
 import { getClientIp } from "@/lib/server/auth";
 import { checkRateLimit } from "@/lib/server/rate-limit";
+import { readBoundedJson } from "@/lib/server/request-guards";
 
 const MCP_TOOLS = [
   {
@@ -53,7 +54,14 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const body = (await req.json().catch(() => null)) as JsonRpcRequest | null;
+  const parsed = await readBoundedJson<JsonRpcRequest>(req, 16 * 1024);
+  if ("error" in parsed) {
+    return NextResponse.json(
+      { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid or oversized JSON-RPC 2.0 request" } },
+      { status: parsed.error.status }
+    );
+  }
+  const body = parsed.data;
   if (!body || body.jsonrpc !== "2.0" || typeof body.method !== "string") {
     return NextResponse.json(
       { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid JSON-RPC 2.0 request" } },
@@ -94,8 +102,10 @@ export async function POST(req: NextRequest) {
     const forwardHeaders = new Headers();
     const fwdFor = req.headers.get("x-forwarded-for");
     const realIp = req.headers.get("x-real-ip");
+    const cfIp = req.headers.get("cf-connecting-ip");
     if (fwdFor) forwardHeaders.set("x-forwarded-for", fwdFor);
     if (realIp) forwardHeaders.set("x-real-ip", realIp);
+    if (cfIp) forwardHeaders.set("cf-connecting-ip", cfIp);
 
     if (toolName === "get_catalog") {
       const res = await getSearchData();

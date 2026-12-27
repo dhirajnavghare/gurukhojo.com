@@ -2,17 +2,14 @@ import React from "react";
 import Link from "next/link";
 import { PageHeader } from "@/components/PageHeader";
 import { DEFAULT_GITHUB_URL } from "@/lib/agent-markdown";
+import { buildPageMetadata } from "@/lib/seo";
 
-export const metadata = {
+export const metadata = buildPageMetadata({
   title: "Intellectual Property Notice",
   description: "Unregistered brand disclosure, original content rules, and third-party attributions.",
-  alternates: { canonical: "/intellectual-property" },
-  openGraph: {
-    url: "/intellectual-property",
-    title: "Intellectual Property Notice | GuruKhojo",
-    description: "Unregistered brand disclosure, original content rules, and third-party attributions.",
-  },
-};
+  path: "/intellectual-property",
+  ogTitle: "Intellectual Property Notice | GuruKhojo",
+});
 
 export default function IntellectualPropertyPage() {
   return (

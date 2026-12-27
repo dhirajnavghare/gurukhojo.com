@@ -19,6 +19,7 @@ import fs from "node:fs";
 import path from "node:path";
 import mysql from "mysql2/promise";
 import {
+  buildMysqlSslConfig,
   detectDestructiveStatements,
   loadEnvFile,
   sha256,
@@ -124,9 +125,7 @@ async function main() {
     );
   }
 
-  const sslEnabled = process.env.MYSQL_SSL === "true";
-  const allowPublicKeyRetrieval =
-    process.env.MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL === "true";
+  const mysqlSslOpts = buildMysqlSslConfig(process.env);
 
   const report = {
     timestamp: new Date().toISOString(),
@@ -149,8 +148,7 @@ async function main() {
     charset: "utf8mb4",
     timezone: "Z",
     multipleStatements: false,
-    ...(sslEnabled ? { ssl: { rejectUnauthorized: true } } : {}),
-    ...(allowPublicKeyRetrieval ? { allowPublicKeyRetrieval: true } : {}),
+    ...mysqlSslOpts,
   });
 
   try {

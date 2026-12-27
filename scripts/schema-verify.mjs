@@ -16,6 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import mysql from "mysql2/promise";
 import {
+  buildMysqlSslConfig,
   detectDestructiveStatements,
   findMissingTablesInCode,
   listMigrations,
@@ -133,9 +134,7 @@ async function main() {
     throw new Error("Missing MYSQL_HOST, MYSQL_USER, or MYSQL_DATABASE for live schema verification.");
   }
 
-  const sslEnabled = process.env.MYSQL_SSL === "true";
-  const allowPublicKeyRetrieval =
-    process.env.MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL === "true";
+  const mysqlSslOpts = buildMysqlSslConfig(process.env);
 
   const conn = await mysql.createConnection({
     host,
@@ -145,8 +144,8 @@ async function main() {
     database,
     charset: "utf8mb4",
     timezone: "Z",
-    ...(sslEnabled ? { ssl: { rejectUnauthorized: true } } : {}),
-    ...(allowPublicKeyRetrieval ? { allowPublicKeyRetrieval: true } : {}),
+    multipleStatements: false,
+    ...mysqlSslOpts,
   });
 
   try {

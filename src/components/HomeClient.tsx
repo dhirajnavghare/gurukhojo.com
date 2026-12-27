@@ -595,7 +595,7 @@ export function HomeClient() {
                       : "Online"}
                   </span>
                   <Link
-                    href={`/tutors/${t.id}`}
+                    href={`/tutors/${encodeURIComponent(t.id)}`}
                     className="font-semibold text-[var(--brand)] hover:underline inline-flex items-center gap-1"
                   >
                     View Profile <ArrowRight className="w-3.5 h-3.5" />
