@@ -42,14 +42,23 @@ async function main() {
       }
     })();
 
+    const expectedHost = (() => {
+      try {
+        return process.env.QA_BASE_URL ? new URL(process.env.QA_BASE_URL).hostname.toLowerCase() : "";
+      } catch {
+        return "";
+      }
+    })();
+
     if (
       process.env.QA_ENV === "production" ||
       !host ||
       host === "gurukhojo.com" ||
-      host === "www.gurukhojo.com"
+      host === "www.gurukhojo.com" ||
+      (expectedHost && host !== expectedHost)
     ) {
       entry.status = "FAILED";
-      entry.note = "Refusing automated cleanup write against production or invalid host.";
+      entry.note = "Refusing automated cleanup write against production, mismatched, or invalid host.";
       failures += 1;
       continue;
     }

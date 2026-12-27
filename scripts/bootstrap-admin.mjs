@@ -19,7 +19,7 @@
 
 import crypto from "node:crypto";
 import mysql from "mysql2/promise";
-import { loadEnvFile } from "./migration-utils.mjs";
+import { buildMysqlSslConfig, loadEnvFile } from "./migration-utils.mjs";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MOBILE_RE = /^[6-9]\d{9}$/;
@@ -98,10 +98,7 @@ async function main() {
     throw new Error("Missing MYSQL_HOST, MYSQL_USER, or MYSQL_DATABASE.");
   }
 
-  const sslFlag = (process.env.MYSQL_SSL || "").trim().toLowerCase();
-  const sslEnabled = sslFlag === "true" || sslFlag === "1" || sslFlag === "yes";
-  const apkFlag = (process.env.MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL || "").trim().toLowerCase();
-  const allowPublicKeyRetrieval = apkFlag === "true" || apkFlag === "1" || apkFlag === "yes";
+  const mysqlSslOpts = buildMysqlSslConfig(process.env);
 
   const conn = await mysql.createConnection({
     host,
@@ -111,8 +108,8 @@ async function main() {
     database,
     charset: "utf8mb4",
     timezone: "Z",
-    ...(sslEnabled ? { ssl: { rejectUnauthorized: true } } : {}),
-    ...(allowPublicKeyRetrieval ? { allowPublicKeyRetrieval: true } : {}),
+    multipleStatements: false,
+    ...mysqlSslOpts,
   });
 
   try {

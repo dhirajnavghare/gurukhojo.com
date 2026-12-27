@@ -298,7 +298,14 @@ export async function PUT(req: NextRequest) {
     // Recalculate completeness per exact Blueprint §2.3 formula (shared helper)
     const score = await recomputeTutorCompleteness(conn, tutorId);
     await conn.commit();
-    if (invalidatedSearch) {
+    if (
+      invalidatedSearch ||
+      (isVerified &&
+        (body.bio !== undefined ||
+          body.years_experience !== undefined ||
+          body.teaching_mode !== undefined ||
+          body.class_type !== undefined))
+    ) {
       cacheInvalidatePrefix("search:tutors:");
     }
     await writeAuditLog({
@@ -316,7 +323,7 @@ export async function PUT(req: NextRequest) {
   } catch (err) {
     await conn.rollback();
     console.error("[TUTOR:PROFILE_UPDATE_ERROR]", err instanceof Error ? err.message : err);
-    return apiError("VALIDATION_ERROR", "Could not update tutor profile. Verify limits and try again.", 400);
+    return apiError("INTERNAL_ERROR", "Could not update tutor profile right now. Please try again.", 500);
   } finally {
     conn.release();
   }

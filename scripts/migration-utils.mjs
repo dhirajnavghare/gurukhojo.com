@@ -146,10 +146,36 @@ const DESTRUCTIVE_PATTERNS = [
   { name: "DROP VIEW", re: /\bDROP\s+VIEW\b/i },
   { name: "DROP INDEX", re: /\bDROP\s+INDEX\b/i },
   { name: "DROP FOREIGN KEY", re: /\bDROP\s+FOREIGN\s+KEY\b/i },
+  { name: "DROP PRIMARY KEY", re: /\bDROP\s+PRIMARY\s+KEY\b/i },
+  { name: "DROP EVENT", re: /\bDROP\s+EVENT\b/i },
+  { name: "RENAME TABLE", re: /\bRENAME\s+TABLE\b/i },
+  { name: "PRIVILEGE CHANGE", re: /\b(?:GRANT|REVOKE)\s+(?:ALL|SELECT|INSERT|UPDATE|DELETE|DROP|ALTER|TRIGGER|SUPER)\b/i },
   { name: "DROP COLUMN", re: /\bALTER\s+TABLE\b[\s\S]*\bDROP\s+(?:COLUMN\s+)?(?!INDEX\b|KEY\b|FOREIGN\s+KEY\b|PRIMARY\s+KEY\b|CONSTRAINT\b|CHECK\b|PARTITION\b)`?[a-z_][a-z0-9_]*`?/i },
   { name: "TRUNCATE", re: /\bTRUNCATE\s+(?:TABLE\s+)?`?[a-z_][a-z0-9_]*`?/i },
   { name: "UNSCOPED DELETE", re: /^\s*DELETE\s+FROM\s+`?[a-z_][a-z0-9_]*`?(?:\s+WHERE\s+1\s*=\s*1)?\s*$/i },
 ];
+
+/**
+ * Shared MySQL TLS & auth-plugin options across all deploy/migration scripts.
+ * Accepts `true` / `1` / `yes` (case-insensitive) plus optional `MYSQL_SSL_CA` file path.
+ */
+export function buildMysqlSslConfig(env = process.env) {
+  const sslFlag = (env.MYSQL_SSL || "").trim().toLowerCase();
+  const sslEnabled = sslFlag === "true" || sslFlag === "1" || sslFlag === "yes";
+  const apkFlag = (env.MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL || "").trim().toLowerCase();
+  const allowPublicKeyRetrieval = apkFlag === "true" || apkFlag === "1" || apkFlag === "yes";
+  const sslCaPath = (env.MYSQL_SSL_CA || "").trim();
+  const opts = {};
+  if (sslEnabled) {
+    opts.ssl = sslCaPath
+      ? { rejectUnauthorized: true, ca: fs.readFileSync(sslCaPath, "utf8") }
+      : { rejectUnauthorized: true };
+  }
+  if (allowPublicKeyRetrieval) {
+    opts.allowPublicKeyRetrieval = true;
+  }
+  return opts;
+}
 
 /** Detect destructive SQL operations inside migration statements. */
 export function detectDestructiveStatements(sql) {

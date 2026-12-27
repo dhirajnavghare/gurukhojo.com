@@ -31,7 +31,7 @@ test("scrypt hash & verify: unique salts, verifies match, rejects wrong/malforme
   const h1 = await hashPassword("UniqueStrong!2026");
   const h2 = await hashPassword("UniqueStrong!2026");
   assert.notEqual(h1, h2, "Each password hash must use a unique random salt");
-  assert.match(h1, /^scrypt\$16384\$8\$1\$[0-9a-f]{32}\$[0-9a-f]{128}$/);
+  assert.match(h1, /^scrypt\$32768\$8\$1\$[0-9a-f]{32}\$[0-9a-f]{128}$/);
   assert.equal(await verifyPassword("UniqueStrong!2026", h1), true);
   assert.equal(await verifyPassword("WrongPassword!2026", h1), false);
   assert.equal(await verifyPassword("UniqueStrong!2026", null), false);
@@ -242,7 +242,7 @@ test("Static OWASP regressions: role check, Sec-Fetch-Site CSRF, honest notifica
   const postStart = leadsSrc.indexOf("export async function POST");
   assert.ok(postStart >= 0);
   const authIdx = leadsSrc.indexOf("getAuthUser(req)", postStart);
-  const jsonIdx = leadsSrc.indexOf("req.json()", postStart);
+  const jsonIdx = leadsSrc.indexOf("readBoundedJson", postStart);
   const featureIdx = leadsSrc.indexOf('requireFeatureEnabled("lead_generation")', postStart);
   assert.ok(authIdx > postStart && authIdx < jsonIdx && authIdx < featureIdx, "JWT must be validated first in POST /api/v1/leads");
 

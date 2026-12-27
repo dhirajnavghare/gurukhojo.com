@@ -46,6 +46,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -131,7 +133,7 @@ jobs:
             exit 0
           fi
           PAYLOAD=$(node -e 'console.log(JSON.stringify({ text: `GuruKhojo Staging QA FAILED (run ${process.env.GITHUB_RUN_ID}). View report: ${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}` }))')
-          curl -fsS -X POST -H "Content-Type: application/json" -d "$PAYLOAD" "$WEBHOOK" || true
+          curl -fsS --proto '=https' --max-time 10 -X POST -H "Content-Type: application/json" -d "$PAYLOAD" "$WEBHOOK" || echo "::warning::Failure alert webhook delivery failed."
 
   production-read-only-qa:
     name: Production Read-Only QA (https://gurukhojo.com — branch main)
@@ -157,6 +159,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -197,18 +201,14 @@ jobs:
             cat qa-results/report.md >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Upload masked Playwright reports & screenshots
+      - name: Upload scrubbed Playwright reports (no raw HTML dump on prod)
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-qa-production-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             qa-results/report.md
-            qa-results/summary.json
-            qa-results/ledger.json
-            qa-results/html-report/
-            qa-results/screenshots/
-          retention-days: 14
+          retention-days: 7
 
       - name: Optional webhook alert on failure (no automatic rollback)
         if: failure()
@@ -220,4 +220,4 @@ jobs:
             exit 0
           fi
           PAYLOAD=$(node -e 'console.log(JSON.stringify({ text: `GuruKhojo Production READ-ONLY QA FAILED (run ${process.env.GITHUB_RUN_ID}). No automatic rollback performed. Report: ${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}` }))')
-          curl -fsS -X POST -H "Content-Type: application/json" -d "$PAYLOAD" "$WEBHOOK" || true
+          curl -fsS --proto '=https' --max-time 10 -X POST -H "Content-Type: application/json" -d "$PAYLOAD" "$WEBHOOK" || echo "::warning::Failure alert webhook delivery failed."

@@ -4,10 +4,10 @@ import { getMysqlPool } from "@/lib/db";
 import {
   apiError,
   getClientIp,
+  hmacKeyedHash,
   isDemoModeAllowed,
   isSameOriginRequest,
   requireAuth,
-  sha256Hex,
   writeAuditLog,
 } from "@/lib/server/auth";
 import { cacheInvalidatePrefix } from "@/lib/server/cache";
@@ -73,7 +73,7 @@ export async function POST(
           await conn.rollback();
           return apiError("FORBIDDEN", "Main Admin accounts cannot be erased through privacy requests.", 403);
         }
-        const mobileHash = sha256Hex(String(u.mobile || u.email || u.id));
+        const mobileHash = hmacKeyedHash(String(u.mobile || u.email || u.id));
 
         // Revoke all sessions and password reset tokens immediately
         await conn.query("UPDATE sessions SET revoked_at = NOW(3) WHERE user_id = ? AND revoked_at IS NULL", [u.id]);

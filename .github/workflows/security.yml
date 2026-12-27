@@ -1,0 +1,131 @@
+name: Security Scanning & SBOM
+
+on:
+  pull_request:
+    branches: [main, qa]
+  push:
+    branches: [main, qa]
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  sca-and-sbom:
+    name: Dependency Audit, SBOM Check & Crypto Probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies cleanly
+        run: npm ci
+
+      - name: Audit dependencies (moderate, high, critical)
+        run: npm audit --audit-level=moderate
+
+      - name: Verify CycloneDX SBOM matches package-lock.json
+        run: node scripts/generate-sbom.mjs --check
+
+      - name: Probe crypto agility & report PQC readiness
+        run: node scripts/crypto-backup.mjs probe
+
+  secret-scan:
+    name: Gitleaks Secret Detection
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  sast-semgrep:
+    name: Semgrep Static Security Analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: semgrep/semgrep
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Run Semgrep OWASP & TypeScript rules
+        run: >
+          semgrep scan --error --metrics=off
+          --config p/owasp-top-ten
+          --config p/typescript
+          --config p/nodejs
+          --config p/github-actions
+          --exclude node_modules --exclude .next --exclude SBOM.json .
+
+  trivy-fs-scan:
+    name: Trivy Vulnerability & Misconfig Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Run Trivy FS scan (block CRITICAL/HIGH)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          severity: "CRITICAL,HIGH"
+          exit-code: "1"
+          ignore-unfixed: false
+          scanners: "vuln,secret,misconfig"
+
+  osv-scanner:
+    name: OSV-Scanner Lockfile Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Run OSV-Scanner
+        uses: google/osv-scanner-action/osv-scanner-action@v1.9.1
+        with:
+          scan-args: "--lockfile=package-lock.json"
+
+  workflow-lint:
+    name: Actionlint Workflow Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Run actionlint
+        uses: raven-actions/actionlint@v2

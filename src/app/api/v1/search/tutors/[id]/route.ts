@@ -17,7 +17,7 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   const ip = getClientIp(req) || "unknown";
-  const rl = checkRateLimit(`search_detail:${ip}`, 120, 60_000);
+  const rl = checkRateLimit(`search_detail_ip:${ip}`, 120, 60_000);
   if (!rl.allowed) {
     return apiError("RATE_LIMIT_EXCEEDED", `Too many requests. Retry in ${rl.retryAfterSecs}s.`, 429);
   }

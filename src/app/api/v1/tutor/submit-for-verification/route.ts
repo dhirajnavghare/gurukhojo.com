@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import type { RowDataPacket } from "mysql2/promise";
+import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { getMysqlPool } from "@/lib/db";
 import {
   apiError,
@@ -16,7 +16,7 @@ import { isTutorAtDensityCap, notifyMainAdmins } from "@/lib/server/governance";
 /**
  * POST /api/v1/tutor/submit-for-verification
  * Enforces profile completeness (100%), repeated-rejection lock (§18.6),
- * and density-cap Waitlist routing (§6.2, §13.4).
+ * density-cap Waitlist routing (§6.2, §13.4), and atomic status transition.
  */
 export async function POST(req: NextRequest) {
   if (!isSameOriginRequest(req)) return apiError("FORBIDDEN", "Cross-origin request rejected.", 403);
@@ -67,7 +67,32 @@ export async function POST(req: NextRequest) {
 
   const atCap = await isTutorAtDensityCap(pool, tutorId);
   const nextStatus = atCap ? "WAITLIST" : "UNDER_REVIEW";
-  await pool.query("UPDATE users SET account_status = ? WHERE id = ?", [nextStatus, auth.user.sub]);
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [locked] = await conn.query<RowDataPacket[]>(
+      "SELECT account_status FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1 FOR UPDATE",
+      [auth.user.sub]
+    );
+    if (locked.length === 0 || !["PENDING", "REJECTED"].includes(String(locked[0].account_status))) {
+      await conn.rollback();
+      return apiError("CONFLICT", "Account status changed concurrently; please refresh.", 409);
+    }
+    const [upd] = await conn.query<ResultSetHeader>(
+      "UPDATE users SET account_status = ? WHERE id = ? AND account_status IN ('PENDING', 'REJECTED')",
+      [nextStatus, auth.user.sub]
+    );
+    if (upd.affectedRows !== 1) {
+      await conn.rollback();
+      return apiError("CONFLICT", "Account status changed concurrently; please refresh.", 409);
+    }
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
   await writeAuditLog({
     actorId: auth.user.sub,
     action: "TUTOR_PROFILE_SUBMITTED",

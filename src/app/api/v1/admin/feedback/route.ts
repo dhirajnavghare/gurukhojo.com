@@ -27,7 +27,10 @@ export async function GET(req: NextRequest) {
     return apiError("FORBIDDEN", "Platform feedback is restricted to platform administrators and platform staff.", 403);
   }
   const [rows] = await pool.query<RowDataPacket[]>(
-    "SELECT * FROM feedback_items ORDER BY created_at DESC LIMIT 100"
+    `SELECT id, user_id, user_role, category, message, status, admin_reply, created_at, updated_at
+     FROM feedback_items
+     ORDER BY created_at DESC
+     LIMIT 100`
   );
   return NextResponse.json({ items: rows });
 }

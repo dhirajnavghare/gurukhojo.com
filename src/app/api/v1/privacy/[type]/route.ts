@@ -10,6 +10,7 @@ import {
 import { notifyMainAdmins } from "@/lib/server/governance";
 import { redactAadhaarDigits } from "@/lib/server/integrations";
 import { checkRateLimit } from "@/lib/server/rate-limit";
+import { readBoundedJson } from "@/lib/server/request-guards";
 
 const MAP: Record<string, "ACCESS" | "ERASURE" | "GRIEVANCE"> = {
   "access-requests": "ACCESS",
@@ -27,7 +28,7 @@ export async function POST(
   if (!reqType) return apiError("NOT_FOUND", "Unknown privacy request type.", 404);
 
   const ip = getClientIp(req) ?? "unknown";
-  const ipLimit = checkRateLimit(`privacy:ip:${ip}`, 10, 60 * 60_000);
+  const ipLimit = checkRateLimit(`privacy_ip:${ip}`, 10, 60 * 60_000);
   if (!ipLimit.allowed) {
     return apiError("RATE_LIMIT_EXCEEDED", "Too many privacy requests. Please try later.", 429);
   }
@@ -41,7 +42,9 @@ export async function POST(
       401
     );
   }
-  const { details } = (await req.json().catch(() => ({}))) as { details?: string };
+  const parsed = await readBoundedJson<{ details?: string }>(req);
+  if ("error" in parsed) return parsed.error;
+  const { details } = parsed.data;
   if (details !== undefined && (typeof details !== "string" || details.length > 2000)) {
     return apiError("VALIDATION_ERROR", "details must be a string up to 2000 characters.", 400);
   }

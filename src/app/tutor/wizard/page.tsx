@@ -336,8 +336,14 @@ export default function TutorWizardPage() {
     try {
       const payload: Record<string, unknown> = {};
       if (step === 1) {
+        const expNum = Number(yearsExp);
+        if (yearsExp.trim() === "" || !Number.isInteger(expNum) || expNum < 0 || expNum > 70) {
+          setError("Enter years of experience as a whole number between 0 and 70.");
+          setSaving(false);
+          return;
+        }
         payload.bio = bio.trim();
-        payload.years_experience = Math.max(0, Number(yearsExp) || 0);
+        payload.years_experience = expNum;
         if (photoKey) payload.photo_s3_key = photoKey;
       } else if (step === 2 && !isVerified) {
         payload.stream = stream;
@@ -511,7 +517,8 @@ export default function TutorWizardPage() {
                     className="gk-input"
                     type="number"
                     min={0}
-                    max={60}
+                    max={70}
+                    step={1}
                     value={yearsExp}
                     onChange={(e) => setYearsExp(e.target.value)}
                   />
@@ -520,7 +527,7 @@ export default function TutorWizardPage() {
                   <span className="text-xs font-semibold text-[var(--dark3)] block mb-1">
                     Profile Photo (JPEG / PNG)
                   </span>
-                  <label htmlFor="wizard-photo" className="gk-btn-outline w-full text-xs flex items-center justify-center gap-2 cursor-pointer">
+                  <label htmlFor="wizard-photo" className="gk-btn-outline w-full text-xs flex items-center justify-center gap-2 cursor-pointer focus-within:ring-2 focus-within:ring-[var(--brand)] focus-within:ring-offset-1">
                     <FileUp className="w-3.5 h-3.5" />
                     {uploading === "OTHER"
                       ? "Uploading…"
@@ -678,10 +685,11 @@ export default function TutorWizardPage() {
               </h2>
               <div className="grid sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                  <label htmlFor="wizard-teaching-mode" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
                     Teaching Mode
                   </label>
                   <select
+                    id="wizard-teaching-mode"
                     className="gk-input"
                     value={teachingMode}
                     onChange={(e) => setTeachingMode(e.target.value as TeachingMode)}
@@ -692,10 +700,11 @@ export default function TutorWizardPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-[var(--dark3)] block mb-1">
+                  <label htmlFor="wizard-class-type" className="text-xs font-semibold text-[var(--dark3)] block mb-1">
                     Class Type
                   </label>
                   <select
+                    id="wizard-class-type"
                     className="gk-input"
                     value={classType}
                     onChange={(e) => setClassType(e.target.value as ClassType)}
@@ -787,7 +796,7 @@ export default function TutorWizardPage() {
                     <option value="PASSPORT">Passport</option>
                     <option value="AADHAAR">Masked Aadhaar (hide first 8 digits)</option>
                   </select>
-                  <label className="gk-btn-outline gk-btn-sm w-full cursor-pointer">
+                  <label className="gk-btn-outline gk-btn-sm w-full cursor-pointer focus-within:ring-2 focus-within:ring-[var(--brand)] focus-within:ring-offset-1">
                     {uploading === govDocType
                       ? "Uploading…"
                       : docCounts.govId >= 1
@@ -810,7 +819,7 @@ export default function TutorWizardPage() {
                 </div>
                 <label
                   htmlFor="wizard-edu-doc"
-                  className={`p-4 rounded-xl border text-left space-y-1 cursor-pointer block ${
+                  className={`p-4 rounded-xl border text-left space-y-1 cursor-pointer block focus-within:ring-2 focus-within:ring-[var(--brand)] focus-within:ring-offset-1 ${
                     docCounts.edu >= 1
                       ? "bg-[var(--green-light)]/60 border-[var(--green)]/30"
                       : "bg-[var(--surface)] border-[var(--border)]"
@@ -883,7 +892,7 @@ export default function TutorWizardPage() {
                       })}
                     </select>
                   )}
-                  <label htmlFor="wizard-subj-doc" className="gk-btn-outline gk-btn-sm w-full cursor-pointer">
+                  <label htmlFor="wizard-subj-doc" className="gk-btn-outline gk-btn-sm w-full cursor-pointer focus-within:ring-2 focus-within:ring-[var(--brand)] focus-within:ring-offset-1">
                     Choose JPEG / PNG / PDF
                     <input
                       id="wizard-subj-doc"

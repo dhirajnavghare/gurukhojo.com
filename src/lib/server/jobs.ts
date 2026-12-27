@@ -22,7 +22,8 @@ export type JobName =
   | "pii_retention"
   | "audit_archival"
   | "notification_retries"
-  | "redaction_lock_cleanup";
+  | "redaction_lock_cleanup"
+  | "session_token_cleanup";
 
 /**
  * Complete Blueprint v30 background jobs ported to MySQL for Hostinger Cron Jobs.
@@ -76,7 +77,11 @@ async function executeBackgroundJob(pool: NonNullable<ReturnType<typeof getMysql
        WHERE status = 'UNASSIGNED'
          AND processing_state = 'PENDING'
          AND DATE_ADD(COALESCE(reopened_at, created_at), INTERVAL 90 MINUTE) > NOW(3)
-         AND (admin_notes IS NULL OR (admin_notes NOT LIKE '%[DUPLICATE_FLAGGED]%' AND admin_notes NOT LIKE '%[FRAUD_REVIEW]%'))
+         AND (admin_notes IS NULL OR (
+           admin_notes NOT LIKE '%[DUPLICATE_FLAGGED]%'
+           AND admin_notes NOT LIKE '%[FRAUD_REVIEW]%'
+           AND admin_notes NOT LIKE '%[ABUSE_FLAGGED:%'
+         ))
        ORDER BY COALESCE(reopened_at, created_at) ASC
        LIMIT 20`
     );
@@ -230,7 +235,7 @@ async function executeBackgroundJob(pool: NonNullable<ReturnType<typeof getMysql
       `UPDATE leads
        SET status = 'CLOSED', close_reason = 'NO_TUTOR_FOUND', closed_at = NOW(3)
        WHERE status IN ('UNASSIGNED','ASSIGNED')
-         AND created_at < DATE_SUB(NOW(3), INTERVAL ? HOUR)`,
+         AND COALESCE(reopened_at, created_at) < DATE_SUB(NOW(3), INTERVAL ? HOUR)`,
       [expiryHours]
     );
     await pool.query(
@@ -428,11 +433,33 @@ async function executeBackgroundJob(pool: NonNullable<ReturnType<typeof getMysql
   }
 
   if (shouldRun("otp_cleanup")) {
-    // Keep exhausted unverified rows for at least 1 hour so checkOtpFailureStreak() can detect 3 strikes.
+    // Keep ALL OTP rows (consumed, invalidated, expired, exhausted) for 1 hour so both
+    // otp_hourly_limit COUNT(*) and checkOtpFailureStreak() cannot be bypassed by deletion.
     const [r] = await pool.query<ResultSetHeader>(
-      "DELETE FROM otp_verifications WHERE (expires_at < NOW(3) AND created_at < DATE_SUB(NOW(3), INTERVAL 1 HOUR)) OR verified = 1"
+      "DELETE FROM otp_verifications WHERE created_at < DATE_SUB(NOW(3), INTERVAL 1 HOUR) AND (expires_at < NOW(3) OR verified = 1)"
     );
     results.otp_cleanup = { deleted: r.affectedRows };
+  }
+
+  if (shouldRun("session_token_cleanup")) {
+    const [sessRes] = await pool.query<ResultSetHeader>(
+      `DELETE FROM sessions
+       WHERE (expires_at < DATE_SUB(NOW(3), INTERVAL 7 DAY))
+          OR (revoked_at IS NOT NULL AND revoked_at < DATE_SUB(NOW(3), INTERVAL 7 DAY))`
+    );
+    const [prtRes] = await pool.query<ResultSetHeader>(
+      `DELETE FROM password_reset_tokens
+       WHERE (expires_at < DATE_SUB(NOW(3), INTERVAL 1 DAY))
+          OR (used_at IS NOT NULL AND used_at < DATE_SUB(NOW(3), INTERVAL 1 DAY))`
+    );
+    const [blRes] = await pool.query<ResultSetHeader>(
+      "DELETE FROM student_blacklist WHERE is_permanent = 0 AND expires_at IS NOT NULL AND expires_at < NOW(3)"
+    );
+    results.session_token_cleanup = {
+      deleted_sessions: sessRes.affectedRows,
+      deleted_reset_tokens: prtRes.affectedRows,
+      deleted_expired_blacklist: blRes.affectedRows,
+    };
   }
 
   if (shouldRun("penalty_reset")) {
@@ -490,9 +517,7 @@ async function executeBackgroundJob(pool: NonNullable<ReturnType<typeof getMysql
     let promoted = 0;
     const promotedByBucket = new Map<string, number>();
     for (const w of waitlisted) {
-      const stillCapped = await isTutorAtDensityCap(pool, w.tutor_id);
-      if (stillCapped) continue;
-      // Reserve bucket slot counts in this run to avoid over-promoting multiple waitlisted tutors for 1 slot.
+      // Single bucket density-cap query (removes redundant isTutorAtDensityCap N+1 check)
       const [buckets] = await pool.query<RowDataPacket[]>(
         `SELECT dc.subject_id, dc.level_id, dc.pincode, dc.max_tutors,
                 (

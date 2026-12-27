@@ -1,0 +1,4932 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "tools": [
+      {
+        "vendor": "GuruKhojo",
+        "name": "scripts/generate-sbom.mjs",
+        "version": "1.0.0"
+      }
+    ],
+    "component": {
+      "type": "application",
+      "bom-ref": "pkg:npm/gurukhojo-web@0.1.0",
+      "name": "gurukhojo-web",
+      "version": "0.1.0",
+      "licenses": [
+        {
+          "expression": "AGPL-3.0-only"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://gurukhojo.com"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/dhirajnavghare/gurukhojo.com.git"
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "gurukhojo:lockfileSha256",
+        "value": "04dde8a1e858f973098cf0bd3a0720403e51e4ad186b1f2de17fce8adccae19d"
+      },
+      {
+        "name": "gurukhojo:totalComponents",
+        "value": "133"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40alloc%2Fquick-lru@5.3.0#node_modules/@alloc/quick-lru",
+      "name": "@alloc/quick-lru",
+      "version": "5.3.0",
+      "purl": "pkg:npm/%40alloc%2Fquick-lru@5.3.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "538fbbd0f739652f68b27081084e4985afdc88733e629f8234c342ffb1ef61b3519352dd77e7fba8eeb95b9a9f86efd30affbfa339639575def4d8fce35f4330"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@alloc/quick-lru"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40emnapi%2Fruntime@1.11.3#node_modules/@emnapi/runtime",
+      "name": "@emnapi/runtime",
+      "version": "1.11.3",
+      "purl": "pkg:npm/%40emnapi%2Fruntime@1.11.3",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "5f3e13a72922ed7caba5b50ad6347502174075a5f2861638959de778ba1d9a1a6e59fcb63c040de41e3ab00894e2588e5c62e41f2a67fea53e8ef7d64826182c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@emnapi/runtime"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fcolour@1.1.0#node_modules/@img/colour",
+      "name": "@img/colour",
+      "version": "1.1.0",
+      "purl": "pkg:npm/%40img%2Fcolour@1.1.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4ddefaabb8f9ee8fed2d57604bbe3a7180117d2cb193c8847d1c5ec0bf61e0e3336216d6e1301ca69974993e1ecaa5dd761e8bfe3c2833be66a3b8b16bfa4279"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/colour"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-darwin-arm64@0.35.6#node_modules/@img/sharp-darwin-arm64",
+      "name": "@img/sharp-darwin-arm64",
+      "version": "0.35.6",
+      "purl": "pkg:npm/%40img%2Fsharp-darwin-arm64@0.35.6",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "29800349bee4fee101b07e2a44e4ededddcacb0ffa12127b53771f0274b794d2da85e94c5a92e408d92461011c0b47efa36079bf8cdb452fa236f70044a4b9ec"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-darwin-arm64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-darwin-x64@0.35.6#node_modules/@img/sharp-darwin-x64",
+      "name": "@img/sharp-darwin-x64",
+      "version": "0.35.6",
+      "purl": "pkg:npm/%40img%2Fsharp-darwin-x64@0.35.6",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2663ebc8dcd6688315809a74c2d187f429f3836cbd899042874669c9da635fcd46aeb27a4d5e5f759da2a98ff8d5dcd764d8bbcd47cd0ab3843bf832c5bf56cc"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-darwin-x64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-freebsd-wasm32@0.35.6#node_modules/@img/sharp-freebsd-wasm32",
+      "name": "@img/sharp-freebsd-wasm32",
+      "version": "0.35.6",
+      "purl": "pkg:npm/%40img%2Fsharp-freebsd-wasm32@0.35.6",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2c92895cfcc412874f9bfb31a2318cdc7cb0f9944b13288659bee46c548aa78e4ccaee73e8dcfc02d5ef3f144f60baaba2f7f9edf571daf3098e9f10a722b593"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-freebsd-wasm32"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-libvips-darwin-arm64@1.3.5#node_modules/@img/sharp-libvips-darwin-arm64",
+      "name": "@img/sharp-libvips-darwin-arm64",
+      "version": "1.3.5",
+      "purl": "pkg:npm/%40img%2Fsharp-libvips-darwin-arm64@1.3.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "LGPL-3.0-or-later"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "309886a46e9ccc378cccae94767aeb08b609128b86b4bb6caa26592bc30e9348be18fb8a43e95ca6dec7762dbc8794343cb1a98134a6d40756b40c529fa083f8"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-libvips-darwin-arm64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-libvips-darwin-x64@1.3.5#node_modules/@img/sharp-libvips-darwin-x64",
+      "name": "@img/sharp-libvips-darwin-x64",
+      "version": "1.3.5",
+      "purl": "pkg:npm/%40img%2Fsharp-libvips-darwin-x64@1.3.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "LGPL-3.0-or-later"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8c52716c6616918da1795c23341306ab40b7a7f8973b5f399a74d75c798cb1253efbf81425129169ec8490d5c032ae3f1b94bed30808f5c8098bab8f23e375c7"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-libvips-darwin-x64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-libvips-linux-arm@1.3.5#node_modules/@img/sharp-libvips-linux-arm",
+      "name": "@img/sharp-libvips-linux-arm",
+      "version": "1.3.5",
+      "purl": "pkg:npm/%40img%2Fsharp-libvips-linux-arm@1.3.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "LGPL-3.0-or-later"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "af1cfad82216de7bbc9d542d8cdccbb31537239f74bc5dcac83e56225180c64151005f124600b1bb0243c4c5031684570e884716e04ef65dca34e058e057cfcd"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-libvips-linux-arm"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-libvips-linux-arm64@1.3.5#node_modules/@img/sharp-libvips-linux-arm64",
+      "name": "@img/sharp-libvips-linux-arm64",
+      "version": "1.3.5",
+      "purl": "pkg:npm/%40img%2Fsharp-libvips-linux-arm64@1.3.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "LGPL-3.0-or-later"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ba86c5012556e3670a3c16fe57393f212ceaf4f3b327606ead916f66a6a64dcb730717001dcf263818379be931cb01e80da385ce265e4e0eae09c32fdecdef90"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-libvips-linux-arm64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-libvips-linux-ppc64@1.3.5#node_modules/@img/sharp-libvips-linux-ppc64",
+      "name": "@img/sharp-libvips-linux-ppc64",
+      "version": "1.3.5",
+      "purl": "pkg:npm/%40img%2Fsharp-libvips-linux-ppc64@1.3.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "LGPL-3.0-or-later"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "186350af15b51a5cd2ac0614d6cd1ee947fcc36e3179f1a7ab175e0b99de6ccabfdef1b9ce19f59de8ef50e12608ff7b2b65bc3a71378e4cfe9898986689d1f6"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-libvips-linux-ppc64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-libvips-linux-riscv64@1.3.5#node_modules/@img/sharp-libvips-linux-riscv64",
+      "name": "@img/sharp-libvips-linux-riscv64",
+      "version": "1.3.5",
+      "purl": "pkg:npm/%40img%2Fsharp-libvips-linux-riscv64@1.3.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "LGPL-3.0-or-later"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "18f915929619d125089edab8ad55b9addc3d3036023079d1938ae4ee351bf64c811da2b8859232cda728e5ce2c71b70eae286bc74d23bb69a86085706906fbea"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-libvips-linux-riscv64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-libvips-linux-s390x@1.3.5#node_modules/@img/sharp-libvips-linux-s390x",
+      "name": "@img/sharp-libvips-linux-s390x",
+      "version": "1.3.5",
+      "purl": "pkg:npm/%40img%2Fsharp-libvips-linux-s390x@1.3.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "LGPL-3.0-or-later"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "7ae13289802263342c41a3220f6a33747221bfacfbce940043ff8317853eacaf965f93bf1ceb68506e20cc4f510c6dd29c7d787e399bd1da081133a64972179d"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-libvips-linux-s390x"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-libvips-linux-x64@1.3.5#node_modules/@img/sharp-libvips-linux-x64",
+      "name": "@img/sharp-libvips-linux-x64",
+      "version": "1.3.5",
+      "purl": "pkg:npm/%40img%2Fsharp-libvips-linux-x64@1.3.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "LGPL-3.0-or-later"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "dd5183b1118519589dcfa00878b598c4d968eb2662cd5904af43b77607b1eabb0d1ed0a6ea38088fa6ec7927ce6a69fc36afc7730e8967d4f14d3e404a3cbe4a"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-libvips-linux-x64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-libvips-linuxmusl-arm64@1.3.5#node_modules/@img/sharp-libvips-linuxmusl-arm64",
+      "name": "@img/sharp-libvips-linuxmusl-arm64",
+      "version": "1.3.5",
+      "purl": "pkg:npm/%40img%2Fsharp-libvips-linuxmusl-arm64@1.3.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "LGPL-3.0-or-later"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "f472fc0f7a617251deb763bbb580dcda20af5d6c0ae772b602af2f021c913f4b0695a68f90dae33d220707466fef4395fe4d9710e7ccfd1fd339065fe58a93b8"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-libvips-linuxmusl-arm64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-libvips-linuxmusl-x64@1.3.5#node_modules/@img/sharp-libvips-linuxmusl-x64",
+      "name": "@img/sharp-libvips-linuxmusl-x64",
+      "version": "1.3.5",
+      "purl": "pkg:npm/%40img%2Fsharp-libvips-linuxmusl-x64@1.3.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "LGPL-3.0-or-later"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8ea2ae9433d9b9c2c9be71a122d03c878f1e22257c35b379a4f8587efd8a398000ec986e2922c8cab9215dc4a83a97931a9a7a33d00b10f591dd6483d6559316"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-libvips-linuxmusl-x64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-linux-arm@0.35.6#node_modules/@img/sharp-linux-arm",
+      "name": "@img/sharp-linux-arm",
+      "version": "0.35.6",
+      "purl": "pkg:npm/%40img%2Fsharp-linux-arm@0.35.6",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "06dfaea49f70cfc53becb445017f89b3c9b8615efbad227341aa6ba22ba35a9fa2b868b1adbe4aedf881e39af8cfa1a0af66cd2adc0e4c0018cff4307cbb468f"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-linux-arm"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-linux-arm64@0.35.6#node_modules/@img/sharp-linux-arm64",
+      "name": "@img/sharp-linux-arm64",
+      "version": "0.35.6",
+      "purl": "pkg:npm/%40img%2Fsharp-linux-arm64@0.35.6",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "5dc745b9fdd516a0676dee86ccad87255ae6e2ac59163bd5b7b3143b7fa4218daf555b7ddbfe91827165c983ebda320c3188762f4bb7cba0aee755bebe50de5e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-linux-arm64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-linux-ppc64@0.35.6#node_modules/@img/sharp-linux-ppc64",
+      "name": "@img/sharp-linux-ppc64",
+      "version": "0.35.6",
+      "purl": "pkg:npm/%40img%2Fsharp-linux-ppc64@0.35.6",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "92338bdc3c8d36d319a7fc8c30d8da9391742eb001d2d764236de6ab9bcb06a2816d3ff3e3e5e6dc122de7cf23ff5388ba3dbfcd3dfb07a1eeb8beb928b0d425"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-linux-ppc64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-linux-riscv64@0.35.6#node_modules/@img/sharp-linux-riscv64",
+      "name": "@img/sharp-linux-riscv64",
+      "version": "0.35.6",
+      "purl": "pkg:npm/%40img%2Fsharp-linux-riscv64@0.35.6",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3f2df19b3c7d29d7e89f5db963c9a1531b72fbc1d3d34d8466f5e93bfe42865054b2c2fbff04ec762a2a7bdd2cb2070a51a701218e973d60c2372de06b7bceee"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-linux-riscv64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-linux-s390x@0.35.6#node_modules/@img/sharp-linux-s390x",
+      "name": "@img/sharp-linux-s390x",
+      "version": "0.35.6",
+      "purl": "pkg:npm/%40img%2Fsharp-linux-s390x@0.35.6",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "cda528c25564c7b04d84b8781704e2477acf2b6e01ce0752df557614175864f54fa828debe55a3f94ca812f023504b1a540201056bc9df2904c4b80c008cffad"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-linux-s390x"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-linux-x64@0.35.6#node_modules/@img/sharp-linux-x64",
+      "name": "@img/sharp-linux-x64",
+      "version": "0.35.6",
+      "purl": "pkg:npm/%40img%2Fsharp-linux-x64@0.35.6",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "cf7fd3cd5ec75b2d38bb260a27064fa1421b88a7858436427c36e74acf1089d717353f842169b94eabde60246a729377a6b759b06e2ba79f0899d3d95e678a41"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-linux-x64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-linuxmusl-arm64@0.35.6#node_modules/@img/sharp-linuxmusl-arm64",
+      "name": "@img/sharp-linuxmusl-arm64",
+      "version": "0.35.6",
+      "purl": "pkg:npm/%40img%2Fsharp-linuxmusl-arm64@0.35.6",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "d599b5165b3b300ad8e4f6140dbf4d5e39b5da82829a13284f481ddaefa0233cd7511b447b4d19ee204e62680799e48e936be742dd6643bdf0be746858b4f902"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-linuxmusl-arm64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-linuxmusl-x64@0.35.6#node_modules/@img/sharp-linuxmusl-x64",
+      "name": "@img/sharp-linuxmusl-x64",
+      "version": "0.35.6",
+      "purl": "pkg:npm/%40img%2Fsharp-linuxmusl-x64@0.35.6",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3d6e20892d4472427dc51b2c31aa81ca86a96e2a48947a9e8ac9de171cf231f7ba0f35a6ee5d27ecfffaa585e2b0d2951b46022e91a2d8eed21e56a9d2a9fb16"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-linuxmusl-x64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-wasm32@0.35.6#node_modules/@img/sharp-wasm32",
+      "name": "@img/sharp-wasm32",
+      "version": "0.35.6",
+      "purl": "pkg:npm/%40img%2Fsharp-wasm32@0.35.6",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 AND LGPL-3.0-or-later AND MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ac79e495741125bcaa71b4972ba98a49ea7d33d5ccef4c6d89841fc26960ce5583817badcef0d744bf128b695895ebb2a56d5510da99a2ea6c88a244692d248e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-wasm32"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-webcontainers-wasm32@0.35.6#node_modules/@img/sharp-webcontainers-wasm32",
+      "name": "@img/sharp-webcontainers-wasm32",
+      "version": "0.35.6",
+      "purl": "pkg:npm/%40img%2Fsharp-webcontainers-wasm32@0.35.6",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "37b070e7c335c293462dd5bb8b43d0efd32ba7d6ed15e3c911e7baf240f5b9cc4170c6c4c1b4071abcc296a0d9d52ede3432b92ee4aab3aeb55705bd2e294094"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-webcontainers-wasm32"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-win32-arm64@0.35.6#node_modules/@img/sharp-win32-arm64",
+      "name": "@img/sharp-win32-arm64",
+      "version": "0.35.6",
+      "purl": "pkg:npm/%40img%2Fsharp-win32-arm64@0.35.6",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 AND LGPL-3.0-or-later"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2a9cc686a5be82b8b80d0236a9635258596e5f25fa01db3ef48fb302f7d3cc12463d5efb33c7f1ee9352aedfd4f4b898a604302c5c48365d10a4a724603e61dc"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-win32-arm64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-win32-ia32@0.35.6#node_modules/@img/sharp-win32-ia32",
+      "name": "@img/sharp-win32-ia32",
+      "version": "0.35.6",
+      "purl": "pkg:npm/%40img%2Fsharp-win32-ia32@0.35.6",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 AND LGPL-3.0-or-later"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "73feb2972eac4036340b87fde5627bf7c2baa64cd511332bc42a1679a6404bb1bf18a750020257659e35d0a85395ed31b265589f500f2608ae4844512205f815"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-win32-ia32"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40img%2Fsharp-win32-x64@0.35.6#node_modules/@img/sharp-win32-x64",
+      "name": "@img/sharp-win32-x64",
+      "version": "0.35.6",
+      "purl": "pkg:npm/%40img%2Fsharp-win32-x64@0.35.6",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 AND LGPL-3.0-or-later"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "1148036e6a2baf82d8c065c7c618a855a7771e40aede4155bae0f3210a842ab93a5f0382c5710882a41c84c759a737dbd6b9d62dafe30e50b664b539873eb335"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@img/sharp-win32-x64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40jridgewell%2Fgen-mapping@0.3.13#node_modules/@jridgewell/gen-mapping",
+      "name": "@jridgewell/gen-mapping",
+      "version": "0.3.13",
+      "purl": "pkg:npm/%40jridgewell%2Fgen-mapping@0.3.13",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "da492dffb9e227a32010fc45d1b61d43a7ad65a03e7d0bc370b29c921cb5c8840ecdaa0a8c10634a3eb7fda2d58d8137aa146de5dbccfae5327c283a50a0816c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@jridgewell/gen-mapping"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40jridgewell%2Fremapping@2.3.5#node_modules/@jridgewell/remapping",
+      "name": "@jridgewell/remapping",
+      "version": "2.3.5",
+      "purl": "pkg:npm/%40jridgewell%2Fremapping@2.3.5",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2c8f6effe95a606e03b354c3292256d983eb22571560ec22d9f502eb1078de5b9e0a383157895f7ce0990ad605887e9334e5feb50297c7ded3e082876e1c8711"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@jridgewell/remapping"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40jridgewell%2Fresolve-uri@3.1.3#node_modules/@jridgewell/resolve-uri",
+      "name": "@jridgewell/resolve-uri",
+      "version": "3.1.3",
+      "purl": "pkg:npm/%40jridgewell%2Fresolve-uri@3.1.3",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "9614ed8eda0402b5818e2b26b5f4bbeb54bd1e5ca7fa7219a8e6556286755e7f363cc34c56793e8e3fcd842e1f017193b3bc9d38d709891e6fc90053303bb6ee"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@jridgewell/resolve-uri"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40jridgewell%2Fsourcemap-codec@1.6.0#node_modules/@jridgewell/sourcemap-codec",
+      "name": "@jridgewell/sourcemap-codec",
+      "version": "1.6.0",
+      "purl": "pkg:npm/%40jridgewell%2Fsourcemap-codec@1.6.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4fb8dffb9ce0b191f0349e25bd0eff69ecdbca4d27357fb32555a998703b558b04c7b6bbaabe5183921bb4916a920cdee58dacaeeab545463c43cdfb39dee217"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@jridgewell/sourcemap-codec"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40jridgewell%2Ftrace-mapping@0.3.31#node_modules/@jridgewell/trace-mapping",
+      "name": "@jridgewell/trace-mapping",
+      "version": "0.3.31",
+      "purl": "pkg:npm/%40jridgewell%2Ftrace-mapping@0.3.31",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "cf3351f9275048327373c8e869e3fc410a0242bf0db98c76748232b65d507811191c9f6e5ba85e6ecad881bcfc849c1441aa374d608cb667d5f0dbb5b7038b03"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@jridgewell/trace-mapping"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40next%2Fenv@16.5.3#node_modules/@next/env",
+      "name": "@next/env",
+      "version": "16.5.3",
+      "purl": "pkg:npm/%40next%2Fenv@16.5.3",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "9db1ba2d6507ce668e99c9517473160e54945ea9c27181a59c38d25825ade587ae28db1179cdc641a06e1ba99d2b594360f9c64e6e9ebab97ba9b238af069dc0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@next/env"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40next%2Fsafe-image-optimization@0.0.5#node_modules/@next/safe-image-optimization",
+      "name": "@next/safe-image-optimization",
+      "version": "0.0.5",
+      "purl": "pkg:npm/%40next%2Fsafe-image-optimization@0.0.5",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2a5625184628f0973cd27d3440df5dd9400b3b957ddac93cfdbee2475fc0160544b6653e8172b9396092048b7e6b7fa350f7b8725397122f0b690b9754a11b2f"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@next/safe-image-optimization"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40next%2Fsafe-image-optimization-darwin-arm64@0.0.5#node_modules/@next/safe-image-optimization-darwin-arm64",
+      "name": "@next/safe-image-optimization-darwin-arm64",
+      "version": "0.0.5",
+      "purl": "pkg:npm/%40next%2Fsafe-image-optimization-darwin-arm64@0.0.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "78b98da905176f5e7f47175ac7f549020ba6bad16a952b39a5c598158bffdf8517688f6e4da82e84170f0a44a5256ceba66b4b843591fe217ce9e7e699c82524"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@next/safe-image-optimization-darwin-arm64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40next%2Fsafe-image-optimization-darwin-x64@0.0.5#node_modules/@next/safe-image-optimization-darwin-x64",
+      "name": "@next/safe-image-optimization-darwin-x64",
+      "version": "0.0.5",
+      "purl": "pkg:npm/%40next%2Fsafe-image-optimization-darwin-x64@0.0.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4a9a87caf08afa3b64dccfb9f4e556d374cc841cd388221406c5f24658f0cb06d8e794da8a11477a1d0b6c8c44c788c8090fdb48ffd6b5a0f80b306362a53c26"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@next/safe-image-optimization-darwin-x64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40next%2Fsafe-image-optimization-freebsd-wasm@0.0.5#node_modules/@next/safe-image-optimization-freebsd-wasm",
+      "name": "@next/safe-image-optimization-freebsd-wasm",
+      "version": "0.0.5",
+      "purl": "pkg:npm/%40next%2Fsafe-image-optimization-freebsd-wasm@0.0.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4bfc69260a53f3dea1e3cd7438079eba4b4c52fa58664b9fc99366b49b7522a27fff46bf9d1ac38d2f2037651966a91d899dba9866100b1063f13a4e6dc0f31e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@next/safe-image-optimization-freebsd-wasm"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40next%2Fsafe-image-optimization-linux-arm64-gnu@0.0.5#node_modules/@next/safe-image-optimization-linux-arm64-gnu",
+      "name": "@next/safe-image-optimization-linux-arm64-gnu",
+      "version": "0.0.5",
+      "purl": "pkg:npm/%40next%2Fsafe-image-optimization-linux-arm64-gnu@0.0.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "a59621786e88850ab5d9504874bb5402d6ead723cdccd40461fa99257aad435f8fd7dade8efe385b1aed7dedc96807223a8f944d778cfab4bd1480abc1627bff"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@next/safe-image-optimization-linux-arm64-gnu"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40next%2Fsafe-image-optimization-linux-arm64-musl@0.0.5#node_modules/@next/safe-image-optimization-linux-arm64-musl",
+      "name": "@next/safe-image-optimization-linux-arm64-musl",
+      "version": "0.0.5",
+      "purl": "pkg:npm/%40next%2Fsafe-image-optimization-linux-arm64-musl@0.0.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8369527539a99d4d942ee81b26d361ce157aebd612a4f63a6f2ceeed857feea574de36ea6a07c7f0fe188a6500b21d7d59736a8204986dd47552543fff3d67d5"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@next/safe-image-optimization-linux-arm64-musl"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40next%2Fsafe-image-optimization-linux-riscv64-gnu@0.0.5#node_modules/@next/safe-image-optimization-linux-riscv64-gnu",
+      "name": "@next/safe-image-optimization-linux-riscv64-gnu",
+      "version": "0.0.5",
+      "purl": "pkg:npm/%40next%2Fsafe-image-optimization-linux-riscv64-gnu@0.0.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "37547a0f39e4875ecfd1830d081439d4bf76c04b220cff5a37c5f2b1c025d28095ef0528a5328b2b8f0563b59044d876e23c2638e5035bb20df902f950b37c4c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@next/safe-image-optimization-linux-riscv64-gnu"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40next%2Fsafe-image-optimization-linux-x64-gnu@0.0.5#node_modules/@next/safe-image-optimization-linux-x64-gnu",
+      "name": "@next/safe-image-optimization-linux-x64-gnu",
+      "version": "0.0.5",
+      "purl": "pkg:npm/%40next%2Fsafe-image-optimization-linux-x64-gnu@0.0.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "af104611205341d7e2b119a8f8581e4025653d6e4c40d2c6dc0e92491b1736f40a3bb2bde2379571ab8a342fead5754b6cbc4448123208497c1a7efae88a998b"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@next/safe-image-optimization-linux-x64-gnu"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40next%2Fsafe-image-optimization-linux-x64-musl@0.0.5#node_modules/@next/safe-image-optimization-linux-x64-musl",
+      "name": "@next/safe-image-optimization-linux-x64-musl",
+      "version": "0.0.5",
+      "purl": "pkg:npm/%40next%2Fsafe-image-optimization-linux-x64-musl@0.0.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2848b86a691d21959c8e1b3ca75a1a76d73260c245733c209afdf2bb0a0215ebce7f55f65f3d2790cd73bba1c59f039440caa7ce931a0dc7310641a8bdb3eab6"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@next/safe-image-optimization-linux-x64-musl"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40next%2Fsafe-image-optimization-webcontainers-wasm@0.0.5#node_modules/@next/safe-image-optimization-webcontainers-wasm",
+      "name": "@next/safe-image-optimization-webcontainers-wasm",
+      "version": "0.0.5",
+      "purl": "pkg:npm/%40next%2Fsafe-image-optimization-webcontainers-wasm@0.0.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "22199227ee5f4c85505bc6d6aadbe2210a38dd166e8959a825a08e07ce818b6b51ae8bf519dac53af03d75ba14257cb8b200b2dfcc31b7611ad1a2d62e11b5fb"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@next/safe-image-optimization-webcontainers-wasm"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40next%2Fsafe-image-optimization-win32-arm64-msvc@0.0.5#node_modules/@next/safe-image-optimization-win32-arm64-msvc",
+      "name": "@next/safe-image-optimization-win32-arm64-msvc",
+      "version": "0.0.5",
+      "purl": "pkg:npm/%40next%2Fsafe-image-optimization-win32-arm64-msvc@0.0.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3f534dd8bcc85e167bf7f17954ff815110024a8a85ed49c64fd5e6f1f1858384871518f1037913d1ccdd10f9129183a736da5c51ce46e2090e34157d9d34f891"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@next/safe-image-optimization-win32-arm64-msvc"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40next%2Fsafe-image-optimization-win32-x64-msvc@0.0.5#node_modules/@next/safe-image-optimization-win32-x64-msvc",
+      "name": "@next/safe-image-optimization-win32-x64-msvc",
+      "version": "0.0.5",
+      "purl": "pkg:npm/%40next%2Fsafe-image-optimization-win32-x64-msvc@0.0.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4e019fdeefdd9c66679c777e04f067642f34523eeab79646545f2c1f6c9ce7ea933d9644467a8084b5b6febe8a4c275ffc4d1d2095a691aeca60eb72179cea8f"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@next/safe-image-optimization-win32-x64-msvc"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40next%2Fswc-darwin-arm64@16.5.3#node_modules/@next/swc-darwin-arm64",
+      "name": "@next/swc-darwin-arm64",
+      "version": "16.5.3",
+      "purl": "pkg:npm/%40next%2Fswc-darwin-arm64@16.5.3",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "c68e77f9f5469e72ff8de15e2e3d14bd3f5bd4357b83b30ca24e69aedc9ec9f653213457c042424d96c3d62d46301fe2987ae181d447a0fca8edf64ac6621be3"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@next/swc-darwin-arm64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40next%2Fswc-darwin-x64@16.5.3#node_modules/@next/swc-darwin-x64",
+      "name": "@next/swc-darwin-x64",
+      "version": "16.5.3",
+      "purl": "pkg:npm/%40next%2Fswc-darwin-x64@16.5.3",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "52fbc5db0cb5a49ff059f9553792727c6bf62d98c98acf4392e6cf037b04b44b3a550ea2618c9c982a3813dd0196e3d8d7c4159ba7018114a1ae93002a9cf390"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@next/swc-darwin-x64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40next%2Fswc-linux-arm64-gnu@16.5.3#node_modules/@next/swc-linux-arm64-gnu",
+      "name": "@next/swc-linux-arm64-gnu",
+      "version": "16.5.3",
+      "purl": "pkg:npm/%40next%2Fswc-linux-arm64-gnu@16.5.3",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "5a44f65ae5a116d4ecb57631ce0fafded1e465bffef63bb8fb29a79147dc546105abbfe03051d3920cad2de8ab4fc1fd177b073efaee0aa22fae37c3a0adb34e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@next/swc-linux-arm64-gnu"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40next%2Fswc-linux-arm64-musl@16.5.3#node_modules/@next/swc-linux-arm64-musl",
+      "name": "@next/swc-linux-arm64-musl",
+      "version": "16.5.3",
+      "purl": "pkg:npm/%40next%2Fswc-linux-arm64-musl@16.5.3",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "484e8dd55f95369cae6c8e40d2e6c1b05b3628bab252818b59d47bf566e6e4ad71cb338eff7ecb6d8444c90fbc0d9b6465a8d3a83774b6b8fff56315ecd35bee"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@next/swc-linux-arm64-musl"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40next%2Fswc-linux-x64-gnu@16.5.3#node_modules/@next/swc-linux-x64-gnu",
+      "name": "@next/swc-linux-x64-gnu",
+      "version": "16.5.3",
+      "purl": "pkg:npm/%40next%2Fswc-linux-x64-gnu@16.5.3",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "6b835a679edda64349766f3697eb731e1b792f33ee339ce51d0d5d41f0403f658c35244425cf43188df8407087b8a6fa8b90abaefb46d27c9a7934dd66830b30"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@next/swc-linux-x64-gnu"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40next%2Fswc-linux-x64-musl@16.5.3#node_modules/@next/swc-linux-x64-musl",
+      "name": "@next/swc-linux-x64-musl",
+      "version": "16.5.3",
+      "purl": "pkg:npm/%40next%2Fswc-linux-x64-musl@16.5.3",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "7d3469df29696137e580f4b498ae49234cd0569bb1db03bca6572e5c0fcd51bd50b2f7c67a31b8b904445ad8862f061e3d0cb5d942ff41bb541145cf11b082d5"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@next/swc-linux-x64-musl"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40next%2Fswc-win32-arm64-msvc@16.5.3#node_modules/@next/swc-win32-arm64-msvc",
+      "name": "@next/swc-win32-arm64-msvc",
+      "version": "16.5.3",
+      "purl": "pkg:npm/%40next%2Fswc-win32-arm64-msvc@16.5.3",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "cdcc8229b1dde4808b598552c5995b7b19a432c9cc934a7ed67eff654d98895390d40fe1601bb1709271341cdbf83c939f4f61c52a4588eee9b206c14f477136"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@next/swc-win32-arm64-msvc"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40next%2Fswc-win32-x64-msvc@16.5.3#node_modules/@next/swc-win32-x64-msvc",
+      "name": "@next/swc-win32-x64-msvc",
+      "version": "16.5.3",
+      "purl": "pkg:npm/%40next%2Fswc-win32-x64-msvc@16.5.3",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4f09e931353c8cb74dfdb3c242909e6d557ff29887a55b69f216ca5a8a303163499dc9458160203bd91f76a8854deb3c13b0a87cd65280e2faae01e1f0da1d50"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@next/swc-win32-x64-msvc"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40playwright%2Ftest@1.66.1#node_modules/@playwright/test",
+      "name": "@playwright/test",
+      "version": "1.66.1",
+      "purl": "pkg:npm/%40playwright%2Ftest@1.66.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "24356416f18900e1b2a1df290b0eadb3f5f3fc859a2f4ce8f5514b311c1986b1e872ada31288662c9a35bab6414c84878f6386a1d6895fdcbe3b92698bce5380"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@playwright/test"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "direct-dev"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40swc%2Fhelpers@0.5.24#node_modules/@swc/helpers",
+      "name": "@swc/helpers",
+      "version": "0.5.24",
+      "purl": "pkg:npm/%40swc%2Fhelpers@0.5.24",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ead717a38900f078063bb01599ac01e7b4588bfa6204f6151d570ee9d5e35fe499c3c1a81e68b6eb6b29e2fd876b690d3fd0b1f38a9e8b6ef24fe7e34b597182"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@swc/helpers"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Fnode@4.3.5#node_modules/@tailwindcss/node",
+      "name": "@tailwindcss/node",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Fnode@4.3.5",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "c93e7717357891ed1caff060b83c6158ca66e4c26ed4eda6bb393eb4ac3a94a1e338302c600ac16d6c056c989a92c7f316fd6da643bd4071b399fb358494faea"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@tailwindcss/node"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide@4.3.5#node_modules/@tailwindcss/oxide",
+      "name": "@tailwindcss/oxide",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide@4.3.5",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3f29ea18b66c66fc0cf6da83fc253190e21fc9de8ae5e959d8ca286aecc9af23ff52a5d8822df261bb6ddcdd177be30757f78528f1500847c8280aa5012d4206"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@tailwindcss/oxide"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide-android-arm64@4.3.5#node_modules/@tailwindcss/oxide-android-arm64",
+      "name": "@tailwindcss/oxide-android-arm64",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide-android-arm64@4.3.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "49ed33e7132a71241a9c90f521898ed1c1a92b78afd1fa7766c213ef14496750dae4f821bcda1ce3acf3e232109fe69a9f7755f53f007ab98534df503e6b21d1"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@tailwindcss/oxide-android-arm64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide-darwin-arm64@4.3.5#node_modules/@tailwindcss/oxide-darwin-arm64",
+      "name": "@tailwindcss/oxide-darwin-arm64",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide-darwin-arm64@4.3.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "50fae04c3b946ef9aa18c66e0a7988dc529e7bfb582b329da74d3f92e078a12181db5dd5620f104dd17b9558673e8057abf9887c9f882e8045a8d39ba1670cc1"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@tailwindcss/oxide-darwin-arm64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide-darwin-x64@4.3.5#node_modules/@tailwindcss/oxide-darwin-x64",
+      "name": "@tailwindcss/oxide-darwin-x64",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide-darwin-x64@4.3.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "13ea7b1c4b632346fc0fb91b6d6c47d3aedc1ae8ba77873bf42386928f5f00f544debc1cd44ee57761c509b686f3a00e1964b954a418a9939a7f7f326b8bb14d"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@tailwindcss/oxide-darwin-x64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide-freebsd-x64@4.3.5#node_modules/@tailwindcss/oxide-freebsd-x64",
+      "name": "@tailwindcss/oxide-freebsd-x64",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide-freebsd-x64@4.3.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "c96116716c801bbad639c4e92538dd850de971a158da1fb46ea4d17e05371b67f3f3b654dc029dbdd64a86c943fa4c879e305458abcd7516302180b9748d6d22"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@tailwindcss/oxide-freebsd-x64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide-linux-arm-gnueabihf@4.3.5#node_modules/@tailwindcss/oxide-linux-arm-gnueabihf",
+      "name": "@tailwindcss/oxide-linux-arm-gnueabihf",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide-linux-arm-gnueabihf@4.3.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "5a67958ed261665afeb26a6a71d4769109249fa6ab1c82675080714ced8425c4cb198d5e7155cda3685b4a7f31734207d9a12dcacf77ea2316286ca3d0668a9c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@tailwindcss/oxide-linux-arm-gnueabihf"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide-linux-arm64-gnu@4.3.5#node_modules/@tailwindcss/oxide-linux-arm64-gnu",
+      "name": "@tailwindcss/oxide-linux-arm64-gnu",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide-linux-arm64-gnu@4.3.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "0d3092cae71ce9284ca7540ca95e51f7867bc6580d814ce41a6145d6b2f91c7d908f2e1e4a612acbe60b1a4aaa62f59ae2c20bb60ac1b7526344a6e7790b6215"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@tailwindcss/oxide-linux-arm64-gnu"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide-linux-arm64-musl@4.3.5#node_modules/@tailwindcss/oxide-linux-arm64-musl",
+      "name": "@tailwindcss/oxide-linux-arm64-musl",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide-linux-arm64-musl@4.3.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "1fd96cbcee31f44e271381e2f21ecd1c7c343bf91c552bbe88ec851cd19d6336b31a00e314765b13a4b7850f2431c6cd5d206531d362ebb2d5e4456ab69689b7"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@tailwindcss/oxide-linux-arm64-musl"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide-linux-x64-gnu@4.3.5#node_modules/@tailwindcss/oxide-linux-x64-gnu",
+      "name": "@tailwindcss/oxide-linux-x64-gnu",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide-linux-x64-gnu@4.3.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e2ec50bed06f3ee21d975dd67d4063f713191c7d783ed1d9f0e65db4b99dc83b46ebab026b5b79f7d3594fe8da82453346d5a1bae975a91650d67009b1c5cde6"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@tailwindcss/oxide-linux-x64-gnu"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide-linux-x64-musl@4.3.5#node_modules/@tailwindcss/oxide-linux-x64-musl",
+      "name": "@tailwindcss/oxide-linux-x64-musl",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide-linux-x64-musl@4.3.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "d09400cecee3c1b03b3bafb3fda754f89937017c2cbb79e9021b6be5eb1c5d2ed3a84a9671a0d5eea1ee23ed15cbf29046e5469cb41111c4895986aec95de8aa"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@tailwindcss/oxide-linux-x64-musl"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide-wasm32-wasi@4.3.5#node_modules/@tailwindcss/oxide-wasm32-wasi",
+      "name": "@tailwindcss/oxide-wasm32-wasi",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide-wasm32-wasi@4.3.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3898459a511f77332bf9abc009d8b8d113ed9e45b407a857cb12fff2bfad9c41c15998e2dfa098463117aebbe0066698b03de810e06ac181512ac62fcc57bb07"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@tailwindcss/oxide-wasm32-wasi"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40emnapi%2Fcore@1.11.3#node_modules/@tailwindcss/oxide-wasm32-wasi/node_modules/@emnapi/core",
+      "name": "@emnapi/core",
+      "version": "1.11.3",
+      "purl": "pkg:npm/%40emnapi%2Fcore@1.11.3",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@tailwindcss/oxide-wasm32-wasi/node_modules/@emnapi/core"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40emnapi%2Fruntime@1.11.3#node_modules/@tailwindcss/oxide-wasm32-wasi/node_modules/@emnapi/runtime",
+      "name": "@emnapi/runtime",
+      "version": "1.11.3",
+      "purl": "pkg:npm/%40emnapi%2Fruntime@1.11.3",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@tailwindcss/oxide-wasm32-wasi/node_modules/@emnapi/runtime"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40emnapi%2Fwasi-threads@1.2.3#node_modules/@tailwindcss/oxide-wasm32-wasi/node_modules/@emnapi/wasi-threads",
+      "name": "@emnapi/wasi-threads",
+      "version": "1.2.3",
+      "purl": "pkg:npm/%40emnapi%2Fwasi-threads@1.2.3",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@tailwindcss/oxide-wasm32-wasi/node_modules/@emnapi/wasi-threads"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40napi-rs%2Fwasm-runtime@1.2.2#node_modules/@tailwindcss/oxide-wasm32-wasi/node_modules/@napi-rs/wasm-runtime",
+      "name": "@napi-rs/wasm-runtime",
+      "version": "1.2.2",
+      "purl": "pkg:npm/%40napi-rs%2Fwasm-runtime@1.2.2",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@tailwindcss/oxide-wasm32-wasi/node_modules/@napi-rs/wasm-runtime"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tybys%2Fwasm-util@0.10.3#node_modules/@tailwindcss/oxide-wasm32-wasi/node_modules/@tybys/wasm-util",
+      "name": "@tybys/wasm-util",
+      "version": "0.10.3",
+      "purl": "pkg:npm/%40tybys%2Fwasm-util@0.10.3",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@tailwindcss/oxide-wasm32-wasi/node_modules/@tybys/wasm-util"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/tslib@2.8.1#node_modules/@tailwindcss/oxide-wasm32-wasi/node_modules/tslib",
+      "name": "tslib",
+      "version": "2.8.1",
+      "purl": "pkg:npm/tslib@2.8.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "0BSD"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@tailwindcss/oxide-wasm32-wasi/node_modules/tslib"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide-win32-arm64-msvc@4.3.5#node_modules/@tailwindcss/oxide-win32-arm64-msvc",
+      "name": "@tailwindcss/oxide-win32-arm64-msvc",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide-win32-arm64-msvc@4.3.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "f68f2382d862f9013979a9dd9dba22253eb85507e7200adf6734937606e110ae5a69f762bb68d35bd1e89e2fe6c181f1059b87d6f002e7b205cab87ed222b91a"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@tailwindcss/oxide-win32-arm64-msvc"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide-win32-x64-msvc@4.3.5#node_modules/@tailwindcss/oxide-win32-x64-msvc",
+      "name": "@tailwindcss/oxide-win32-x64-msvc",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide-win32-x64-msvc@4.3.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "5e22857c8cb54567bba8ae16a81cb1356ececf5fe790ecbca3f0568479a29f25753e6a5477c11e763e6fd80f21da4a6a795973eb1467c24f45aff65734b7197e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@tailwindcss/oxide-win32-x64-msvc"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Fpostcss@4.3.5#node_modules/@tailwindcss/postcss",
+      "name": "@tailwindcss/postcss",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Fpostcss@4.3.5",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "140577ed3971f700624ff8647e0543d10e825ac3f6a145f795fdbc9eb7e35bcfa4b082e39e9b85ba552a5837cd478fd98841c70d1057f03513cc3d51cacebcec"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@tailwindcss/postcss"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "direct-dev"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40types%2Fnode@22.20.8#node_modules/@types/node",
+      "name": "@types/node",
+      "version": "22.20.8",
+      "purl": "pkg:npm/%40types%2Fnode@22.20.8",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "1c86eeda31a3b723d0a6d4e607f0ffaed197c1dcf9651c50f4090c2424ffb7b8cd360ffef755fea4e04657dfcf0b542defc417ae7a6d51f92cb280d0c9682c00"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@types/node"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "direct-dev"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40types%2Fnodemailer@8.0.2#node_modules/@types/nodemailer",
+      "name": "@types/nodemailer",
+      "version": "8.0.2",
+      "purl": "pkg:npm/%40types%2Fnodemailer@8.0.2",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "73b339a31f29d2710e7db27613d41c9adf3f402bbf573b22021cc18996ef932d8f84a6431e9281dec40704ce4c11936409f04e692e92f7ffc018f453341ec868"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@types/nodemailer"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "direct-dev"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40types%2Freact@19.3.4#node_modules/@types/react",
+      "name": "@types/react",
+      "version": "19.3.4",
+      "purl": "pkg:npm/%40types%2Freact@19.3.4",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4fec994e180d4d9ddf6dd8fcdaf51964c3bc26d1dde988875c785deb92e42328bcc2b5a6737acc5e042c14cd0cec0a8daa4afe03462fbe0f7e0e8e8c94ae466c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@types/react"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "direct-dev"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40types%2Freact-dom@19.3.0#node_modules/@types/react-dom",
+      "name": "@types/react-dom",
+      "version": "19.3.0",
+      "purl": "pkg:npm/%40types%2Freact-dom@19.3.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "648edb538da66575ca1e7fea34b130d88adb888354ed7e7ebdf81d8b10479023696165e32a07d0fcffaec866f90a338b07d51c9d37a0debca542d5768729b8e1"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/@types/react-dom"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "direct-dev"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/aws-ssl-profiles@1.1.2#node_modules/aws-ssl-profiles",
+      "name": "aws-ssl-profiles",
+      "version": "1.1.2",
+      "purl": "pkg:npm/aws-ssl-profiles@1.1.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "35929eabd01fc90bc478d94dd3349801a5ab9817df261dc810b3197d1a4955682ba446ed1299e3bf3a813dffa6c68236f3b2688510e86befe7b1faaa899985ea"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/aws-ssl-profiles"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/baseline-browser-mapping@2.11.46#node_modules/baseline-browser-mapping",
+      "name": "baseline-browser-mapping",
+      "version": "2.11.46",
+      "purl": "pkg:npm/baseline-browser-mapping@2.11.46",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "264db89865733d205aa5cddce8141809f565d2eb4cfd3485da6e39aefecdef9d69cbd37a5f27eefa00f2017114c71444b2d8cb9a90a01eae2e718b9068ff4141"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/baseline-browser-mapping"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/caniuse-lite@1.0.30001835#node_modules/caniuse-lite",
+      "name": "caniuse-lite",
+      "version": "1.0.30001835",
+      "purl": "pkg:npm/caniuse-lite@1.0.30001835",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "CC-BY-4.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "206f6fd6fe130cc6dafeddc96750f5cf537eb765889058373a71db630291d2d81b15b0caf3a06360a505d6d3d5e00cd2112cefad210308f1ef36cea82f9a32c3"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/caniuse-lite"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/client-only@0.0.1#node_modules/client-only",
+      "name": "client-only",
+      "version": "0.0.1",
+      "purl": "pkg:npm/client-only@0.0.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "215dcebb48d233366b777a59e3c9cb913f4303b020d699cfcda8908695bb73745b72aab3bf3cd5bbe2fc81fa8ca7ff08336310b528aa682c6badc7eef08f2b30"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/client-only"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/csstype@3.2.4#node_modules/csstype",
+      "name": "csstype",
+      "version": "3.2.4",
+      "purl": "pkg:npm/csstype@3.2.4",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3e829aa0fcd06a99c4a2a5129c7c75bba5ba92ef0254480ab27a669b35379b59f09227693c143c57f66adbe6d636bb0e2a828bc1319d6f1eb117b0573f5ccb55"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/csstype"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/detect-libc@2.1.2#node_modules/detect-libc",
+      "name": "detect-libc",
+      "version": "2.1.2",
+      "purl": "pkg:npm/detect-libc@2.1.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "06d8f604e38ef37a375b21f9f5ef0c817b3111055c6ab9143a9118aee6c1d2eaf09cdd74c90dfae2bb22072535d67665a966199b4e62fe87fb8a8e26ce2841b5"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/detect-libc"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/enhanced-resolve@5.27.3#node_modules/enhanced-resolve",
+      "name": "enhanced-resolve",
+      "version": "5.27.3",
+      "purl": "pkg:npm/enhanced-resolve@5.27.3",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "d8d8df8846fdae741dc1846b89b32c38acbe5d5ee90ace2d330dc8aea99d7f0eab7b8747c4675392b6dd5c7e7891d90ecb648e3cdd7dd4e44f0e958de0af7341"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/enhanced-resolve"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/generate-function@2.3.1#node_modules/generate-function",
+      "name": "generate-function",
+      "version": "2.3.1",
+      "purl": "pkg:npm/generate-function@2.3.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "79e07919f30d79ebe6fc6458ab6d12866b1a19c988f359085f62bd5d0c799a20bc29d1da0ba266d2a43c64d7863a2ef0601f0eb1dc4ab3e636a15b9316e57029"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/generate-function"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/graceful-fs@4.2.12#node_modules/graceful-fs",
+      "name": "graceful-fs",
+      "version": "4.2.12",
+      "purl": "pkg:npm/graceful-fs@4.2.12",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "expression": "BlueOak-1.0.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8aec86176138a1a7d07cfb11ac6db0b58d882eea4c86fb5dae1cebc41fb455c8ec3e948fb6da5f61d8e71851ac4e2e4c6891632358ce2873d0e944db4e3f5303"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/graceful-fs"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/iconv-lite@0.7.3#node_modules/iconv-lite",
+      "name": "iconv-lite",
+      "version": "0.7.3",
+      "purl": "pkg:npm/iconv-lite@0.7.3",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "20a5e9bc8ce39c2f574c051b54170c7c64b410f6885ed5babfecebf91469fa1a942c4a68d28c196b1eb0c91c0f3896d66f38d8b29430bac4ec7d5af489f878b9"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/iconv-lite"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/is-property@1.0.2#node_modules/is-property",
+      "name": "is-property",
+      "version": "1.0.2",
+      "purl": "pkg:npm/is-property@1.0.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2acfc8a17d344ed0a56c642be135977a602792d010bd807b1f3702c431aa11953aa0299bd88347b8ea0ac5bb51f871649985812affdd399b464620230e18fdda"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/is-property"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/jiti@2.7.0#node_modules/jiti",
+      "name": "jiti",
+      "version": "2.7.0",
+      "purl": "pkg:npm/jiti@2.7.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "002ffb2687c9bd91abae779635a12725e38b531f89946b7bb4d6b4c198913d3e0c635c267ca8eddbee8eda9daecf6fac92597c39966624c36a7a47bb90a6cd81"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/jiti"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lightningcss@1.33.0#node_modules/lightningcss",
+      "name": "lightningcss",
+      "version": "1.33.0",
+      "purl": "pkg:npm/lightningcss@1.33.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "expression": "MPL-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "5a4503ae88ee26cd3192019fdae756c5adf21814713edc54901efd8ba68264b46073b3ccf1f65ef53a2c7cf0dcbc4a5065bb850129c762644b04b51b98b38820"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/lightningcss"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lightningcss-android-arm64@1.33.0#node_modules/lightningcss-android-arm64",
+      "name": "lightningcss-android-arm64",
+      "version": "1.33.0",
+      "purl": "pkg:npm/lightningcss-android-arm64@1.33.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MPL-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "804a514da94a768b29e016fca96b5cda23a013949e2079694b5ba9f5b16adb003262197551d4ce6d88877bdf3310cf5242f4a8a906752100f424da60dcc979a6"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/lightningcss-android-arm64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lightningcss-darwin-arm64@1.33.0#node_modules/lightningcss-darwin-arm64",
+      "name": "lightningcss-darwin-arm64",
+      "version": "1.33.0",
+      "purl": "pkg:npm/lightningcss-darwin-arm64@1.33.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MPL-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "49c89acfc79e9cd4ca9fd6f7b7bfb1af48a94e9f58c4a418e27a704379ab46e2f404054704bc99c687e168a04056dce6b5167fcd3ca8d3fb68e01d6e586fc38e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/lightningcss-darwin-arm64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lightningcss-darwin-x64@1.33.0#node_modules/lightningcss-darwin-x64",
+      "name": "lightningcss-darwin-x64",
+      "version": "1.33.0",
+      "purl": "pkg:npm/lightningcss-darwin-x64@1.33.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MPL-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "67950f031ceb8e558d3721b2ea2eb9709cf3be02790f74fac0cbecfa05a963d77ba9184036bc6a029e8b871220661584c35f117c94c6711c63b8b201afe9bc5d"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/lightningcss-darwin-x64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lightningcss-freebsd-x64@1.33.0#node_modules/lightningcss-freebsd-x64",
+      "name": "lightningcss-freebsd-x64",
+      "version": "1.33.0",
+      "purl": "pkg:npm/lightningcss-freebsd-x64@1.33.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MPL-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "41033f4e2fe141a8c9c0263e4625ae099f6c76d23f5d093b9c32b9bc2f2491dc22c5ecce94382f0f1efe453f908cae857054f8329b2ea019c7228fcedd2b5146"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/lightningcss-freebsd-x64"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lightningcss-linux-arm-gnueabihf@1.33.0#node_modules/lightningcss-linux-arm-gnueabihf",
+      "name": "lightningcss-linux-arm-gnueabihf",
+      "version": "1.33.0",
+      "purl": "pkg:npm/lightningcss-linux-arm-gnueabihf@1.33.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MPL-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "37b15505eea24b6e0c94ce91ff84414f11a14217991aceed890f54df652d17be4dccfe50ef158f46a2c108ac65450464deb6358c220f2f3c7b5b33a1b942112d"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/lightningcss-linux-arm-gnueabihf"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lightningcss-linux-arm64-gnu@1.33.0#node_modules/lightningcss-linux-arm64-gnu",
+      "name": "lightningcss-linux-arm64-gnu",
+      "version": "1.33.0",
+      "purl": "pkg:npm/lightningcss-linux-arm64-gnu@1.33.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MPL-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8f6bff8ad9b2e0794dc6573abe829762006a362d0d8362d2860e33ec6b9fa4482cd393fedacb815728bd23a607ab9ba8545c7d1138a7dde08484b5725c64272a"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/lightningcss-linux-arm64-gnu"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lightningcss-linux-arm64-musl@1.33.0#node_modules/lightningcss-linux-arm64-musl",
+      "name": "lightningcss-linux-arm64-musl",
+      "version": "1.33.0",
+      "purl": "pkg:npm/lightningcss-linux-arm64-musl@1.33.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MPL-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ca23b944e32e6108176c2eb4ca3654e4261215918a5cbd071404d7b7d987267d7ecd6e79a02b4c23d35f7158582cc1432fb815ee804fa27fc498c3068363afb5"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/lightningcss-linux-arm64-musl"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lightningcss-linux-x64-gnu@1.33.0#node_modules/lightningcss-linux-x64-gnu",
+      "name": "lightningcss-linux-x64-gnu",
+      "version": "1.33.0",
+      "purl": "pkg:npm/lightningcss-linux-x64-gnu@1.33.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MPL-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "6abf89bbb2e670dd09a381692f88691726f0346f7fdc0fc1af9296da7da3c8e0e0dcc1195da0d800375e9a8352f810cd7cc80abf29492e3e12e6dc9101cb6e02"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/lightningcss-linux-x64-gnu"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lightningcss-linux-x64-musl@1.33.0#node_modules/lightningcss-linux-x64-musl",
+      "name": "lightningcss-linux-x64-musl",
+      "version": "1.33.0",
+      "purl": "pkg:npm/lightningcss-linux-x64-musl@1.33.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MPL-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4588986e4a24c34b6b7caaaacdf179e658229f010fac3dce2437d3b89cc5b3530aea21670de9dacf57ea2cbb57e084c6dce92d2505ce7936b0d5ac2b0409593f"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/lightningcss-linux-x64-musl"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lightningcss-win32-arm64-msvc@1.33.0#node_modules/lightningcss-win32-arm64-msvc",
+      "name": "lightningcss-win32-arm64-msvc",
+      "version": "1.33.0",
+      "purl": "pkg:npm/lightningcss-win32-arm64-msvc@1.33.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MPL-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "d4af8c3df2d2155a69873a5d6df92195693ac01ad339b0734b64fa75bd743cd399811f46a15b005b3c0dcae8546186d3a76de3fb846b9dc7ee8d9e2e0335efc0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/lightningcss-win32-arm64-msvc"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lightningcss-win32-x64-msvc@1.33.0#node_modules/lightningcss-win32-x64-msvc",
+      "name": "lightningcss-win32-x64-msvc",
+      "version": "1.33.0",
+      "purl": "pkg:npm/lightningcss-win32-x64-msvc@1.33.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "MPL-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3a5108083c7f5e5d05a92a786ebcbccc59c2bc6a628371a5e200aabaf6301eea892840b5fa7f4d8039e216fa871a632fd5992a0c9ac3a8a292ca44c35fe7a1b8"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/lightningcss-win32-x64-msvc"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/long@5.3.2#node_modules/long",
+      "name": "long",
+      "version": "5.3.2",
+      "purl": "pkg:npm/long@5.3.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "98d0206751a6c8d843ec0baa9d31b7fd5436ea8efad3e65804f2a33efba03bcfa72db61f5fa4d5a493ec781be8a5b758faaa59fe52949e611cd4b799612dd000"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/long"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lru.min@1.1.5#node_modules/lru.min",
+      "name": "lru.min",
+      "version": "1.1.5",
+      "purl": "pkg:npm/lru.min@1.1.5",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e49f72b0c614a58220f51176bc9a72f528a71264af88549ed06c8fa424382f941290b02078b5e54c03aed99c16514e66fb448197a81453547565007768aca97c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/lru.min"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lucide-react@1.96.0#node_modules/lucide-react",
+      "name": "lucide-react",
+      "version": "1.96.0",
+      "purl": "pkg:npm/lucide-react@1.96.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "ISC"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "72d03b9d6220fb158f19964365bbe842ec1e966684d2314bbb8343ba329108bbc81f8f6057b2bf202d1e77e078e5878aa371b191dedc1276eea6cffd934ee187"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/lucide-react"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "direct-runtime"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/magic-string@1.5.3#node_modules/magic-string",
+      "name": "magic-string",
+      "version": "1.5.3",
+      "purl": "pkg:npm/magic-string@1.5.3",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "d2c105f4a935f02d25ce2164fc3927f1bdeae29092369d7d80d25e598d457e3305023220abf3e0182abdab3c284d1495351911fa5346d2533bc27b27720981d7"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/magic-string"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/mysql2@3.27.0#node_modules/mysql2",
+      "name": "mysql2",
+      "version": "3.27.0",
+      "purl": "pkg:npm/mysql2@3.27.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2a942d4c7c4be73c670209317931b1a83ec8268ccb21795e58b5f0f35e22734ee363ffb537aaf60858ddbf37701a637c8662916e41735923e2804869b9b9622f"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/mysql2"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "direct-runtime"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/nanoid@3.3.20#node_modules/nanoid",
+      "name": "nanoid",
+      "version": "3.3.20",
+      "purl": "pkg:npm/nanoid@3.3.20",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "b8a760d86dc63422909fd6f260ea716c6aab4f67c63b9291b7927ff1bde9a24f2b4faab119617a871332262118b407fe155c98b83f6145a0ea5f9b8f15827865"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/nanoid"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/next@16.5.3#node_modules/next",
+      "name": "next",
+      "version": "16.5.3",
+      "purl": "pkg:npm/next@16.5.3",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "07bd1c46725c53a6d8b5334ea77740da4432a5343584bbea52f2aa2bf9ecb910d73a3e9d329b02dca2e4d80142137640336dbff594516e73a4ba89d0378935b4"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/next"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "direct-runtime"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/postcss@8.5.23#node_modules/next/node_modules/postcss",
+      "name": "postcss",
+      "version": "8.5.23",
+      "purl": "pkg:npm/postcss@8.5.23",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "839d39f3acebe1b666c0589395f94cbbc1346c34dbe48e607abb60c002a6b1d5254d022166dba7cd4943d564b3c1c5563e8015a6cac0eaf95f083ee85ef47082"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/next/node_modules/postcss"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/nodemailer@11.4.0#node_modules/nodemailer",
+      "name": "nodemailer",
+      "version": "11.4.0",
+      "purl": "pkg:npm/nodemailer@11.4.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT-0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4012867538dfacf6506aa5588aaf1f391b07e3f9036f7812a18b404640f444f4cfe753979b57997565b59416a96d3a475aae6f42bacbeef8fad0eddf619cd44b"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/nodemailer"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "direct-runtime"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/picocolors@1.1.1#node_modules/picocolors",
+      "name": "picocolors",
+      "version": "1.1.1",
+      "purl": "pkg:npm/picocolors@1.1.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "ISC"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "c5c787dac9e1b5be4cf658aa0ec984c39ea57b7efa993664117fe311bfd1c4d1727a036e97b78db250973fd1438ff2dcbb45fc284c8c71e3f69eda5a1eb0c454"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/picocolors"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/playwright@1.66.1#node_modules/playwright",
+      "name": "playwright",
+      "version": "1.66.1",
+      "purl": "pkg:npm/playwright@1.66.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "75cf49322d6650f4e7d2534a9312d940115b155de9536c498e308ac7a98d8b6d22a48237e968d61ac7fe621fc9ec7acbe5dc65e10b51dc6f3dd8afc52da6cc3f"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/playwright"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/playwright-core@1.66.1#node_modules/playwright-core",
+      "name": "playwright-core",
+      "version": "1.66.1",
+      "purl": "pkg:npm/playwright-core@1.66.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "94fe5e7c097e8185a29c0c58e7bc3d366af1f38286e714f1c0d90ca7ec328041555c72cb8d222856a46a5b40e02652dc4ddaf8a8e2a3ca2c8c6f7b4b1f124102"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/playwright-core"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/postcss@8.5.35#node_modules/postcss",
+      "name": "postcss",
+      "version": "8.5.35",
+      "purl": "pkg:npm/postcss@8.5.35",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "05c3b60084eb99c2cc4fd13a78f31e3c5d9bf3320eddb0d0af07288e7099167709d15e5c7484d2d3d4ce493ee68f5c26fe508230f9b0918517de4639cdd2e27c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/postcss"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/react@19.3.1#node_modules/react",
+      "name": "react",
+      "version": "19.3.1",
+      "purl": "pkg:npm/react@19.3.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "40d85676dee7ae05565901b9f10b86b004778efdc76dee266f8bf3ef0d9cb271dabdc89926075ad423cd6a5745e9e571bfdd2e7778d45e92a51cbebd80edfccb"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/react"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "direct-runtime"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/react-dom@19.3.1#node_modules/react-dom",
+      "name": "react-dom",
+      "version": "19.3.1",
+      "purl": "pkg:npm/react-dom@19.3.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "6346c0473e77961102d4d302012b34fe3f9f681ff3aaddd1f21a6f8357bcfbad59549e142f451d0b87016d77d931c22e86b7e07882d32def9978109abd03ed29"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/react-dom"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "direct-runtime"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/safer-buffer@2.1.2#node_modules/safer-buffer",
+      "name": "safer-buffer",
+      "version": "2.1.2",
+      "purl": "pkg:npm/safer-buffer@2.1.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "619a372bcd920fb462ca2d04d4440fa232f3ee4a5ea6749023d2323db1c78355d75debdbe5d248eeda72376003c467106c71bbbdcc911e4d1c6f0a9c42b894b6"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/safer-buffer"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/scheduler@0.28.0#node_modules/scheduler",
+      "name": "scheduler",
+      "version": "0.28.0",
+      "purl": "pkg:npm/scheduler@0.28.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8eea2b7c2988908c3cb53fa9e415d29ba3c98d017fc9c11898acb3511088b7f45a64884bf8fba56d0f58bb6cf51dd3890dda834e5c40d7ec4a0661d726c73303"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/scheduler"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/semver@7.8.6#node_modules/semver",
+      "name": "semver",
+      "version": "7.8.6",
+      "purl": "pkg:npm/semver@7.8.6",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "ISC"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "f65a52494e0c972de6aedaeec0bb3578b2bafa0cdbcea78117044d8c88c4fbd2ee0e959d61cb6b4254377a3d489608bb8249e9b134673e82cff03a421ea1c827"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/semver"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/sharp@0.35.6#node_modules/sharp",
+      "name": "sharp",
+      "version": "0.35.6",
+      "purl": "pkg:npm/sharp@0.35.6",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e8c4f1dbf0622ad288aa6606e3d468be36b0f694a4fc233cc380f2ea03023c52b0f99a4afe2730209427106964233091f874b86ab501cf134ceac13d0a037278"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/sharp"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/source-map-js@1.3.0#node_modules/source-map-js",
+      "name": "source-map-js",
+      "version": "1.3.0",
+      "purl": "pkg:npm/source-map-js@1.3.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "a5d5157c859c2b490280af37d626ea9190dc2fb23dce58e33aed134059c0f9f890eb2d4262a601ed19133871cee39146320e4ffccbe4ffee13a10ee001800be5"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/source-map-js"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/sql-escaper@1.10.6#node_modules/sql-escaper",
+      "name": "sql-escaper",
+      "version": "1.10.6",
+      "purl": "pkg:npm/sql-escaper@1.10.6",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "6b243dd651508deefc7103330d3267262148437a8ffd508a3a1bc8a1b4626d76758ca76445d8bd5afc1afa279c1b77578ef0772f715c7bd4950524e2429a582c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/sql-escaper"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/styled-jsx@5.1.6#node_modules/styled-jsx",
+      "name": "styled-jsx",
+      "version": "5.1.6",
+      "purl": "pkg:npm/styled-jsx@5.1.6",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "a925720d378ca2d76f418a0758b346c111491c2fa2f99bdd051628b0e1600be5a0d6fc787eb376fd11bf340ed262aaaf28d2dfdfd3f62d2440da9bba9f45d864"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/styled-jsx"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/tailwindcss@4.3.5#node_modules/tailwindcss",
+      "name": "tailwindcss",
+      "version": "4.3.5",
+      "purl": "pkg:npm/tailwindcss@4.3.5",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "15c424f41b9f7e610724fd86d17981d92a6553568b4c8ee3d3b2ae9e4f94ef8372f978963adcd7cfd6ae8c567f6af9edc357b670ebffdcf920cdf950ee05f6bd"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/tailwindcss"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "direct-dev"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/tapable@2.3.6#node_modules/tapable",
+      "name": "tapable",
+      "version": "2.3.6",
+      "purl": "pkg:npm/tapable@2.3.6",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3cbbf00551ce913f88de8d37b3cf194cd7fdc62775fbb912e6a18ac485d4b02f2211fa66bd1602ce9b4b89a8c37296d2f2d56631494015093d35d805d5451058"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/tapable"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/tslib@2.9.1#node_modules/tslib",
+      "name": "tslib",
+      "version": "2.9.1",
+      "purl": "pkg:npm/tslib@2.9.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "0BSD"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "6b8531f552ae20c1ec392ec435b12aea12b66466084f6ed1b65d04e1e0fd2aac3184a89078c644ffdc5bdc8758c166923b220140b1318508170d3628882c6758"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/tslib"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/typescript@5.9.3#node_modules/typescript",
+      "name": "typescript",
+      "version": "5.9.3",
+      "purl": "pkg:npm/typescript@5.9.3",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8e5d6f6733c38a72ebf5e52ddc9feded5e8580d130f508ef04f772b33f4a7d00c3e357d0ac2d98e2f290762694a454f86d795bd511e12e9a7cc2d9ba3394e04b"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/typescript"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "true"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "direct-dev"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/undici-types@6.21.0#node_modules/undici-types",
+      "name": "undici-types",
+      "version": "6.21.0",
+      "purl": "pkg:npm/undici-types@6.21.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8b00d9aa0d10006ae0f516afe47e27d0ceb87379a4479f5c27ac10a7eec2e2723482c984c5a79d6982cd3b8e1e4f802d041c236d38863cc96dd8c7744fd1fd25"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gurukhojo:lockPath",
+          "value": "node_modules/undici-types"
+        },
+        {
+          "name": "gurukhojo:dev",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:optional",
+          "value": "false"
+        },
+        {
+          "name": "gurukhojo:relation",
+          "value": "transitive"
+        }
+      ]
+    }
+  ]
+}

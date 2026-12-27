@@ -1,17 +1,14 @@
 import React from "react";
 import Link from "next/link";
 import { PageHeader } from "@/components/PageHeader";
+import { buildPageMetadata } from "@/lib/seo";
 
-export const metadata = {
+export const metadata = buildPageMetadata({
   title: "Terms of Use",
   description: "Terms and conditions governing use of the GuruKhojo platform.",
-  alternates: { canonical: "/terms" },
-  openGraph: {
-    url: "/terms",
-    title: "Terms of Use | GuruKhojo",
-    description: "Terms and conditions governing use of the GuruKhojo platform.",
-  },
-};
+  path: "/terms",
+  ogTitle: "Terms of Use | GuruKhojo",
+});
 
 export default function TermsPage() {
   return (

@@ -58,7 +58,7 @@ export async function GET(req: NextRequest) {
   const [docRows] = await pool.query<RowDataPacket[]>(
     `SELECT id, tutor_id, doc_type, original_name, status, subject_id
      FROM tutor_documents
-     WHERE tutor_id IN (?)
+     WHERE tutor_id IN (?) AND status <> 'REJECTED'
      ORDER BY created_at ASC`,
     [tutorIds]
   );

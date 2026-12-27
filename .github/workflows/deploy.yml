@@ -20,6 +20,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -62,7 +64,7 @@ jobs:
             echo "- Status: SKIPPED (GitHub MYSQL_* secrets not configured; Hostinger build runs migrations)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          node -e "const mysql=require('mysql2/promise'); (async()=>{ const c=await mysql.createConnection({host:process.env.MYSQL_HOST,port:Number(process.env.MYSQL_PORT||3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD||'',database:process.env.MYSQL_DATABASE,...(process.env.MYSQL_SSL==='true'?{ssl:{rejectUnauthorized:true}}:{})}); await c.query('SELECT 1'); await c.end(); console.log('DB_CONNECTIVITY=OK'); })();"
+          node -e "const mysql=require('mysql2/promise'); (async()=>{ const ssl=['true','1','yes'].includes(String(process.env.MYSQL_SSL||'').trim().toLowerCase()); const c=await mysql.createConnection({host:process.env.MYSQL_HOST,port:Number(process.env.MYSQL_PORT||3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD||'',database:process.env.MYSQL_DATABASE,multipleStatements:false,...(ssl?{ssl:{rejectUnauthorized:true}}:{})}); await c.query('SELECT 1'); await c.end(); console.log('DB_CONNECTIVITY=OK'); })();"
           npm run db:migrate:status
           node scripts/migrate.mjs --report=migration-report.json
           node scripts/schema-verify.mjs --report=schema-report.json
@@ -93,7 +95,7 @@ jobs:
             echo "- Status: SKIPPED (GitHub QA_MYSQL_* secrets not configured; Hostinger build runs migrations)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          node -e "const mysql=require('mysql2/promise'); (async()=>{ const c=await mysql.createConnection({host:process.env.MYSQL_HOST,port:Number(process.env.MYSQL_PORT||3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD||'',database:process.env.MYSQL_DATABASE,...(process.env.MYSQL_SSL==='true'?{ssl:{rejectUnauthorized:true}}:{})}); await c.query('SELECT 1'); await c.end(); console.log('QA_DB_CONNECTIVITY=OK'); })();"
+          node -e "const mysql=require('mysql2/promise'); (async()=>{ const ssl=['true','1','yes'].includes(String(process.env.MYSQL_SSL||'').trim().toLowerCase()); const c=await mysql.createConnection({host:process.env.MYSQL_HOST,port:Number(process.env.MYSQL_PORT||3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD||'',database:process.env.MYSQL_DATABASE,multipleStatements:false,...(ssl?{ssl:{rejectUnauthorized:true}}:{})}); await c.query('SELECT 1'); await c.end(); console.log('QA_DB_CONNECTIVITY=OK'); })();"
           npm run db:migrate:status
           node scripts/migrate.mjs --report=migration-report.json
           node scripts/schema-verify.mjs --report=schema-report.json

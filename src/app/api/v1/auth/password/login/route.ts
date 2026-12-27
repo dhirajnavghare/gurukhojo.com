@@ -9,8 +9,9 @@ import {
   writeAuditLog,
 } from "@/lib/server/auth";
 import { getRuntimeConfig } from "@/lib/server/config-service";
-import { verifyPassword } from "@/lib/server/password";
+import { hashPassword, needsPasswordRehash, verifyPassword } from "@/lib/server/password";
 import { checkRateLimit } from "@/lib/server/rate-limit";
+import { readBoundedJson } from "@/lib/server/request-guards";
 import type { UserRole } from "@/lib/types";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -38,10 +39,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const body = (await req.json().catch(() => ({}))) as {
-    email?: string;
-    password?: string;
-  };
+  const parsed = await readBoundedJson<{ email?: string; password?: string }>(req, 16 * 1024);
+  if ("error" in parsed) return parsed.error;
+  const body = parsed.data;
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   const password = typeof body.password === "string" ? body.password : "";
   if (!EMAIL_RE.test(email) || !password || password.length > 128) {
@@ -117,6 +117,15 @@ export async function POST(req: NextRequest) {
     ]
   );
   await pool.query("UPDATE users SET last_login_at = NOW(3) WHERE id = ?", [user.id]);
+  // Transparent progressive rehash when PASSWORD_HASH_ALG upgrades or SCRYPT_N increases.
+  if (needsPasswordRehash(user.password_hash ? String(user.password_hash) : null)) {
+    const upgraded = await hashPassword(password).catch(() => null);
+    if (upgraded) {
+      await pool
+        .query("UPDATE users SET password_hash = ?, password_updated_at = NOW(3) WHERE id = ?", [upgraded, user.id])
+        .catch(() => {});
+    }
+  }
   if (user.role === "TUTOR") {
     await pool.query(
       "UPDATE tutor_profiles SET is_inactive = 0, last_login_at = NOW(3) WHERE user_id = ?",

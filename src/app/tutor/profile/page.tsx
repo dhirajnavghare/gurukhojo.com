@@ -201,7 +201,7 @@ export default function TutorEditProfilePage() {
           <span className="text-xs font-semibold text-[var(--dark3)] block mb-1">
             Profile Photo (JPEG / PNG)
           </span>
-          <label htmlFor="tutor-profile-photo" className="gk-btn-outline inline-flex items-center gap-2 text-xs cursor-pointer">
+          <label htmlFor="tutor-profile-photo" className="gk-btn-outline inline-flex items-center gap-2 text-xs cursor-pointer focus-within:ring-2 focus-within:ring-[var(--brand)] focus-within:ring-offset-1">
             <FileUp className="w-3.5 h-3.5" />
             {uploadingPhoto ? "Uploading…" : photoKey ? "Replace Profile Photo" : "Upload Profile Photo"}
             <input

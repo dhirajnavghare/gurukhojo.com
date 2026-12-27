@@ -101,8 +101,21 @@ export async function POST(
         ipAddress: getClientIp(req),
       });
       const { matchLead } = await import("@/lib/server/lead-engine");
-      await matchLead(leadId).catch(() => {});
-      return NextResponse.json({ lead_id: leadId, status: "UNASSIGNED" });
+      const mRes = await matchLead(leadId).catch(() => ({ assigned: false }));
+      return NextResponse.json({
+        lead_id: leadId,
+        status: mRes.assigned ? "ASSIGNED" : "UNASSIGNED",
+        reopened: true,
+      });
+    }
+
+    if (lead.status === "CLOSED" || lead.status === "CONVERTED" || lead.status === "EXPIRED_SLA") {
+      await conn.rollback();
+      return apiError(
+        "CONFLICT",
+        `Cannot reassign a lead in ${lead.status} status. Use action="reopen" (within 7 days with student confirmation) or create a new lead.`,
+        409
+      );
     }
 
     if (typeof tutor_id !== "string" || !tutor_id.trim()) {
@@ -147,10 +160,9 @@ export async function POST(
            agency_routed_at = IF(? IS NOT NULL, NOW(3), NULL),
            assigned_at = NOW(3), closed_at = NULL, close_reason = NULL,
            stale_flagged_at = NULL, escalated_at = NULL,
-           reopened_at = IF(? IN ('CLOSED','EXPIRED_SLA'), NOW(3), reopened_at),
            expiry_at = DATE_ADD(NOW(3), INTERVAL ? HOUR)
        WHERE id = ?`,
-      [routeAgency, routeAgency, lead.status, expiryHours, leadId]
+      [routeAgency, routeAgency, expiryHours, leadId]
     );
     await conn.query(
       "INSERT INTO lead_events (id, lead_id, event_type, actor_id, payload) VALUES (?, ?, 'REASSIGNED', ?, ?)",

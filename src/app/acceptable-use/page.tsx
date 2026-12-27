@@ -1,16 +1,13 @@
 import React from "react";
 import { PageHeader } from "@/components/PageHeader";
+import { buildPageMetadata } from "@/lib/seo";
 
-export const metadata = {
+export const metadata = buildPageMetadata({
   title: "Acceptable Use & Content Policy",
   description: "Rules for user-generated content, profiles, complaints, and platform safety.",
-  alternates: { canonical: "/acceptable-use" },
-  openGraph: {
-    url: "/acceptable-use",
-    title: "Acceptable Use & Content Policy | GuruKhojo",
-    description: "Rules for user-generated content, profiles, complaints, and platform safety.",
-  },
-};
+  path: "/acceptable-use",
+  ogTitle: "Acceptable Use & Content Policy | GuruKhojo",
+});
 
 export default function AcceptableUsePage() {
   return (
