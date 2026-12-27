@@ -31,8 +31,13 @@ function sriToCycloneDxHash(integrity) {
 
 function buildPurl(pkgName, version) {
   const encoded = pkgName.startsWith("@")
-    ? `%40${pkgName.slice(1).replace("/", "%2F")}`
-    : pkgName;
+    ? (() => {
+        const slashIndex = pkgName.indexOf("/");
+        const scopePart = slashIndex >= 0 ? pkgName.slice(1, slashIndex) : pkgName.slice(1);
+        const namePart = slashIndex >= 0 ? pkgName.slice(slashIndex + 1) : "";
+        return `%40${encodeURIComponent(scopePart)}${namePart ? `%2F${encodeURIComponent(namePart)}` : ""}`;
+      })()
+    : encodeURIComponent(pkgName);
   return `pkg:npm/${encoded}@${version}`;
 }
 
