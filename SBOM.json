@@ -34,7 +34,7 @@
     "properties": [
       {
         "name": "gurukhojo:lockfileSha256",
-        "value": "9956d850ebcdd0ded00a77544fdc085f5ecb5c291dee6934da73e04aeda26d47"
+        "value": "27bdf2a9123626f11b2004364e976de70c6ee7bb52de8ecf1c21d7f57edc9d12"
       },
       {
         "name": "gurukhojo:totalComponents",
@@ -2895,10 +2895,10 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/%40types%2Fnode@22.20.8#node_modules/@types/node",
+      "bom-ref": "pkg:npm/%40types%2Fnode@26.6.12#node_modules/@types/node",
       "name": "@types/node",
-      "version": "22.20.8",
-      "purl": "pkg:npm/%40types%2Fnode@22.20.8",
+      "version": "26.6.12",
+      "purl": "pkg:npm/%40types%2Fnode@26.6.12",
       "scope": "required",
       "licenses": [
         {
@@ -2908,7 +2908,7 @@
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "1c86eeda31a3b723d0a6d4e607f0ffaed197c1dcf9651c50f4090c2424ffb7b8cd360ffef755fea4e04657dfcf0b542defc417ae7a6d51f92cb280d0c9682c00"
+          "content": "87aeacd1e04e5377edd74887e38e6fcf9c6420dafba714ada98530aca0ec4cf952157f1ca6bf7936f3cbefffc45d1652587012e65850329fac4563b96b7b5e5e"
         }
       ],
       "properties": [
@@ -5670,10 +5670,10 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/undici-types@6.21.0#node_modules/undici-types",
+      "bom-ref": "pkg:npm/undici-types@8.9.0#node_modules/undici-types",
       "name": "undici-types",
-      "version": "6.21.0",
-      "purl": "pkg:npm/undici-types@6.21.0",
+      "version": "8.9.0",
+      "purl": "pkg:npm/undici-types@8.9.0",
       "scope": "required",
       "licenses": [
         {
@@ -5683,7 +5683,7 @@
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "8b00d9aa0d10006ae0f516afe47e27d0ceb87379a4479f5c27ac10a7eec2e2723482c984c5a79d6982cd3b8e1e4f802d041c236d38863cc96dd8c7744fd1fd25"
+          "content": "2930f2453617f2c5a629702290f1c74b273adc244f11331cb728ca16ea5c0ba3812d74f7c6c3747bd685ee6fa6217bad156a545ee79db68c06ee22cece9d2442"
         }
       ],
       "properties": [
